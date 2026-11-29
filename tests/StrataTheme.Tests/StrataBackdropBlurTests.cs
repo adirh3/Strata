@@ -205,6 +205,27 @@ public sealed class StrataBackdropBlurTests
         Assert.Equal(0, retired.Count);
     }
 
+    [Fact]
+    public void ContextLossFoundWhileMakingTheContextCurrentDefersTheReleaseWithoutThrowing()
+    {
+        var retired = new StrataBackdropBlur.RetiredGpuResources();
+        var graphics = new GraphicsContext { LosesContextWhenMadeCurrent = true };
+        var capture = new Resource();
+        var context = new object();
+
+        // The compositor disposes the frost while applying a batch, before its context-loss recovery runs.
+        var thrown = Record.Exception(() => retired.Retire(context, capture, graphics));
+
+        Assert.Null(thrown);
+        Assert.Equal(0, capture.Disposals);
+        Assert.Equal(1, retired.Count);
+
+        retired.ReleaseFor(new object(), candidate => ReferenceEquals(candidate, context));
+
+        Assert.Equal(1, capture.Disposals);
+        Assert.Equal(0, retired.Count);
+    }
+
     private static bool NeverLost(object context) => false;
 
     private sealed class Resource(GraphicsContext? context = null) : IDisposable
@@ -222,12 +243,20 @@ public sealed class StrataBackdropBlurTests
     private sealed class GraphicsContext : IPlatformGraphicsContext
     {
         public bool IsLost { get; set; }
+        // Reports no loss until made current, as ANGLE reports EGL_CONTEXT_LOST only from eglMakeCurrent.
+        public bool LosesContextWhenMadeCurrent { get; init; }
         public bool IsCurrent { get; private set; }
         public int CurrentScopes { get; private set; }
 
         public IDisposable EnsureCurrent()
         {
             Assert.False(IsLost);
+            if (LosesContextWhenMadeCurrent)
+            {
+                IsLost = true;
+                throw new PlatformGraphicsContextLostException();
+            }
+
             var wasCurrent = IsCurrent;
             IsCurrent = true;
             CurrentScopes++;

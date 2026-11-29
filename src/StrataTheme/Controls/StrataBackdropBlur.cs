@@ -286,8 +286,9 @@ public class StrataBackdropBlur : Control
         context is GRContext gpu && (gpu.Handle == IntPtr.Zero || gpu.IsAbandoned);
 
     /// <summary>
-    /// Releases GPU objects with their owning platform context current. Without access to that context,
-    /// they wait for a render under their own context rather than issuing an off-context texture delete.
+    /// Releases GPU objects with their owning platform context current. When that context is unavailable or
+    /// turns out to be lost, they wait, for a render under their own context or for Skia to abandon it,
+    /// rather than issuing an off-context texture delete.
     /// </summary>
     internal sealed class RetiredGpuResources
     {
@@ -307,25 +308,41 @@ public class StrataBackdropBlur : Control
             if (resource is null)
                 return;
 
-            if (platformContext is not null)
+            // Objects of a context Skia has abandoned no longer reach the driver, so they need no context current.
+            if (IsLost(context))
             {
-                if (!platformContext.IsLost)
-                {
-                    using (platformContext.EnsureCurrent())
-                        resource.Dispose();
-                    return;
-                }
-
-                // A lost native context is safe to release against only once Skia has abandoned it.
-                if (IsLost(context))
-                {
-                    resource.Dispose();
-                    return;
-                }
+                resource.Dispose();
+                return;
             }
+
+            if (platformContext is not null && TryReleaseUnder(platformContext, resource))
+                return;
 
             lock (_items)
                 _items.Add((context, resource));
+        }
+
+        private static bool TryReleaseUnder(IPlatformGraphicsContext platformContext, IDisposable resource)
+        {
+            if (platformContext.IsLost)
+                return false;
+
+            IDisposable current;
+            try
+            {
+                current = platformContext.EnsureCurrent();
+            }
+            catch (PlatformGraphicsContextLostException)
+            {
+                // Loss can first surface here (ANGLE reports EGL_CONTEXT_LOST from eglMakeCurrent). The compositor
+                // disposes frosts while applying a batch, outside its context-loss recovery, so throwing would
+                // leave that batch unacknowledged. Wait for Skia to abandon the context instead.
+                return false;
+            }
+
+            using (current)
+                resource.Dispose();
+            return true;
         }
 
         /// <summary>
@@ -652,7 +669,8 @@ public class StrataBackdropBlur : Control
 
         /// <summary>
         /// Lets go of the frost under its owning context, even if no glass will render again. The compositor
-        /// disposes replaced operations before making a context current, so the release must establish one.
+        /// disposes replaced operations before making a context current, so the release must establish one,
+        /// and must not throw if doing so reveals that the context was lost.
         /// </summary>
         private void Release()
         {
