@@ -5,6 +5,7 @@ using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.OpenGL;
 using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
@@ -287,7 +288,7 @@ public class StrataBackdropBlur : Control
 
     /// <summary>
     /// Releases GPU objects with their owning platform context current. When that context is unavailable or
-    /// turns out to be lost, they wait, for a render under their own context or for Skia to abandon it,
+    /// cannot be made current, they wait, for a render under their own context or for Skia to abandon it,
     /// rather than issuing an off-context texture delete.
     /// </summary>
     internal sealed class RetiredGpuResources
@@ -332,11 +333,12 @@ public class StrataBackdropBlur : Control
             {
                 current = platformContext.EnsureCurrent();
             }
-            catch (PlatformGraphicsContextLostException)
+            catch (Exception e) when (e is PlatformGraphicsContextLostException or OpenGlException)
             {
-                // Loss can first surface here (ANGLE reports EGL_CONTEXT_LOST from eglMakeCurrent). The compositor
-                // disposes frosts while applying a batch, outside its context-loss recovery, so throwing would
-                // leave that batch unacknowledged. Wait for Skia to abandon the context instead.
+                // Binding can fail even when IsLost said otherwise: ANGLE reports EGL_CONTEXT_LOST from eglMakeCurrent,
+                // and GLX and WGL throw when they cannot make the context current, leaving another one current. The
+                // compositor disposes frosts while applying a batch, outside its context-loss recovery, so throwing
+                // would leave that batch unacknowledged. Wait for a render under this context, or for Skia to abandon it.
                 return false;
             }
 
@@ -670,7 +672,7 @@ public class StrataBackdropBlur : Control
         /// <summary>
         /// Lets go of the frost under its owning context, even if no glass will render again. The compositor
         /// disposes replaced operations before making a context current, so the release must establish one,
-        /// and must not throw if doing so reveals that the context was lost.
+        /// and must not throw if it cannot.
         /// </summary>
         private void Release()
         {

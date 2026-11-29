@@ -1,3 +1,4 @@
+using Avalonia.OpenGL;
 using Avalonia.Platform;
 using SkiaSharp;
 using StrataTheme.Controls;
@@ -209,7 +210,8 @@ public sealed class StrataBackdropBlurTests
     public void ContextLossFoundWhileMakingTheContextCurrentDefersTheReleaseWithoutThrowing()
     {
         var retired = new StrataBackdropBlur.RetiredGpuResources();
-        var graphics = new GraphicsContext { LosesContextWhenMadeCurrent = true };
+        // ANGLE reports EGL_CONTEXT_LOST only from eglMakeCurrent, after IsLost said the context was fine.
+        var graphics = new GraphicsContext { BindFailure = new PlatformGraphicsContextLostException() };
         var capture = new Resource();
         var context = new object();
 
@@ -222,6 +224,29 @@ public sealed class StrataBackdropBlurTests
 
         retired.ReleaseFor(new object(), candidate => ReferenceEquals(candidate, context));
 
+        Assert.Equal(1, capture.Disposals);
+        Assert.Equal(0, retired.Count);
+    }
+
+    [Fact]
+    public void ContextThatCannotBeMadeCurrentDefersTheReleaseToARenderUnderItsOwnContext()
+    {
+        var retired = new StrataBackdropBlur.RetiredGpuResources();
+        // GLX never reports loss, and throws when glXMakeContextCurrent fails, leaving another context current.
+        var graphics = new GraphicsContext { BindFailure = new OpenGlException("glXMakeContextCurrent failed ") };
+        var capture = new Resource();
+        var context = new object();
+
+        var thrown = Record.Exception(() => retired.Retire(context, capture, graphics));
+
+        Assert.Null(thrown);
+        Assert.Equal(0, capture.Disposals);
+        Assert.Equal(1, retired.Count);
+
+        retired.ReleaseFor(new object(), NeverLost);
+        Assert.Equal(0, capture.Disposals);
+
+        retired.ReleaseFor(context, NeverLost);
         Assert.Equal(1, capture.Disposals);
         Assert.Equal(0, retired.Count);
     }
@@ -243,18 +268,19 @@ public sealed class StrataBackdropBlurTests
     private sealed class GraphicsContext : IPlatformGraphicsContext
     {
         public bool IsLost { get; set; }
-        // Reports no loss until made current, as ANGLE reports EGL_CONTEXT_LOST only from eglMakeCurrent.
-        public bool LosesContextWhenMadeCurrent { get; init; }
+        // Thrown by EnsureCurrent though IsLost reported no loss. Context loss also marks the context lost, as
+        // EGL does before throwing; an OpenGL backend's bind failure leaves it as it was.
+        public Exception? BindFailure { get; init; }
         public bool IsCurrent { get; private set; }
         public int CurrentScopes { get; private set; }
 
         public IDisposable EnsureCurrent()
         {
             Assert.False(IsLost);
-            if (LosesContextWhenMadeCurrent)
+            if (BindFailure is { } failure)
             {
-                IsLost = true;
-                throw new PlatformGraphicsContextLostException();
+                IsLost = failure is PlatformGraphicsContextLostException;
+                throw failure;
             }
 
             var wasCurrent = IsCurrent;
