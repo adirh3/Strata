@@ -1,3 +1,5 @@
+using Avalonia.OpenGL;
+using Avalonia.Platform;
 using SkiaSharp;
 using StrataTheme.Controls;
 
@@ -169,12 +171,130 @@ public sealed class StrataBackdropBlurTests
         Assert.Equal(1, retired.Count);
     }
 
+    [Fact]
+    public void GpuCaptureReleaseMakesItsOwningContextCurrentWithoutWaitingForAnotherRender()
+    {
+        var retired = new StrataBackdropBlur.RetiredGpuResources();
+        var graphics = new GraphicsContext();
+        var capture = new Resource(graphics);
+
+        retired.Retire(new object(), capture, graphics);
+
+        Assert.Equal(1, capture.Disposals);
+        Assert.Equal(1, graphics.CurrentScopes);
+        Assert.False(graphics.IsCurrent);
+        Assert.Equal(0, retired.Count);
+    }
+
+    [Fact]
+    public void LostPlatformContextWaitsForSkiaToAbandonItWithoutTryingToMakeItCurrent()
+    {
+        var retired = new StrataBackdropBlur.RetiredGpuResources();
+        var graphics = new GraphicsContext { IsLost = true };
+        var capture = new Resource();
+        var context = new object();
+
+        retired.Retire(context, capture, graphics);
+
+        Assert.Equal(0, capture.Disposals);
+        Assert.Equal(0, graphics.CurrentScopes);
+        Assert.Equal(1, retired.Count);
+
+        retired.ReleaseFor(new object(), candidate => ReferenceEquals(candidate, context));
+
+        Assert.Equal(1, capture.Disposals);
+        Assert.Equal(0, retired.Count);
+    }
+
+    [Fact]
+    public void ContextLossFoundWhileMakingTheContextCurrentDefersTheReleaseWithoutThrowing()
+    {
+        var retired = new StrataBackdropBlur.RetiredGpuResources();
+        // ANGLE reports EGL_CONTEXT_LOST only from eglMakeCurrent, after IsLost said the context was fine.
+        var graphics = new GraphicsContext { BindFailure = new PlatformGraphicsContextLostException() };
+        var capture = new Resource();
+        var context = new object();
+
+        // The compositor disposes the frost while applying a batch, before its context-loss recovery runs.
+        var thrown = Record.Exception(() => retired.Retire(context, capture, graphics));
+
+        Assert.Null(thrown);
+        Assert.Equal(0, capture.Disposals);
+        Assert.Equal(1, retired.Count);
+
+        retired.ReleaseFor(new object(), candidate => ReferenceEquals(candidate, context));
+
+        Assert.Equal(1, capture.Disposals);
+        Assert.Equal(0, retired.Count);
+    }
+
+    [Fact]
+    public void ContextThatCannotBeMadeCurrentDefersTheReleaseToARenderUnderItsOwnContext()
+    {
+        var retired = new StrataBackdropBlur.RetiredGpuResources();
+        // GLX never reports loss, and throws when glXMakeContextCurrent fails, leaving another context current.
+        var graphics = new GraphicsContext { BindFailure = new OpenGlException("glXMakeContextCurrent failed ") };
+        var capture = new Resource();
+        var context = new object();
+
+        var thrown = Record.Exception(() => retired.Retire(context, capture, graphics));
+
+        Assert.Null(thrown);
+        Assert.Equal(0, capture.Disposals);
+        Assert.Equal(1, retired.Count);
+
+        retired.ReleaseFor(new object(), NeverLost);
+        Assert.Equal(0, capture.Disposals);
+
+        retired.ReleaseFor(context, NeverLost);
+        Assert.Equal(1, capture.Disposals);
+        Assert.Equal(0, retired.Count);
+    }
+
     private static bool NeverLost(object context) => false;
 
-    private sealed class Resource : IDisposable
+    private sealed class Resource(GraphicsContext? context = null) : IDisposable
     {
         public int Disposals { get; private set; }
 
-        public void Dispose() => Disposals++;
+        public void Dispose()
+        {
+            if (context is not null)
+                Assert.True(context.IsCurrent, "GPU resources must be freed with their owning context current.");
+            Disposals++;
+        }
+    }
+
+    private sealed class GraphicsContext : IPlatformGraphicsContext
+    {
+        public bool IsLost { get; set; }
+        // Thrown by EnsureCurrent though IsLost reported no loss. Context loss also marks the context lost, as
+        // EGL does before throwing; an OpenGL backend's bind failure leaves it as it was.
+        public Exception? BindFailure { get; init; }
+        public bool IsCurrent { get; private set; }
+        public int CurrentScopes { get; private set; }
+
+        public IDisposable EnsureCurrent()
+        {
+            Assert.False(IsLost);
+            if (BindFailure is { } failure)
+            {
+                IsLost = failure is PlatformGraphicsContextLostException;
+                throw failure;
+            }
+
+            var wasCurrent = IsCurrent;
+            IsCurrent = true;
+            CurrentScopes++;
+            return new Restore(this, wasCurrent);
+        }
+
+        public object? TryGetFeature(Type featureType) => null;
+        public void Dispose() { }
+
+        private sealed class Restore(GraphicsContext context, bool wasCurrent) : IDisposable
+        {
+            public void Dispose() => context.IsCurrent = wasCurrent;
+        }
     }
 }
