@@ -57,7 +57,7 @@ public record StrataComposerChip(
 }
 
 /// <summary>The kind of autocomplete entry or chip.</summary>
-public enum ChipKind { Agent, Skill, Mcp, Project, File, Chat }
+public enum ChipKind { Agent, Skill, Mcp, Project, File, Chat, DraftOption }
 
 /// <summary>Optional editor contract for hosts that replace the templated Avalonia TextBox.</summary>
 public interface IStrataComposerEditor
@@ -187,6 +187,7 @@ public partial class StrataChatComposer : TemplatedControl
     private bool _hadSuggestions;
     private readonly List<(Border Control, StrataComposerChip Chip, ChipKind Kind)> _autoCompleteEntries = new();
     private int _autoCompleteSelectedIndex = -1;
+    private string _autoCompleteQuery = "";
     private int _triggerIndex = -1;
     private char _triggerChar;
     private bool _suppressAutoComplete;
@@ -875,8 +876,15 @@ public partial class StrataChatComposer : TemplatedControl
         AgentGlyphProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
         ProjectNameProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
         SkillItemsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.OnSkillItemsChanged());
-        DraftOptionsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.RebuildContextChips());
+        DraftOptionsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) =>
+        {
+            if (c.ShowsDraftOptionChips)
+                c.RebuildContextChips();
+            if (c._triggerChar == '/' && c._autoCompletePopup?.IsOpen == true)
+                c.CheckAutoComplete();
+        });
         DraftOptionsLabelProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
+        ShowsDraftOptionChipsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.RebuildContextChips());
         ChatItemsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.OnChatItemsChanged());
         AvailableSkillsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
         AvailableChatsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
@@ -1558,9 +1566,18 @@ public partial class StrataChatComposer : TemplatedControl
                     return;
                 case Key.Enter:
                 case Key.Tab:
-                    if (_autoCompleteEntries.Count > 0)
+                    if (_autoCompleteSelectedIndex >= 0
+                        && (e.KeyModifiers == KeyModifiers.None
+                            || _autoCompleteEntries[_autoCompleteSelectedIndex].Kind != ChipKind.DraftOption))
                     {
                         ConfirmAutoComplete();
+                        e.Handled = true;
+                        return;
+                    }
+                    CloseAutoComplete();
+                    // Enter dismisses an unavailable match without sending the unfinished token.
+                    if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None)
+                    {
                         e.Handled = true;
                         return;
                     }
@@ -2008,6 +2025,7 @@ public partial class StrataChatComposer : TemplatedControl
         _autoCompletePanel.Children.Clear();
         _autoCompleteEntries.Clear();
         _autoCompleteSelectedIndex = -1;
+        _autoCompleteQuery = query;
 
         switch (_triggerChar)
         {
@@ -2020,6 +2038,7 @@ public partial class StrataChatComposer : TemplatedControl
                     rankResults: true);
                 break;
             case '/':
+                AddAutoCompleteSection(ChipKind.DraftOption, GetDraftOptionAutoCompleteItems(query));
                 AddAutoCompleteEntries(
                     AvailableSkills,
                     ChipKind.Skill,
@@ -2063,10 +2082,54 @@ public partial class StrataChatComposer : TemplatedControl
         }
 
         _awaitingReferenceFiles = false;
-        _autoCompleteSelectedIndex = 0;
+        SelectInitialAutoCompleteEntry(query);
         UpdateAutoCompleteHighlight();
         PositionPopupAtTrigger();
         _autoCompletePopup.IsOpen = true;
+    }
+
+    private void SelectInitialAutoCompleteEntry(string query)
+    {
+        _autoCompleteSelectedIndex = _autoCompleteEntries.FindIndex(static entry => entry.Control.IsEnabled);
+        if (_triggerChar != '/' || query.Length == 0 || _autoCompleteSelectedIndex < 0
+            || _autoCompleteEntries[_autoCompleteSelectedIndex].Kind != ChipKind.DraftOption)
+            return;
+
+        var exactSkill = _autoCompleteEntries.FindIndex(entry => entry.Kind == ChipKind.Skill
+            && string.Equals(entry.Chip.Name, query, StringComparison.OrdinalIgnoreCase));
+        if (exactSkill >= 0)
+        {
+            _autoCompleteSelectedIndex = exactSkill;
+            return;
+        }
+
+        var exactStrategy = _autoCompleteEntries.FindIndex(entry => entry.Kind == ChipKind.DraftOption
+            && entry.Control.IsEnabled && (string.Equals(entry.Chip.Name, query, StringComparison.CurrentCultureIgnoreCase)
+                || string.Equals(entry.Chip.Value, query, StringComparison.OrdinalIgnoreCase)));
+        var firstSkill = _autoCompleteEntries.FindIndex(static entry => entry.Kind == ChipKind.Skill);
+        // Keep the existing ranked Skill shortcut unless the user typed a full Strategy name.
+        if (exactStrategy >= 0)
+            _autoCompleteSelectedIndex = exactStrategy;
+        else if (firstSkill >= 0)
+            _autoCompleteSelectedIndex = firstSkill;
+    }
+
+    private readonly record struct AutoCompleteItem(StrataComposerChip Chip, StrataComposerDraftOption? DraftOption = null);
+
+    private IEnumerable<AutoCompleteItem> GetDraftOptionAutoCompleteItems(string query)
+    {
+        if (DraftOptions is not { Count: > 0 } options
+            || DraftOptionsLabel is not { Length: > 0 } || ToggleDraftOptionCommand is null)
+            yield break;
+
+        foreach (var option in options)
+        {
+            if (option.Name.StartsWith(query, StringComparison.CurrentCultureIgnoreCase)
+                || option.Id.StartsWith(query, StringComparison.OrdinalIgnoreCase))
+            {
+                yield return new(new(option.Name, Value: option.Id, SecondaryText: option.Description), option);
+            }
+        }
     }
 
     private void AddAutoCompleteEntries(
@@ -2077,28 +2140,35 @@ public partial class StrataChatComposer : TemplatedControl
         bool rankResults,
         int maxEntries = int.MaxValue)
     {
-        if (_autoCompletePanel is null || items is null || maxEntries <= 0)
+        if (items is null || maxEntries <= 0)
             return;
 
-        var headerAdded = false;
-        var chips = rankResults
+        IEnumerable<StrataComposerChip> chips = rankResults
             ? StrataChatComposerSearch.Rank(items, query, chip => !includePredicate(chip))
             : EnumerateAutoCompleteChips(items)
                 .Where(includePredicate)
-                .Where(chip => MatchesAutoCompleteQuery(chip, query))
-                .ToList();
+                .Where(chip => MatchesAutoCompleteQuery(chip, query));
 
-        foreach (var chip in chips.Take(maxEntries))
+        AddAutoCompleteSection(kind, chips.Take(maxEntries).Select(static chip => new AutoCompleteItem(chip)));
+    }
+
+    private void AddAutoCompleteSection(ChipKind kind, IEnumerable<AutoCompleteItem> items)
+    {
+        if (_autoCompletePanel is not { } panel)
+            return;
+
+        var headerAdded = false;
+        foreach (var item in items)
         {
             if (!headerAdded)
             {
-                _autoCompletePanel.Children.Add(CreateSectionHeader(GetAutoCompleteHeader(kind)));
+                panel.Children.Add(CreateSectionHeader(GetAutoCompleteHeader(kind)));
                 headerAdded = true;
             }
 
-            var border = CreateAutoCompleteEntry(chip, kind);
-            _autoCompletePanel.Children.Add(border);
-            _autoCompleteEntries.Add((border, chip, kind));
+            var row = CreateAutoCompleteEntry(item, kind);
+            panel.Children.Add(row);
+            _autoCompleteEntries.Add((row, item.Chip, kind));
         }
     }
 
@@ -2127,6 +2197,7 @@ public partial class StrataChatComposer : TemplatedControl
             ChipKind.Project => labels.Format("projectsAutocomplete", action),
             ChipKind.Chat => labels.Format("chatsAutocomplete", action),
             ChipKind.File => labels.Format("filesAutocomplete", action),
+            ChipKind.DraftOption => DraftOptionsLabel ?? labels["suggestions"],
             ChipKind.Mcp => labels["connectors"],
             _ => labels["suggestions"],
         };
@@ -2173,6 +2244,7 @@ public partial class StrataChatComposer : TemplatedControl
 
         var externalEditor = EditorContent as Control;
         _autoCompletePopup.PlacementTarget = externalEditor ?? _input;
+        Popup.SetTakesFocusFromNativeControl(_autoCompletePopup, externalEditor is null && !PreferAutoCompleteAbove);
         if (externalEditor is not null || PreferAutoCompleteAbove)
         {
             _autoCompletePopup.Placement = PlacementMode.Top;
@@ -2208,9 +2280,11 @@ public partial class StrataChatComposer : TemplatedControl
         if (_autoCompleteSelectedIndex < 0 || _autoCompleteSelectedIndex >= _autoCompleteEntries.Count)
             return;
 
-        var (_, chip, kind) = _autoCompleteEntries[_autoCompleteSelectedIndex];
+        var (row, chip, kind) = _autoCompleteEntries[_autoCompleteSelectedIndex];
+        if (!row.IsEnabled || (kind == ChipKind.DraftOption && ToggleDraftOptionCommand?.CanExecute(chip.Value) != true))
+            return;
 
-        if (!TryGetActiveTriggerSpan(out var text, out var caret, out var removeLen))
+        if (!TryGetActiveTriggerSpan(kind, out var text, out var caret, out var removeLen))
         {
             CloseAutoComplete();
             FocusEditorAt(GetEditorCaretIndex());
@@ -2271,10 +2345,13 @@ public partial class StrataChatComposer : TemplatedControl
 
         _referenceTriggerIndex = -1;
         CloseAutoComplete();
+        if (kind == ChipKind.DraftOption)
+            CommandHelper.Execute(ToggleDraftOptionCommand, chip.Value);
         FocusEditorAt(focusCaret);
     }
 
     private bool TryGetActiveTriggerSpan(
+        ChipKind kind,
         out string text,
         out int caret,
         out int removeLength)
@@ -2292,11 +2369,21 @@ public partial class StrataChatComposer : TemplatedControl
             return false;
         }
 
-        var tokenEnd = _triggerIndex + 1;
-        while (tokenEnd < text.Length && text[tokenEnd] is not (' ' or '\n' or '\r'))
-            tokenEnd++;
-        if (caret != tokenEnd)
-            return false;
+        var queryStart = _triggerIndex + 1;
+        if (kind == ChipKind.DraftOption)
+        {
+            // Only consume the query that was offered, not adjacent draft text or a moved caret.
+            if (!text.AsSpan(queryStart, caret - queryStart).SequenceEqual(_autoCompleteQuery.AsSpan()))
+                return false;
+        }
+        else
+        {
+            var tokenEnd = queryStart;
+            while (tokenEnd < text.Length && text[tokenEnd] is not (' ' or '\n' or '\r'))
+                tokenEnd++;
+            if (caret != tokenEnd)
+                return false;
+        }
 
         removeLength = caret - _triggerIndex;
         return removeLength > 0;
@@ -2335,9 +2422,17 @@ public partial class StrataChatComposer : TemplatedControl
 
     private void MoveAutoCompleteSelection(int delta)
     {
-        if (_autoCompleteEntries.Count == 0) return;
-        _autoCompleteSelectedIndex = (_autoCompleteSelectedIndex + delta + _autoCompleteEntries.Count) % _autoCompleteEntries.Count;
-        UpdateAutoCompleteHighlight();
+        var count = _autoCompleteEntries.Count;
+        var index = _autoCompleteSelectedIndex < 0 && delta < 0 ? 0 : _autoCompleteSelectedIndex;
+        for (var i = 0; i < count; i++)
+        {
+            index = (index + delta + count) % count;
+            if (!_autoCompleteEntries[index].Control.IsEnabled)
+                continue;
+            _autoCompleteSelectedIndex = index;
+            UpdateAutoCompleteHighlight();
+            break;
+        }
     }
 
     private void UpdateAutoCompleteHighlight()
@@ -2460,12 +2555,13 @@ public partial class StrataChatComposer : TemplatedControl
         return tb;
     }
 
-    private Border CreateAutoCompleteEntry(StrataComposerChip chip, ChipKind kind)
+    private Border CreateAutoCompleteEntry(AutoCompleteItem item, ChipKind kind)
     {
+        var (chip, option) = item;
         Control glyph;
-        if (kind == ChipKind.Chat)
+        if (kind == ChipKind.Chat || option is not null)
         {
-            var icon = new StrataLineIcon { Data = StrataIcons.Chat, Width = 14, Height = 14, StrokeThickness = 2 };
+            var icon = new StrataLineIcon { Data = option?.IconFactory() ?? StrataIcons.Chat, Width = 14, Height = 14, StrokeThickness = 2 };
             icon.Classes.Add("autocomplete-icon");
             glyph = icon;
         }
@@ -2525,7 +2621,14 @@ public partial class StrataChatComposer : TemplatedControl
         Grid.SetColumn(copy, 1);
         layout.Children.Add(copy);
 
-        if (!string.IsNullOrWhiteSpace(trailingText))
+        if (option is { IsSelected: true })
+        {
+            var check = new StrataLineIcon { Data = StrataIcons.Check, Width = 14, Height = 14, StrokeThickness = 2 };
+            check.Classes.Add("autocomplete-icon");
+            Grid.SetColumn(check, 2);
+            layout.Children.Add(check);
+        }
+        else if (!string.IsNullOrWhiteSpace(trailingText))
         {
             var trailing = new TextBlock { Text = trailingText };
             trailing.Classes.Add("autocomplete-trailing-text");
@@ -2546,40 +2649,54 @@ public partial class StrataChatComposer : TemplatedControl
         };
         border.Classes.Add("autocomplete-item");
 
-        var tooltip = kind switch
+        if (option is not null)
         {
-            ChipKind.File => chip.Value ?? secondaryText ?? chip.Name,
-            _ => chip.SecondaryText,
-        };
-
-        if (!string.IsNullOrWhiteSpace(tooltip))
-            ToolTip.SetTip(border, tooltip);
-
-        border.PointerPressed += (_, pe) =>
+            border.IsEnabled = option.IsEnabled && ToggleDraftOptionCommand?.CanExecute(option.Id) == true;
+            border.Name = $"SlashOption{option.Id}";
+            AutomationProperties.SetAutomationId(border, border.Name);
+        }
+        else
         {
-            if (!pe.GetCurrentPoint(border).Properties.IsLeftButtonPressed) return;
-            for (var i = 0; i < _autoCompleteEntries.Count; i++)
+            var tooltip = kind == ChipKind.File ? chip.Value ?? secondaryText ?? chip.Name : chip.SecondaryText;
+            if (!string.IsNullOrWhiteSpace(tooltip))
+                ToolTip.SetTip(border, tooltip);
+        }
+
+        void Choose(RoutedEventArgs e)
+        {
+            var index = _autoCompleteEntries.FindIndex(entry => entry.Control == border);
+            if (index >= 0 && border.IsEnabled)
             {
-                if (_autoCompleteEntries[i].Control == border)
-                {
-                    _autoCompleteSelectedIndex = i;
-                    break;
-                }
+                _autoCompleteSelectedIndex = index;
+                ConfirmAutoComplete();
+                e.Handled = true;
             }
-            ConfirmAutoComplete();
-            pe.Handled = true;
-        };
+        }
+
+        if (option is not null && Classes.Contains("mobile"))
+        {
+            border.MinHeight = 48;
+            border.Tapped += (_, e) => Choose(e);
+        }
+        else
+        {
+            border.PointerPressed += (_, e) =>
+            {
+                if (e.GetCurrentPoint(border).Properties.IsLeftButtonPressed)
+                    Choose(e);
+            };
+        }
 
         border.PointerEntered += (_, _) =>
         {
-            for (var i = 0; i < _autoCompleteEntries.Count; i++)
+            if (!border.IsEnabled)
+                return;
+
+            var index = _autoCompleteEntries.FindIndex(entry => entry.Control == border);
+            if (index >= 0)
             {
-                if (_autoCompleteEntries[i].Control == border)
-                {
-                    _autoCompleteSelectedIndex = i;
-                    UpdateAutoCompleteHighlight();
-                    break;
-                }
+                _autoCompleteSelectedIndex = index;
+                UpdateAutoCompleteHighlight();
             }
         };
 
@@ -2652,7 +2769,7 @@ public partial class StrataChatComposer : TemplatedControl
         PseudoClasses.Set(":has-skills", hasSkills);
         PseudoClasses.Set(":has-chats", hasChats);
         PseudoClasses.Set(":has-chips", hasAgent || hasProject || hasSkills || hasChats
-            || DraftOptions?.Any(static option => option.IsSelected) == true);
+            || (ShowsDraftOptionChips && DraftOptions?.Any(static option => option.IsSelected) == true));
         PseudoClasses.Set(":has-skill-options", AvailableSkills is not null);
         PseudoClasses.Set(":has-chat-options", AvailableChats is not null);
         PseudoClasses.Set(":recording", IsRecording);
@@ -3596,7 +3713,7 @@ public partial class StrataChatComposer : TemplatedControl
                 _chipsRow.Children.Add(CreateChip(item, ChatRemovedEvent, "composer-chat-chip"));
         }
 
-        if (DraftOptions is not null)
+        if (ShowsDraftOptionChips && DraftOptions is not null)
         {
             foreach (var option in DraftOptions)
                 if (option.IsSelected)

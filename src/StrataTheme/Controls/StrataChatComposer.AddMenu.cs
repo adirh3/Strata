@@ -34,10 +34,15 @@ public partial class StrataChatComposer
         AvaloniaProperty.Register<StrataChatComposer, string?>(nameof(DraftOptionsLabel));
     public static readonly StyledProperty<ICommand?> ToggleDraftOptionCommandProperty =
         AvaloniaProperty.Register<StrataChatComposer, ICommand?>(nameof(ToggleDraftOptionCommand));
+    public static readonly StyledProperty<bool> ShowsDraftOptionChipsProperty =
+        AvaloniaProperty.Register<StrataChatComposer, bool>(nameof(ShowsDraftOptionChips), true);
 
     public IReadOnlyList<StrataComposerDraftOption>? DraftOptions { get => GetValue(DraftOptionsProperty); set => SetValue(DraftOptionsProperty, value); }
     public string? DraftOptionsLabel { get => GetValue(DraftOptionsLabelProperty); set => SetValue(DraftOptionsLabelProperty, value); }
     public ICommand? ToggleDraftOptionCommand { get => GetValue(ToggleDraftOptionCommandProperty); set => SetValue(ToggleDraftOptionCommandProperty, value); }
+
+    /// <summary>Whether to render draft option chips, when the host does not supply its own.</summary>
+    public bool ShowsDraftOptionChips { get => GetValue(ShowsDraftOptionChipsProperty); set => SetValue(ShowsDraftOptionChipsProperty, value); }
 
     /// <summary>How many recent chats the + menu offers itself, ahead of "All chats".</summary>
     private const int AddMenuRecentChatCount = 3;

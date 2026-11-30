@@ -382,6 +382,9 @@
                                   <Style Selector="StackPanel#PART_AutoCompletePanel Border.autocomplete-item.selected">
                                     <Setter Property="Background" Value="{DynamicResource Brush.ComposerToolActive}" />
                                   </Style>
+                                  <Style Selector="StackPanel#PART_AutoCompletePanel Border.autocomplete-item:disabled">
+                                    <Setter Property="Opacity" Value="0.55" />
+                                  </Style>
                                   <Style Selector="StackPanel#PART_AutoCompletePanel TextBlock.autocomplete-header">
                                     <Setter Property="FontSize" Value="10.5" />
                                     <Setter Property="FontWeight" Value="SemiBold" />
