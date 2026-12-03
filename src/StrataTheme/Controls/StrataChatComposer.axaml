@@ -1362,6 +1362,27 @@
           <Setter Property="IsVisible" Value="False" />
         </Style>
 
+        <!-- A messaging composer (IsMessaging) is text, files and voice: no model, modes, connectors or host
+             settings beside it. -->
+        <Style Selector="^:messaging /template/ Panel#PART_ModelPickerWrap">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^:messaging /template/ ComboBox#PART_ModesCombo">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^:messaging /template/ Panel#PART_McpPanel">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^:messaging /template/ controls|StrataComposerPicker#PART_SkillPicker">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^:messaging /template/ ContentPresenter#PART_TrailingContent">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^:messaging /template/ ContentPresenter#PART_ContextChipsContent">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+
         <!-- Hide chips row when there is nothing to carry -->
         <Style Selector="^:not(:has-chips) /template/ controls|ComposerChipsPanel#PART_ChipsRow">
           <Setter Property="IsVisible" Value="False" />
@@ -1697,6 +1718,21 @@
     <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="BoxShadow" Value="none" />
+  </Style>
+
+  <!-- The Strata line under the text, as the desktop's glass composer draws it: fine, and feathered at both ends,
+       so it fades out before the pill's curve instead of stopping short against it. -->
+  <Style Selector="controls|StrataChatComposer.mobile /template/ Border#PART_FocusLine">
+    <Setter Property="Height" Value="1.5" />
+    <Setter Property="Margin" Value="22,0" />
+    <Setter Property="OpacityMask">
+      <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+        <GradientStop Offset="0" Color="#00000000" />
+        <GradientStop Offset="0.1" Color="#FF000000" />
+        <GradientStop Offset="0.9" Color="#FF000000" />
+        <GradientStop Offset="1" Color="#00000000" />
+      </LinearGradientBrush>
+    </Setter>
   </Style>
 
   <!-- The input is the point of the control, so it gets real height and body-sized text. -->

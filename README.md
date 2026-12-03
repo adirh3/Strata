@@ -331,6 +331,24 @@ The floating Reply pill over selected text fades out in place when the selection
 Its placement anchor is released only after the popup host closes; selecting another excerpt
 during the exit keeps the new selection's position and quote.
 
+## Messaging bubbles
+
+`StrataChatBubble` is a messaging-app bubble for one person's conversation: the user's on the trailing side
+(`IsOutgoing`), the other's on the leading side, a bubble after one from the same side tucked in
+(`IsContinuation`). With `ShowsActions`, hovering shows its `Timestamp` and actions beside it, inside the
+bubble's own bounds: Reply, Edit and Copy, each offered only when its command is set and each label
+localizable. A bubble with a `ReactCommand` also raises a pill of its `ReactionChoices` over its leading top
+corner (`:reactable`; `ReactLabel` names the pill). The actions and the pill show while the pointer is on the
+bubble or after the keyboard brings focus in (`:keyboard-focus`); only then are the emoji stops to Tab to, so a
+click on one reacts and leaves focus where it was.
+The pill floats over what is above the bubble, so a host that clips each item must let it overflow. The `Reaction`
+pill and the `Receipt` caption (`Delivery="Failed"` colours it as an error) sit under the bubble.
+`QuoteAuthor`/`QuoteText` show a quoted message, `IsMedia`
+frames a picture, chart or file closely at full width, and `BubbleMaxWidth`/`MaxWidthRatio` bound its width.
+Touch hosts set `ShowsActions="False"` and offer the same actions from their own long-press menu.
+`StrataAvatar` draws a round face — a `Source` image, else a `Glyph` scaled by `GlyphScale` on its background —
+with an optional `Presence` dot.
+
 Set `TimestampToolTip` to the full date/time while keeping `Timestamp` short. Hosts can
 localize `CopyLabel`, `CopyAsLabel`, `CopyPlainTextLabel`, `CopyMarkdownLabel`, `CopyRichTextLabel`,
 `SelectAllLabel`, `CopiedLabel`, and `MoreActionsLabel`, alongside the existing reply/fork labels.
@@ -571,7 +589,8 @@ composer stays at full size at rest and while the user writes (`:engaged`: focus
 or in one of its own menus and lists, which open in the overlay layer); focus never scales it.
 Desktop composers give the
 text room, 18 px around it (12 px under chips) with 10 px around the toolbar; `Classes="mobile"` keeps
-its own touch metrics.
+its own touch metrics, and draws the glass composer's fine, feathered line, inset so it fades out before
+its pill's curve.
 
 `StrataTheme.Animation.SlideFadeEntrance.Play(host)` gives an attached, visible entrance host
 a short rise and fade without animating its layout. Call it only for newly presented content,

@@ -25,7 +25,8 @@ namespace StrataTheme.Controls;
 ///     &lt;/StackPanel&gt;
 /// &lt;/controls:StrataDialog&gt;
 /// </code>
-/// <para><b>Template parts:</b> PART_Scrim (Border), PART_Card (Border), PART_CloseButton (Button), PART_Footer (Border).</para>
+/// <para><b>Template parts:</b> PART_Scrim (Border), PART_Card (Border), PART_TitleBar (Border), PART_CloseButton (Button),
+/// PART_Footer (Border).</para>
 /// <para><b>Pseudo-classes:</b> :open.</para>
 /// </remarks>
 public class StrataDialog : TemplatedControl
@@ -52,6 +53,17 @@ public class StrataDialog : TemplatedControl
 
     public static readonly StyledProperty<double> MaxDialogWidthProperty =
         AvaloniaProperty.Register<StrataDialog, double>(nameof(MaxDialogWidth), 480);
+
+    /// <summary>
+    /// Whether the card shows its title bar (the title and a close button). Content that draws its own header, such
+    /// as a full-bleed hero, hides it and offers its own way to close.
+    /// </summary>
+    public static readonly StyledProperty<bool> ShowsTitleBarProperty =
+        AvaloniaProperty.Register<StrataDialog, bool>(nameof(ShowsTitleBar), true);
+
+    /// <summary>The space around <see cref="DialogContent"/>; zero lets the content reach the card's edges.</summary>
+    public static readonly StyledProperty<Thickness> ContentPaddingProperty =
+        AvaloniaProperty.Register<StrataDialog, Thickness>(nameof(ContentPadding), new Thickness(20, 16, 20, 20));
 
     /// <summary>Command executed when the dialog is closed (close button, scrim click, or Escape).</summary>
     public static readonly StyledProperty<ICommand?> CloseCommandProperty =
@@ -95,6 +107,18 @@ public class StrataDialog : TemplatedControl
     {
         get => GetValue(MaxDialogWidthProperty);
         set => SetValue(MaxDialogWidthProperty, value);
+    }
+
+    public bool ShowsTitleBar
+    {
+        get => GetValue(ShowsTitleBarProperty);
+        set => SetValue(ShowsTitleBarProperty, value);
+    }
+
+    public Thickness ContentPadding
+    {
+        get => GetValue(ContentPaddingProperty);
+        set => SetValue(ContentPaddingProperty, value);
     }
 
     /// <summary>Gets or sets the command executed when the dialog is closed.</summary>

@@ -261,6 +261,9 @@ public static class StrataIcons
     /// <summary>Replying: an arrow turning back.</summary>
     public static Geometry Reply => Parse("M9.5 7 4.5 12l5 5 M4.5 12H14a5.5 5.5 0 0 1 5.5 5.5v1");
 
+    /// <summary>Reacting: a smiling face.</summary>
+    public static Geometry Smile => Parse("M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17z M8.25 13.75a4.5 4.5 0 0 0 7.5 0 M9.25 9.25v1 M14.75 9.25v1");
+
     /// <summary>Waiting its turn: a list with an arrow for what goes next.</summary>
     public static Geometry Queue => Parse("M4.5 6.5h11 M4.5 11.5h7 M4.5 16.5h7 M15 13l3.75 3.5L15 20");
 

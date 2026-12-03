@@ -1,0 +1,431 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls">
+
+  <!-- ═══════════════════════════════════════════
+       StrataChatBubble
+       One-to-one chat bubbles: outgoing on the right in the user's bubble colour, incoming on the left
+       on glass. Groups tuck together. The bubble holds only its words; a reaction hangs from its lower
+       edge, a receipt sits under it, and under the pointer its actions and time appear beside it while
+       a pill of quick reactions rises over its top corner.
+       ═══════════════════════════════════════════ -->
+
+  <Styles.Resources>
+    <!-- A quiet round action beside a bubble: no chrome until the pointer finds it. -->
+    <ControlTheme x:Key="StrataBubbleActionButton" TargetType="Button">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="PART_Surface" Background="{TemplateBinding Background}" CornerRadius="14">
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      </Style>
+      <Style Selector="^:pressed">
+        <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="{x:Type sc:StrataChatBubble}" TargetType="sc:StrataChatBubble">
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Margin" Value="0,6,0,0" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
+      <Setter Property="ClipToBounds" Value="False" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <StackPanel Name="PART_Root">
+            <!-- The row is hit-testable end to end, so the pointer keeps the actions open on its way to them. -->
+            <Grid Name="PART_Row" ColumnDefinitions="Auto,Auto,Auto" Background="Transparent">
+              <Border Name="PART_Bubble"
+                      Grid.Column="0"
+                      Padding="12,8,12,8"
+                      CornerRadius="5,18,18,18"
+                      Background="{DynamicResource Brush.GlassFill}"
+                      BorderBrush="{DynamicResource Brush.GlassRim}"
+                      BorderThickness="1"
+                      BoxShadow="{DynamicResource Shadow.GlassChip}"
+                      RenderTransformOrigin="0%,0%">
+                <Border.Transitions>
+                  <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.18" />
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.26" Easing="BackEaseOut" />
+                  </Transitions>
+                </Border.Transitions>
+                <StackPanel Spacing="4">
+                  <Border Name="PART_Quote" Classes="bubble-quote" IsVisible="False">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                      <Border Name="PART_QuoteBar" Width="3" CornerRadius="1.5" />
+                      <StackPanel Grid.Column="1" Spacing="1">
+                        <TextBlock Name="PART_QuoteAuthor"
+                                   Text="{TemplateBinding QuoteAuthor}"
+                                   FontSize="{DynamicResource Font.SizeCaption}"
+                                   FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Name="PART_QuoteText"
+                                   Text="{TemplateBinding QuoteText}"
+                                   FontSize="{DynamicResource Font.SizeCaption}"
+                                   TextWrapping="Wrap"
+                                   MaxLines="3"
+                                   TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+
+                  <ContentPresenter Name="PART_ContentPresenter"
+                                    Content="{TemplateBinding Content}"
+                                    ContentTemplate="{TemplateBinding ContentTemplate}" />
+                </StackPanel>
+              </Border>
+
+              <!-- Beside the bubble, in the room it leaves: reply, edit, copy, then when it was sent. -->
+              <StackPanel Name="PART_Actions"
+                          Grid.Column="1"
+                          Orientation="Horizontal"
+                          Spacing="1"
+                          Margin="6,0,0,0"
+                          VerticalAlignment="Center"
+                          Opacity="0"
+                          IsHitTestVisible="False"
+                          IsVisible="{TemplateBinding ShowsActions}">
+                <StackPanel.Transitions>
+                  <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+                  </Transitions>
+                </StackPanel.Transitions>
+                <Button Name="PART_Reply"
+                        Theme="{StaticResource StrataBubbleActionButton}"
+                        Command="{TemplateBinding ReplyCommand}"
+                        IsVisible="{TemplateBinding ReplyCommand, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        AutomationProperties.Name="{TemplateBinding ReplyLabel}">
+                  <sc:StrataLineIcon Width="16" Height="16" Data="{x:Static sc:StrataIcons.Reply}" />
+                </Button>
+                <Button Name="PART_Edit"
+                        Theme="{StaticResource StrataBubbleActionButton}"
+                        Command="{TemplateBinding EditCommand}"
+                        IsVisible="{TemplateBinding EditCommand, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        AutomationProperties.Name="{TemplateBinding EditLabel}">
+                  <sc:StrataLineIcon Width="16" Height="16" Data="{x:Static sc:StrataIcons.Pencil}" />
+                </Button>
+                <Button Name="PART_Copy"
+                        Theme="{StaticResource StrataBubbleActionButton}"
+                        Command="{TemplateBinding CopyCommand}"
+                        IsVisible="{TemplateBinding CopyCommand, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        AutomationProperties.Name="{TemplateBinding CopyLabel}">
+                  <sc:StrataLineIcon Width="16" Height="16" Data="{x:Static sc:StrataIcons.Copy}" />
+                </Button>
+              </StackPanel>
+              <TextBlock Name="PART_Time"
+                         Grid.Column="2"
+                         Text="{TemplateBinding Timestamp}"
+                         FontSize="11"
+                         Margin="5,0,0,0"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource Brush.TextTertiary}"
+                         Opacity="0"
+                         IsVisible="{TemplateBinding ShowsActions}">
+                <TextBlock.Transitions>
+                  <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+                  </Transitions>
+                </TextBlock.Transitions>
+              </TextBlock>
+
+              <!-- Over the bubble's top corner under the pointer: the quick reactions, one click away. A canvas
+                   holds them, so they never size the row; the bubble places them over its corner. -->
+              <Canvas Name="PART_ReactionLayer" Grid.ColumnSpan="3" IsVisible="False">
+                <Border Name="PART_ReactionBar"
+                        Padding="3"
+                        CornerRadius="19"
+                        Background="{DynamicResource Brush.SurfaceOverlay}"
+                        BorderBrush="{DynamicResource Brush.BorderDefault}"
+                        BorderThickness="1"
+                        BoxShadow="0 8 22 -8 #38000000, 0 2 6 0 #14000000"
+                        Opacity="0"
+                        IsHitTestVisible="False"
+                        RenderTransformOrigin="50%,100%"
+                        RenderTransform="translateY(4px) scale(0.94)"
+                        AutomationProperties.Name="{TemplateBinding ReactLabel}">
+                  <Border.Transitions>
+                    <Transitions>
+                      <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+                      <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                    </Transitions>
+                  </Border.Transitions>
+                  <StackPanel Name="PART_ReactionChoices" Orientation="Horizontal" Spacing="1" />
+                </Border>
+              </Canvas>
+            </Grid>
+
+            <!-- Under the bubble: its reaction, tucked up over the edge, and its receipt. Both take their room
+                 in the layout, so nothing reaches past the bubble's own bounds. -->
+            <Grid Name="PART_Footer" ColumnDefinitions="Auto,Auto" HorizontalAlignment="Left" Margin="10,0,0,0">
+              <Border Name="PART_Reaction"
+                      IsVisible="False"
+                      Height="24"
+                      MinWidth="30"
+                      Padding="7,0"
+                      Margin="0,-9,0,0"
+                      CornerRadius="12"
+                      Background="{DynamicResource Brush.SurfaceOverlay}"
+                      BorderBrush="{DynamicResource Brush.GlassRim}"
+                      BorderThickness="1"
+                      BoxShadow="{DynamicResource Shadow.GlassChip}"
+                      RenderTransformOrigin="50%,50%">
+                <Border.Transitions>
+                  <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="BackEaseOut" />
+                  </Transitions>
+                </Border.Transitions>
+                <TextBlock Text="{TemplateBinding Reaction}"
+                           FontSize="13"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+              </Border>
+              <TextBlock Name="PART_Receipt"
+                         Grid.Column="1"
+                         Text="{TemplateBinding Receipt}"
+                         IsVisible="False"
+                         FontSize="11"
+                         Margin="0,3,0,0"
+                         VerticalAlignment="Bottom"
+                         Foreground="{DynamicResource Brush.TextTertiary}" />
+            </Grid>
+          </StackPanel>
+        </ControlTemplate>
+      </Setter>
+
+      <!-- ── Quote of the message this one answers ── -->
+      <Style Selector="^ /template/ Border.bubble-quote">
+        <Setter Property="Padding" Value="8,5,10,6" />
+        <Setter Property="Margin" Value="-4,1,-4,3" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+      </Style>
+      <Style Selector="^ /template/ Border#PART_QuoteBar">
+        <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+      </Style>
+      <Style Selector="^ /template/ TextBlock#PART_QuoteAuthor">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+      </Style>
+      <Style Selector="^ /template/ TextBlock#PART_QuoteText">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      </Style>
+      <Style Selector="^:quoted /template/ Border#PART_Quote">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+
+      <!-- ── Media: a picture, a chart or a file, framed closely ── -->
+      <Style Selector="^:media /template/ Border#PART_Bubble">
+        <Setter Property="Padding" Value="6" />
+      </Style>
+
+      <!-- ── Outgoing: right side, the user's bubble; the actions and time move to its left ── -->
+      <Style Selector="^:outgoing">
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleText}" />
+      </Style>
+      <Style Selector="^:outgoing /template/ Border#PART_Bubble">
+        <Setter Property="Grid.Column" Value="2" />
+        <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleFill}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ChatUserBubble}" />
+        <Setter Property="CornerRadius" Value="18,5,18,18" />
+        <Setter Property="RenderTransformOrigin" Value="100%,0%" />
+      </Style>
+      <Style Selector="^:outgoing /template/ StackPanel#PART_Actions">
+        <Setter Property="Margin" Value="0,0,6,0" />
+      </Style>
+      <Style Selector="^:outgoing /template/ TextBlock#PART_Time">
+        <Setter Property="Grid.Column" Value="0" />
+        <Setter Property="Margin" Value="0,0,5,0" />
+      </Style>
+      <Style Selector="^:outgoing /template/ Grid#PART_Footer">
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="Margin" Value="0,0,6,0" />
+      </Style>
+      <Style Selector="^:outgoing:reacted /template/ TextBlock#PART_Receipt">
+        <Setter Property="Margin" Value="6,3,0,0" />
+      </Style>
+      <Style Selector="^:outgoing /template/ TextBlock#PART_QuoteText">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
+      </Style>
+      <Style Selector="^:outgoing /template/ TextBlock#PART_QuoteAuthor">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleText}" />
+      </Style>
+      <Style Selector="^:outgoing /template/ Border#PART_QuoteBar">
+        <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleText}" />
+        <Setter Property="Opacity" Value="0.7" />
+      </Style>
+      <Style Selector="^:outgoing /template/ Border.bubble-quote">
+        <Setter Property="Background" Value="#22000000" />
+      </Style>
+
+      <!-- ── Groups: a bubble that follows its side's last one tucks in and drops the tail ── -->
+      <Style Selector="^:continuation">
+        <Setter Property="Margin" Value="0,2,0,0" />
+      </Style>
+      <Style Selector="^:continuation /template/ Border#PART_Bubble">
+        <Setter Property="CornerRadius" Value="12,18,18,12" />
+      </Style>
+      <Style Selector="^:outgoing:continuation /template/ Border#PART_Bubble">
+        <Setter Property="CornerRadius" Value="18,12,12,18" />
+      </Style>
+
+      <!-- ── Reaction and receipt ── -->
+      <Style Selector="^:reacted /template/ Border#PART_Reaction">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:has-receipt /template/ TextBlock#PART_Receipt">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:failed /template/ TextBlock#PART_Receipt">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+      </Style>
+
+      <!-- ── Actions: under the pointer, or once the keyboard brings focus in ── -->
+      <Style Selector="^:pointerover /template/ StackPanel#PART_Actions, ^:keyboard-focus /template/ StackPanel#PART_Actions">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="IsHitTestVisible" Value="True" />
+      </Style>
+      <Style Selector="^:pointerover /template/ TextBlock#PART_Time, ^:keyboard-focus /template/ TextBlock#PART_Time">
+        <Setter Property="Opacity" Value="1" />
+      </Style>
+
+      <!-- ── Quick reactions: over the top corner, under the pointer or the keyboard ── -->
+      <Style Selector="^:reactable /template/ Canvas#PART_ReactionLayer">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:reactable:pointerover /template/ Border#PART_ReactionBar, ^:reactable:keyboard-focus /template/ Border#PART_ReactionBar">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="IsHitTestVisible" Value="True" />
+        <Setter Property="RenderTransform" Value="none" />
+      </Style>
+
+      <!-- ── Entrance: a new bubble pops in from its corner ── -->
+      <Style Selector="^.entering /template/ Border#PART_Bubble">
+        <Setter Property="Opacity" Value="0" />
+        <Setter Property="RenderTransform" Value="scale(0.9) translateY(6px)" />
+      </Style>
+      <Style Selector="^.entering /template/ Border#PART_Reaction">
+        <Setter Property="RenderTransform" Value="scale(0.4)" />
+      </Style>
+    </ControlTheme>
+    <!-- Avatar: a round face for a person or a persona, with an optional presence ring. -->
+    <ControlTheme x:Key="{x:Type sc:StrataAvatar}" TargetType="sc:StrataAvatar">
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="ClipToBounds" Value="False" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Panel>
+            <Border Name="PART_Ring"
+                    Margin="-3"
+                    CornerRadius="999"
+                    BorderThickness="2"
+                    BorderBrush="Transparent"
+                    IsVisible="False" />
+            <Border Name="PART_Face"
+                    CornerRadius="999"
+                    ClipToBounds="True"
+                    Background="{TemplateBinding Background}"
+                    BoxShadow="{DynamicResource Shadow.GlassChip}">
+              <Panel>
+                <TextBlock Name="PART_Glyph"
+                           Text="{TemplateBinding Glyph}"
+                           Foreground="{TemplateBinding Foreground}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           TextAlignment="Center" />
+                <Image Name="PART_Image" Source="{TemplateBinding Source}" Stretch="UniformToFill" />
+              </Panel>
+            </Border>
+            <Border Name="PART_Dot"
+                    Width="10" Height="10"
+                    CornerRadius="999"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Bottom"
+                    Margin="0,0,-1,-1"
+                    BorderThickness="2"
+                    BorderBrush="{DynamicResource Brush.Background}"
+                    Background="{DynamicResource Brush.SuccessDefault}"
+                    IsVisible="False" />
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:online /template/ Border#PART_Dot">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:busy /template/ Border#PART_Ring">
+        <Setter Property="IsVisible" Value="True" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+      </Style>
+    </ControlTheme>
+  </Styles.Resources>
+
+  <!-- A typing indicator in a chat of bubbles is a bubble of its own: three dots, no label. -->
+  <Style Selector="sc|StrataTypingIndicator.bubble">
+    <Setter Property="Margin" Value="0,6,0,0" />
+  </Style>
+  <Style Selector="sc|StrataTypingIndicator.bubble /template/ Border#PART_Surface">
+    <Setter Property="CornerRadius" Value="5,18,18,18" />
+    <Setter Property="Padding" Value="14,12,14,12" />
+  </Style>
+  <Style Selector="sc|StrataTypingIndicator.bubble /template/ TextBlock">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="sc|StrataTypingIndicator.bubble /template/ Grid">
+    <Setter Property="ColumnSpacing" Value="0" />
+  </Style>
+  <Style Selector="sc|StrataTypingIndicator.bubble /template/ Border#PART_Dot1, sc|StrataTypingIndicator.bubble /template/ Border#PART_Dot2, sc|StrataTypingIndicator.bubble /template/ Border#PART_Dot3">
+    <Setter Property="Width" Value="7" />
+    <Setter Property="Height" Value="7" />
+    <Setter Property="CornerRadius" Value="3.5" />
+    <Setter Property="Background" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+
+  <!-- An emoji in a bubble's pill of quick reactions: it lifts under the pointer, and the one the bubble wears is lit. -->
+  <Style Selector="Button.strata-bubble-reaction">
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransformOrigin" Value="50%,70%" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}" CornerRadius="15">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.strata-bubble-reaction:pointerover">
+    <Setter Property="RenderTransform" Value="scale(1.22) translateY(-3px)" />
+  </Style>
+  <Style Selector="Button.strata-bubble-reaction:focus-visible">
+    <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+  </Style>
+  <Style Selector="Button.strata-bubble-reaction.current">
+    <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+  </Style></Styles>

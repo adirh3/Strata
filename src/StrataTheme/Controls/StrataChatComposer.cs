@@ -345,6 +345,14 @@ public partial class StrataChatComposer : TemplatedControl
     public static readonly StyledProperty<bool> CanAttachProperty =
         AvaloniaProperty.Register<StrataChatComposer, bool>(nameof(CanAttach), true);
 
+    /// <summary>
+    /// A messaging composer, for a chat that reads like texting a person: text, files and voice. The model,
+    /// modes and connector pickers and the host's trailing and context content are not shown, and + attaches
+    /// files at once instead of opening a menu.
+    /// </summary>
+    public static readonly StyledProperty<bool> IsMessagingProperty =
+        AvaloniaProperty.Register<StrataChatComposer, bool>(nameof(IsMessaging));
+
     /// <summary>Whether the composer offers dictation: a microphone button beside send (on the desktop). False
     /// on platforms without a speech recognizer. Defaults to true.</summary>
     public static readonly StyledProperty<bool> CanVoiceProperty =
@@ -828,6 +836,7 @@ public partial class StrataChatComposer : TemplatedControl
         QueueCommandProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
         SendWithEnterProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
         CanAttachProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
+        IsMessagingProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
         CanVoiceProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
         CanSendWithoutPromptProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
         IsRecordingProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
@@ -1003,6 +1012,7 @@ public partial class StrataChatComposer : TemplatedControl
     public bool OffersStopInSendMenu { get => GetValue(OffersStopInSendMenuProperty); set => SetValue(OffersStopInSendMenuProperty, value); }
     public bool SendWithEnter { get => GetValue(SendWithEnterProperty); set => SetValue(SendWithEnterProperty, value); }
     public bool CanAttach { get => GetValue(CanAttachProperty); set => SetValue(CanAttachProperty, value); }
+    public bool IsMessaging { get => GetValue(IsMessagingProperty); set => SetValue(IsMessagingProperty, value); }
     public bool CanVoice { get => GetValue(CanVoiceProperty); set => SetValue(CanVoiceProperty, value); }
     public bool CanSendWithoutPrompt { get => GetValue(CanSendWithoutPromptProperty); set => SetValue(CanSendWithoutPromptProperty, value); }
     public string SuggestionA { get => GetValue(SuggestionAProperty); set => SetValue(SuggestionAProperty, value); }
@@ -2757,6 +2767,7 @@ public partial class StrataChatComposer : TemplatedControl
         PseudoClasses.Set(":a-empty", string.IsNullOrWhiteSpace(SuggestionA));
         PseudoClasses.Set(":b-empty", string.IsNullOrWhiteSpace(SuggestionB));
         PseudoClasses.Set(":c-empty", string.IsNullOrWhiteSpace(SuggestionC));
+        PseudoClasses.Set(":messaging", IsMessaging);
         PseudoClasses.Set(":has-models", Models is not null);
         PseudoClasses.Set(":has-quality", QualityLevels is not null);
         PseudoClasses.Set(":has-modes", Modes is not null);

@@ -172,6 +172,8 @@
   <SolidColorBrush x:Key="Brush.ChatUserBubbleText" Color="{DynamicResource Color.ChatUserBubbleText}" />
   <SolidColorBrush x:Key="Brush.ChatUserBubbleTextSecondary" Color="{DynamicResource Color.ChatUserBubbleTextSecondary}" />
   <SolidColorBrush x:Key="Brush.ChatUserBubbleSelection" Color="{DynamicResource Color.ChatUserBubbleSelection}" />
+    <!-- Ticks on an outgoing chat bubble the other side has read. -->
+    <SolidColorBrush x:Key="Brush.ChatBubbleSeen" Color="#4F46E5" />
   <!-- The user's bubble as drawn (see Colors.Dark): brighter at the top-left, a white glint along the top,
        a hairline edge and a soft lift. Accent palettes write their own fill. -->
   <LinearGradientBrush x:Key="Brush.ChatUserBubbleFill" StartPoint="0%,0%" EndPoint="100%,100%">

@@ -19,6 +19,7 @@
     <InternalsVisibleTo Include="StrataBenchmark" />
     <InternalsVisibleTo Include="StrataTheme.Tests" />
     <InternalsVisibleTo Include="Lumi" />
+    <InternalsVisibleTo Include="Lumi.Mobile" />
     <InternalsVisibleTo Include="Lumi.Tests" />
     <InternalsVisibleTo Include="Lumi.Mobile.Tests" />
   </ItemGroup>

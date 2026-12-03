@@ -92,6 +92,7 @@ public partial class StrataChatComposer
 
     /// <summary>Whether the + menu has anything to offer; without, the + button hides.</summary>
     private bool HasAddOptions() =>
+        IsMessaging ? CanAttach :
         CanAttach
         || AvailableChats is not null
         || AvailableSkills is not null
@@ -115,6 +116,13 @@ public partial class StrataChatComposer
 
     private void OnAddButtonClick(object? sender, RoutedEventArgs e)
     {
+        // A messaging composer only takes files: + picks them at once.
+        if (IsMessaging)
+        {
+            CommandHelper.Execute(AttachCommand, AttachCommandParameter);
+            return;
+        }
+
         if (IsAddMenuOpen)
             CloseAddMenu();
         else
