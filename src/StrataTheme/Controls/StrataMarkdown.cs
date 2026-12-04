@@ -2610,14 +2610,19 @@ public partial class StrataMarkdown : ContentControl
     /// </summary>
     internal static JsonDocument ParseVizJson(string trimmed, bool allowRepair)
     {
+        // A catch filter here can abort the Mono WebAssembly AOT runtime on invalid JSON,
+        // before the renderer gets a chance to show its fallback.
         try
         {
             return JsonDocument.Parse(trimmed, VizJsonOptions);
         }
-        catch (JsonException) when (allowRepair)
+        catch (JsonException)
         {
-            return JsonDocument.Parse(RepairVizJson(trimmed), VizJsonOptions);
+            if (!allowRepair)
+                throw;
         }
+
+        return JsonDocument.Parse(RepairVizJson(trimmed), VizJsonOptions);
     }
 
     /// <summary>
