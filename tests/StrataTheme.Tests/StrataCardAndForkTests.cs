@@ -139,6 +139,46 @@ public sealed class StrataCardAndForkTests(AvaloniaFixture fixture)
         finally { window.Close(); }
     });
 
+    // A chat bubble is left-aligned, so the fork is sized to its content. Side-by-side content
+    // is narrower than the stacked layout, so deciding the mode from the fork's own width made it
+    // flip split/tabs on every layout pass and hung the UI thread.
+    [Fact]
+    public Task Fork_InContentSizedHost_SettlesOnOneLayoutMode() => fixture.Dispatch(() =>
+    {
+        var a = new ModeSensitiveContent();
+        var b = new ModeSensitiveContent();
+        var fork = NewFork();
+        fork.OptionAContent = a;
+        fork.OptionBContent = b;
+        var host = new Border { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, MaxWidth = 700, Child = fork };
+        var window = Show(host, 900);
+        try
+        {
+            // Each flip changes the fork's width, so a fork that settled is never resized again.
+            var resizes = 0;
+            fork.SizeChanged += (_, e) => { if (e.WidthChanged) resizes++; };
+            var measures = a.MeasureCount + b.MeasureCount;
+            for (var i = 0; i < 5; i++)
+                Pump(window);
+
+            Assert.Equal(0, resizes);
+            Assert.Equal(measures, a.MeasureCount + b.MeasureCount);
+            Assert.True(fork.IsSideBySide, "The host offers 700px, which is enough for both options.");
+        }
+        finally { window.Close(); }
+    });
+
+    private sealed class ModeSensitiveContent : Control
+    {
+        public int MeasureCount { get; private set; }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            MeasureCount++;
+            return new Size(availableSize.Width >= 400 ? 600 : 150, 20);
+        }
+    }
+
     private static StrataFork NewFork() => new()
     {
         OptionATitle = "LG C4",

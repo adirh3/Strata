@@ -42,6 +42,7 @@ public class StrataFork : TemplatedControl
     private ContentPresenter? _optionAPresenter;
     private ContentPresenter? _optionBPresenter;
     private int _transitionVersion;
+    private double _availableWidth;
 
     public static readonly StyledProperty<string> OptionATitleProperty =
         AvaloniaProperty.Register<StrataFork, string>(nameof(OptionATitle), "Draft A");
@@ -68,7 +69,7 @@ public class StrataFork : TemplatedControl
     static StrataFork()
     {
         SelectedIndexProperty.Changed.AddClassHandler<StrataFork>((fork, _) => fork.OnSelectedIndexChanged());
-        SideBySideMinWidthProperty.Changed.AddClassHandler<StrataFork>((fork, _) => fork.UpdateLayoutMode());
+        AffectsMeasure<StrataFork>(SideBySideMinWidthProperty);
     }
 
     public string OptionATitle
@@ -162,11 +163,14 @@ public class StrataFork : TemplatedControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    // Decide the mode from the width the parent offers, not from our own resulting width: in a
+    // content-sized host (a left-aligned chat bubble) the side-by-side layout is narrower than the
+    // stacked one, so a Bounds-based decision flipped the mode on every layout pass forever.
+    protected override Size MeasureOverride(Size availableSize)
     {
-        base.OnSizeChanged(e);
-        if (e.WidthChanged)
-            UpdateLayoutMode();
+        _availableWidth = availableSize.Width;
+        UpdateLayoutMode();
+        return base.MeasureOverride(availableSize);
     }
 
     private void ResyncVisualState()
@@ -215,8 +219,9 @@ public class StrataFork : TemplatedControl
 
     private void UpdateLayoutMode()
     {
-        var width = Bounds.Width;
-        var split = width > 0 && width >= SideBySideMinWidth;
+        var width = _availableWidth;
+        var min = SideBySideMinWidth;
+        var split = width > 0 && !double.IsPositiveInfinity(min) && width >= min;
         if (split == IsSideBySide)
             return;
 
