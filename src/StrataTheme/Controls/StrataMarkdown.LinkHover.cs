@@ -155,6 +155,8 @@ public partial class StrataMarkdown
     internal bool CanOpenLink(string target)
     {
         target = NormalizeLinkTarget(target);
+        if (IsAppLink(target))
+            return true;
         return Uri.TryCreate(target, UriKind.Absolute, out var uri)
             ? IsAllowedExternalUri(uri) || AllowLocalFileLinks && uri.IsFile
             : AllowLocalFileLinks && ResolveLocalPath(target) is not null;
@@ -319,8 +321,22 @@ public partial class StrataMarkdown
         // The card's surface stays the popup's child; switching links swaps only what it shows,
         // since a popup whose child is replaced while open keeps drawing the old one.
         var card = (Border)popup.Child!;
-        card.Child = CreateLinkCardContent(hit.Target);
-        AutomationProperties.SetName(card, LinkSiteLabel(Uri.TryCreate(NormalizeLinkTarget(hit.Target), UriKind.Absolute, out var uri) ? uri : null, hit.Target));
+        if (IsAppLink(hit.Target))
+        {
+            // The app's own link shows the app's card, or none.
+            if (CreateAppLinkCardContent(hit.Target) is not { } appCard)
+            {
+                HideLinkCard();
+                return;
+            }
+            card.Child = appCard;
+            AutomationProperties.SetName(card, (hit.Run as AppLinkRun)?.Label ?? hit.Target);
+        }
+        else
+        {
+            card.Child = CreateLinkCardContent(hit.Target);
+            AutomationProperties.SetName(card, LinkSiteLabel(Uri.TryCreate(NormalizeLinkTarget(hit.Target), UriKind.Absolute, out var uri) ? uri : null, hit.Target));
+        }
         _linkCardRun = hit.Run;
         TrackLinkCardSource(textBlock);
         _pointerOverLinkCard = false;

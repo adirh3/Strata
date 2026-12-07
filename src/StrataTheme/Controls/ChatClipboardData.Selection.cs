@@ -111,6 +111,8 @@ internal static partial class ChatClipboardData
                 selected = "`" + selected + "`";
             else if (inline is StrataMarkdown.CitationRun citation)
                 selected = citation.Label;
+            else if (inline is StrataMarkdown.AppLinkRun appLink)
+                selected = EscapeSelection(appLink.Label);
             else
             {
                 selected = EscapeSelection(selected);

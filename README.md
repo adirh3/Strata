@@ -391,6 +391,16 @@ Removing the image closes its viewer and releases its larger bitmap. If the larg
 image cannot be loaded, the viewer displays an error and keeps the inline preview
 if available. Without a preview, image actions are disabled, but navigation stays available.
 
+## App links in markdown
+
+An app can give links of its own a meaning, such as links to its conversations or documents
+(`[Trip plan](myapp://doc/42)`), by setting `StrataMarkdown.AppLinkHandler` once at startup to a
+`StrataAppLinkHandler`. Links it `Handles` show as chips that start with the line icon from `GetIcon`
+instead of as underlined web links (also when written as a numbered citation), keep their label on
+copy, and take their hover card's content from `CreateCard` inside the usual link card (none when it
+returns null); a click on the chip, its card or a message's Open link calls `Open`. Without a handler
+they stay ordinary links.
+
 ## Native interactive responses
 
 `StrataActionReceipt` presents the user's action as a compact, right-aligned bubble in the user

@@ -1692,9 +1692,9 @@ public partial class StrataMarkdown : ContentControl
                 }
             }
 
-            // Citation: [1](url), [^id] or ([Site](url))
+            // Citation: [1](url), [^id] or ([Site](url)); an app's own link is its chip instead.
             if (c is '[' or '(' && TryMatchCitation(span, pos, out var citationEnd, out var citationLabel,
-                    out var citationTarget, out var footnoteId))
+                    out var citationTarget, out var footnoteId) && !IsAppLink(citationTarget))
             {
                 if (pos > textStart)
                     inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos])));
@@ -1719,6 +1719,15 @@ public partial class StrataMarkdown : ContentControl
 
                         var linkLabel = text[(pos + 1)..bracketClose];
                         var linkTarget = NormalizeLinkTarget(text[(bracketClose + 2)..parenClose]);
+
+                        if (IsAppLink(linkTarget))
+                        {
+                            inlines?.Add(CreateAppLinkRun(linkLabel, linkTarget));
+                            hasLinks = true;
+                            pos = parenClose + 1;
+                            textStart = pos;
+                            continue;
+                        }
 
                         var linkRun = new Run(PrepareDirectionalText(target, linkLabel))
                         {
@@ -1892,9 +1901,9 @@ public partial class StrataMarkdown : ContentControl
                 }
             }
 
-            // Citation: [1](url), [^id] or ([Site](url))
+            // Citation: [1](url), [^id] or ([Site](url)); an app's own link is its chip instead.
             if (span[pos] is '[' or '(' && TryMatchCitation(span, pos, out var citationEnd, out var citationLabel,
-                    out var citationTarget, out var footnoteId))
+                    out var citationTarget, out var footnoteId) && !IsAppLink(citationTarget))
             {
                 foundSpecial = true;
                 hasLinks = true;
@@ -1931,6 +1940,14 @@ public partial class StrataMarkdown : ContentControl
 
                         var linkLabel = text[(pos + 1)..bracketClose];
                         var linkTarget = NormalizeLinkTarget(text[(bracketClose + 2)..parenClose]);
+
+                        if (IsAppLink(linkTarget))
+                        {
+                            inlines?.Add(CreateAppLinkRun(linkLabel, linkTarget, weight, style));
+                            pos = parenClose + 1;
+                            textStart = pos;
+                            continue;
+                        }
 
                         var linkRun = new Run(PrepareDirectionalText(target, linkLabel))
                         {
@@ -2163,6 +2180,12 @@ public partial class StrataMarkdown : ContentControl
 
         try
         {
+            if (IsAppLink(linkTarget))
+            {
+                AppLinkHandler!.Open(linkTarget, this);
+                return;
+            }
+
             if (Uri.TryCreate(linkTarget, UriKind.Absolute, out var absoluteUri))
             {
                 if (IsAllowedExternalUri(absoluteUri)
@@ -4423,6 +4446,26 @@ public partial class StrataMarkdown : ContentControl
                             context.DrawRectangle(chipBackground, null, pill, pill.Height / 2, pill.Height / 2);
                             if (hovered is not null)
                                 context.DrawRectangle(hovered, null, pill, pill.Height / 2, pill.Height / 2);
+                        }
+                    }
+                    else if (inline is AppLinkRun { ChipBackground: { } appChipBackground } appLink)
+                    {
+                        var hovered = ReferenceEquals(inline, _hoveredLink) ? _hoveredLinkBrush : null;
+                        var fontSize = appLink.IsSet(TextElement.FontSizeProperty) ? appLink.FontSize : tb.FontSize;
+                        foreach (var (rect, baseline) in GetRangeBoxes(layout, charOffset, appLink.Text?.Length ?? 0))
+                        {
+                            var pill = AppLinkPill(rect, baseline, fontSize);
+                            context.DrawRectangle(appChipBackground, null, pill, 6, 6);
+                            if (hovered is not null)
+                                context.DrawRectangle(hovered, null, pill, 6, 6);
+                        }
+                        if (appLink is { Icon: { } icon, Foreground: { } iconBrush })
+                        {
+                            foreach (var (slot, baseline) in GetRangeBoxes(layout, charOffset + AppLinkRun.IconStart, AppLinkRun.IconSlot))
+                            {
+                                DrawAppLinkIcon(context, icon, iconBrush, slot, baseline, fontSize);
+                                break;
+                            }
                         }
                     }
                     else if (ReferenceEquals(inline, _hoveredLink) && _hoveredLinkBrush is { } hover)
