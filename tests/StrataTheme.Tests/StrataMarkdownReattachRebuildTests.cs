@@ -1,7 +1,10 @@
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Templates;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using StrataTheme.Controls;
@@ -301,6 +304,106 @@ public class StrataMarkdownReattachRebuildTests
                 window.Close();
             }
         });
+    }
+
+    // Clearing a transcript resets each bubble's inheritance parent before its logical and visual
+    // detach, so the inherited FontSize falls back to its default while the bubble is still attached.
+    // That notification used to trigger a synchronous full reparse of every bubble being discarded.
+    [Fact]
+    public async Task RetainContent_ClearedFromItemsControl_DoesNotReparseOnTheWayOut()
+    {
+        var (rendered, removal) = await _fixture.Dispatch(() =>
+        {
+            var items = new ObservableCollection<string>
+            {
+                "**bold** first bubble that inherits its size",
+                "**bold** second bubble that inherits its size",
+            };
+            var transcript = new ItemsControl
+            {
+                ItemsSource = items,
+                ItemTemplate = new FuncDataTemplate<string>((text, _) => new StrataMarkdown
+                {
+                    RetainContentOnDetach = true,
+                    StreamingRebuildThrottleMs = 0,
+                    Markdown = text,
+                }),
+                Template = new FuncControlTemplate<ItemsControl>((_, scope) =>
+                {
+                    var presenter = new ItemsPresenter { Name = "PART_ItemsPresenter" };
+                    scope.Register(presenter.Name, presenter);
+                    return presenter;
+                }),
+            };
+            var window = new Window { Width = 400, Height = 300, FontSize = 17, Content = transcript };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            try
+            {
+                var rendered = transcript.GetLogicalDescendants().OfType<StrataMarkdown>()
+                    .Count(markdown => markdown.GetLogicalDescendants().OfType<SelectableTextBlock>()
+                        .Any(text => text.FontSize == 17));
+                var before = StrataMarkdown.CaptureDiagnostics();
+                items.Clear();
+                Dispatcher.UIThread.RunJobs();
+                return (rendered, StrataMarkdown.CaptureDiagnostics() - before);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        Assert.Equal(2, rendered);
+        Assert.Equal(0, removal.RebuildCount);
+    }
+
+    [Fact]
+    public async Task RetainContent_InheritedFontSizeChanges_ApplyWhileShownAndSurviveReattach()
+    {
+        var result = await _fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown
+            {
+                RetainContentOnDetach = true,
+                StreamingRebuildThrottleMs = 0,
+                Markdown = "**bold** retained text that inherits its size",
+            };
+            var host = new Border { Child = markdown };
+            var window = new Window { Width = 400, Height = 300, FontSize = 17, Content = host };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            try
+            {
+                var before = StrataMarkdown.CaptureDiagnostics();
+                window.FontSize = 21;
+                Dispatcher.UIThread.RunJobs();
+                var resized = StrataMarkdown.CaptureDiagnostics() - before;
+                var resizedText = Assert.Single(markdown.GetLogicalDescendants().OfType<SelectableTextBlock>());
+                var resizedFontSize = resizedText.FontSize;
+
+                before = StrataMarkdown.CaptureDiagnostics();
+                host.Child = null;
+                Dispatcher.UIThread.RunJobs();
+                host.Child = markdown;
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                var cycle = StrataMarkdown.CaptureDiagnostics() - before;
+                var reattachedText = Assert.Single(markdown.GetLogicalDescendants().OfType<SelectableTextBlock>());
+                return (resized, resizedFontSize, cycle, reattachedFontSize: reattachedText.FontSize);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+        Assert.Equal(1, result.resized.FullParseCount);
+        Assert.Equal(21, result.resizedFontSize);
+        Assert.Equal(0, result.cycle.FullParseCount + result.cycle.IncrementalParseCount);
+        Assert.Equal(21, result.reattachedFontSize);
     }
 
     [Fact]
