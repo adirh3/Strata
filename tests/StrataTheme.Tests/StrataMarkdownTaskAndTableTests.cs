@@ -1,7 +1,11 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -141,6 +145,54 @@ public sealed class StrataMarkdownTaskAndTableTests(AvaloniaFixture fixture)
                 $"The header's text reaches {textRight:0.#}, under the copy button at {copyLeft:0.#}.");
         }
         finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false, "en", "Hi **team**,", "Thanks for reviewing.", "Hi team,")]
+    [InlineData(true, "he", "שלום **לכולם**,", "תודה על המשוב.", "שלום לכולם,")]
+    public Task QuoteCopy_CopiesOnlyTheLatestRenderedDraft(
+        bool touch, string language, string greeting, string body, string plainGreeting) => fixture.Dispatch(async () =>
+    {
+        var previousCulture = CultureInfo.CurrentUICulture;
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+        var prefix = $"Here's a draft:\n\n> {greeting}\n>\n> {body}";
+        var (window, markdown) = Show(prefix, width: 320);
+        try
+        {
+            Button[] CopyButtons() => markdown.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.Name == "PART_CopyQuoteButton").ToArray();
+
+            var copy = Assert.Single(CopyButtons());
+            markdown.Markdown = prefix + "\n> The preview is ready.";
+            Pump(window);
+            Assert.Same(copy, Assert.Single(CopyButtons()));
+            markdown.Markdown += "\n\nOr try this:\n\n> A different draft.";
+            Pump(window);
+            Assert.Equal(2, CopyButtons().Length);
+
+            var labels = InteractiveLabels.ForLanguage(language);
+            var label = copy.GetVisualDescendants().OfType<TextBlock>().Single();
+            Assert.Equal(labels["copy"], label.Text);
+
+            var center = copy.TranslatePoint(new Point(copy.Bounds.Width / 2, copy.Bounds.Height / 2), window)!.Value;
+            if (touch)
+                window.TouchEnd(window.TouchBegin(center), center);
+            else
+            {
+                window.MouseDown(center, MouseButton.Left);
+                window.MouseUp(center, MouseButton.Left);
+            }
+            Pump(window);
+
+            Assert.Equal($"{plainGreeting}\n\n{body}\nThe preview is ready.",
+                (await window.Clipboard!.TryGetTextAsync())?.Replace("\r\n", "\n"));
+            Assert.Equal(labels["copied"], label.Text);
+        }
+        finally
+        {
+            window.Close();
+            CultureInfo.CurrentUICulture = previousCulture;
+        }
     });
 
     private static (Window Window, StrataMarkdown Markdown) Show(string source, double width = 640)

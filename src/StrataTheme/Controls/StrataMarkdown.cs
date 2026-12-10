@@ -176,7 +176,7 @@ public partial class StrataMarkdown : ContentControl
     private readonly List<string> _evictBuffer = new();
     private readonly MarkdownParser _parser = new();
     private static readonly Regex PlainTextMarkdownBlockPattern = new(
-        @"(^|\n)\s{0,3}(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s+|```|~~~|[-*]\s+\[([ xX])\]\s+|\[\^[^\]\s]+\]:)",
+        @"(^|\n)\s{0,3}(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>(?=[^\r\n])|```|~~~|[-*]\s+\[([ xX])\]\s+|\[\^[^\]\s]+\]:)",
         RegexOptions.Compiled | RegexOptions.Multiline);
     private static readonly Regex PlainTextMarkdownInlinePattern = new(
         @"(\[[^\]\r\n]+\]\([^)\r\n]+\)|!\[[^\]\r\n]*\]\([^)\r\n]+\)|`[^`\r\n]+`|\*\*[^*\r\n]+\*\*|__[^_\r\n]+__|~~[^~\r\n]+~~|(?<!\w)_[^_\r\n]+_(?!\w))",
@@ -1287,9 +1287,64 @@ public partial class StrataMarkdown : ContentControl
     {
         var textBlock = CreateRichText(text, _bodyFontSize, _bodyFontSize * TextLineHeightRatio, TextWrapping.Wrap);
         textBlock.Classes.Add("strata-md-paragraph");
-        var border = new MarkdownBorder
+        var labels = InteractiveLabels.Current;
+        var icon = new StrataLineIcon
         {
-            Child = WrapWithCodeLayer(textBlock),
+            Data = StrataIcons.Copy,
+            Width = 14,
+            Height = 14,
+            StrokeThickness = 1.7,
+        };
+        var label = new TextBlock { Text = labels["copy"], VerticalAlignment = VerticalAlignment.Center };
+        var copy = new Button
+        {
+            Name = "PART_CopyQuoteButton",
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { icon, label } },
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Cursor = HandCursorLazy.Value,
+        };
+        copy.Classes.Add("subtle");
+        copy.Classes.Add("strata-md-quote-copy");
+        AutomationProperties.SetName(copy, labels["copy"]);
+        var statusVersion = 0;
+        copy.Click += async (_, _) =>
+        {
+            var version = ++statusVersion;
+            var clipboard = TopLevel.GetTopLevel(copy)?.Clipboard;
+            var status = labels["clipboardUnavailable"];
+            var copied = false;
+            if (clipboard is not null)
+            {
+                var content = StrataTextSelection.CleanSelectionText(StrataTextSelection.GetSelectableText(textBlock));
+                using var data = ChatClipboardData.CreateText(content);
+                try
+                {
+                    await clipboard.SetDataAsync(data);
+                    status = labels["copied"];
+                    copied = true;
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"Failed to copy markdown quote to clipboard: {ex}");
+                    status = labels["copyFailed"];
+                }
+            }
+
+            if (version != statusVersion)
+                return;
+            label.Text = status;
+            icon.Data = copied ? StrataIcons.Check : StrataIcons.Copy;
+            await Task.Delay(1200);
+            if (version == statusVersion)
+            {
+                label.Text = labels["copy"];
+                icon.Data = StrataIcons.Copy;
+            }
+        };
+
+        var border = new MarkdownQuoteBorder(textBlock)
+        {
+            Child = new StackPanel { Spacing = 4, Children = { copy, WrapWithCodeLayer(textBlock) } },
             FlowDirection = textBlock.FlowDirection,
         };
         border.Classes.Add("strata-md-blockquote");
@@ -1334,11 +1389,7 @@ public partial class StrataMarkdown : ContentControl
         textBlock.Padding = isRtl ? RtlTextPadding : ZeroThickness;
 
         if (textBlock.Parent is InlineCodeLayer layer)
-        {
             layer.FlowDirection = resolvedDirection;
-            if (layer.Parent is Border quote && quote.Classes.Contains("strata-md-blockquote"))
-                quote.FlowDirection = resolvedDirection;
-        }
     }
 
     private static string? GetRenderedDirectionSource(SelectableTextBlock textBlock)
@@ -1437,7 +1488,11 @@ public partial class StrataMarkdown : ContentControl
     {
         var textBlock = FindSelectableTextBlock(control);
         if (textBlock is not null)
+        {
             ApplyDirectionalTextLayout(textBlock, flowDirection, sourceText);
+            if (control is MarkdownQuoteBorder quote)
+                quote.FlowDirection = textBlock.FlowDirection;
+        }
     }
 
     private void RefreshDirectionalTextControls(
@@ -2410,6 +2465,8 @@ public partial class StrataMarkdown : ContentControl
         tb.Text = null;
         tb.Inlines?.Clear();
         ApplyDirectionalTextLayout(tb, FlowDirection, newContent);
+        if (existing is MarkdownQuoteBorder quote)
+            quote.FlowDirection = tb.FlowDirection;
         if (block is { Kind: MdBlockKind.TaskItem } task)
         {
             // A task streams in with its checkbox kept in front of it.
@@ -2458,7 +2515,10 @@ public partial class StrataMarkdown : ContentControl
         if (control is SelectableTextBlock stb)
             return stb;
 
-        // InlineCodeLayer, Border (blockquote), or other Decorator wrapping a TextBlock
+        if (control is MarkdownQuoteBorder quote)
+            return quote.TextBlock;
+
+        // InlineCodeLayer or other Decorator wrapping a TextBlock
         if (control is Decorator { Child: Control decoratorChild })
             return FindSelectableTextBlock(decoratorChild);
 
@@ -3864,6 +3924,11 @@ public partial class StrataMarkdown : ContentControl
     /// made long documents slow to build. Markdown.axaml selects them with <c>:is(Border)</c>.
     /// </summary>
     private sealed class MarkdownBorder : Border;
+
+    private sealed class MarkdownQuoteBorder(SelectableTextBlock textBlock) : Border
+    {
+        public SelectableTextBlock TextBlock { get; } = textBlock;
+    }
 
     private sealed class MarkdownTableView : Border
     {

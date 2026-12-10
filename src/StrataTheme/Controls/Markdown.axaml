@@ -36,6 +36,13 @@
     <Setter Property="Margin" Value="0,2,0,2" />
   </Style>
 
+  <Style Selector=":is(controls|StrataMarkdown) Button.strata-md-quote-copy">
+    <Setter Property="MinHeight" Value="{DynamicResource Size.ControlHeightS}" />
+    <Setter Property="Padding" Value="{DynamicResource Padding.ControlH}" />
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+
   <Style Selector=":is(controls|StrataMarkdown) Button.strata-md-link">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
