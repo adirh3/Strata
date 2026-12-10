@@ -331,6 +331,15 @@ The floating Reply pill over selected text fades out in place when the selection
 Its placement anchor is released only after the popup host closes; selecting another excerpt
 during the exit keeps the new selection's position and quote.
 
+With `CanComment`, the pill is a Reply | Comment capsule, and the message context menu offers
+`CommentSelectionLabel` on a selection. Comment turns the pill into a frosted editor under the
+selection (Enter saves, Shift+Enter breaks the line, Esc cancels; a click elsewhere keeps what was
+written) and raises `CommentRequested` with the excerpt and the note. The excerpt stays marked while
+the note is written. The host returns the comments it holds as `CommentHighlights`
+(`StrataCommentHighlight`: the excerpt, the note and a host `Tag`), which the message marks over its
+text with an accent wash and underline; a click on a mark (anywhere but on a link in it) reopens its
+note to change or remove it (`IsRemoval`). `CommentLabel`, `CommentPlaceholder` and `CommentRemoveLabel` are localizable.
+
 ## Messaging bubbles
 
 `StrataChatBubble` is a messaging-app bubble for one person's conversation: the user's on the trailing side

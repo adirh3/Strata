@@ -131,6 +131,21 @@ public sealed partial class StrataTextSelection
     internal static Control GetSelectionRoot(Control owner) => FindScopeRoot(owner) ?? owner;
     internal static bool HasActiveSelection(Control owner) => FindScope(owner)?.HasActiveSelection == true;
 
+    /// <summary>The selectable text blocks inside <paramref name="owner"/>, in reading order.</summary>
+    internal static List<SelectableTextBlock> TextBlocksIn(Control owner) => TextBlocks(owner);
+
+    /// <summary>Clears any text selected inside <paramref name="owner"/>, whether the scope tracks it or one block holds it.</summary>
+    internal static void ClearSelection(Control owner)
+    {
+        if (FindScope(owner) is { } scope && scope.ContainsSelection(owner))
+            scope.Clear(includeUntracked: true);
+        foreach (var block in TextBlocks(owner).Where(HasSelection))
+        {
+            block.SelectionStart = 0;
+            block.SelectionEnd = 0;
+        }
+    }
+
     internal static bool ContainsSelection(Control owner)
     {
         var scope = FindScope(owner);

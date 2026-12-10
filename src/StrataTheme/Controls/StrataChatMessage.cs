@@ -132,8 +132,12 @@ public class StrataReplyRequestedEventArgs : RoutedEventArgs
 /// <para><b>Replies:</b> when <see cref="CanReply"/> is set the message offers a Reply action beside its meta
 /// row, a Reply item in its context menu, and a floating Reply pill over selected text. All three raise
 /// <see cref="ReplyRequested"/>; the host decides what replying means.</para>
+/// <para><b>Comments:</b> when <see cref="CanComment"/> is set the selection pill also offers Comment, which opens a
+/// small editor at the selection, and the context menu offers it too. Each comment raises
+/// <see cref="CommentRequested"/>; excerpts the host sets in <see cref="CommentHighlights"/> are marked in the text,
+/// and a click on a mark opens that comment.</para>
 /// </remarks>
-public class StrataChatMessage : TemplatedControl
+public partial class StrataChatMessage : TemplatedControl
 {
     private const double TouchDragThreshold = 10;
 
@@ -194,11 +198,20 @@ public class StrataChatMessage : TemplatedControl
     private Button? _replyButton;
     private Button? _shareButton;
     // The selection pill is created on first use: most messages are never selected, so they never pay
-    // for the popup and its button.
+    // for the popup and its buttons. The popup keeps one child, which holds the pill or the comment editor
+    // that replaces it: a popup that is open shows the child it opened with.
     private Popup? _selectionReplyPopup;
+    private Decorator? _selectionPopupContent;
+    private Border? _selectionActions;
     private SelectableTextBlock? _selectionReplySource;
     private readonly List<ScrollViewer> _selectionReplyScrollOwners = new();
     private string? _selectionReplyText;
+    private bool _selectionReplyFollowsSelection;
+    private bool _lastMenuCanComment;
+
+    // Room around the pill and the editor inside their popup, for their shadows; the pill floats this far above the text.
+    private const double SelectionPopupShadowRoom = 24;
+    private const double SelectionPillGap = 6;
 
     /// <summary>Message role. Controls alignment, colour, and available actions.</summary>
     public static readonly StyledProperty<StrataChatRole> RoleProperty =
@@ -437,6 +450,9 @@ public class StrataChatMessage : TemplatedControl
         IsProgressUpdateProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.PseudoClasses.Set(":progress-update", c.IsProgressUpdate));
         ReplyLabelProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.InvalidateContextMenu());
         ReplySelectionLabelProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.InvalidateContextMenu());
+        CanCommentProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.OnCanCommentChanged());
+        CommentSelectionLabelProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.InvalidateContextMenu());
+        CommentHighlightsProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.OnCommentHighlightsChanged());
         ContentProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.OnContentChanged());
         IsStreamingProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.OnStreamingChanged());
         IsEditingProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.OnEditingChanged());
@@ -592,6 +608,9 @@ public class StrataChatMessage : TemplatedControl
         OnContentChanged();
         UpdateActionBarLayout(force: true);
         UpdateEditAreaMount();
+        // A new template replaced the visual children: the comment marks go back on top of it.
+        if (_highlightLayer is not null)
+            EnsureHighlightLayer();
         if (IsStreaming)
             Dispatcher.UIThread.Post(StartStreamPulse, DispatcherPriority.Loaded);
 
@@ -823,7 +842,10 @@ public class StrataChatMessage : TemplatedControl
         if (e.Key == Key.Escape && _selectionReplyPopup?.IsOpen == true)
         {
             e.Handled = true;
-            HideSelectionReply();
+            if (_commentDraft is not null)
+                CancelComment();
+            else
+                HideSelectionReply();
             return;
         }
 
@@ -1112,6 +1134,7 @@ public class StrataChatMessage : TemplatedControl
             _lastMenuIsStreaming == IsStreaming &&
             _lastMenuHasSelection == hasSelection &&
             _lastMenuCanReply == CanReply &&
+            _lastMenuCanComment == CanComment &&
             string.Equals(_lastMenuLink, _contextMenuLink, StringComparison.Ordinal))
             return;
 
@@ -1121,6 +1144,7 @@ public class StrataChatMessage : TemplatedControl
         _lastMenuIsStreaming = IsStreaming;
         _lastMenuHasSelection = hasSelection;
         _lastMenuCanReply = CanReply;
+        _lastMenuCanComment = CanComment;
         _lastMenuLink = _contextMenuLink;
         _contextMenuBuilt = true;
 
@@ -1174,16 +1198,32 @@ public class StrataChatMessage : TemplatedControl
 
         var selectionIsWithinMessage = StrataTextSelection.GetSelection(this)
             .All(range => this.IsVisualAncestorOf(range.Block));
-        if (CanReply && !IsEditing && selectionIsWithinMessage)
+        var canComment = CanComment && hasSelection;
+        if ((CanReply || canComment) && !IsEditing && selectionIsWithinMessage)
         {
             items.Add(new Separator());
-            var replyItem = new MenuItem
+            if (CanReply)
             {
-                Header = hasSelection ? ReplySelectionLabel : ReplyLabel,
-                Icon = CreateReplyMenuIcon()
-            };
-            replyItem.Click += (_, _) => RequestReplyFromContextMenu();
-            items.Add(replyItem);
+                var replyItem = new MenuItem
+                {
+                    Header = hasSelection ? ReplySelectionLabel : ReplyLabel,
+                    Icon = CreateReplyMenuIcon()
+                };
+                replyItem.Click += (_, _) => RequestReplyFromContextMenu();
+                items.Add(replyItem);
+            }
+
+            if (canComment)
+            {
+                var commentItem = new MenuItem
+                {
+                    Name = "CommentMenuItem",
+                    Header = CommentSelectionLabel,
+                    Icon = new StrataLineIcon { Data = StrataIcons.ChatMessage, Width = 14, Height = 14 }
+                };
+                commentItem.Click += (_, _) => RequestCommentFromContextMenu();
+                items.Add(commentItem);
+            }
         }
 
         if (CanShare && !IsStreaming && !IsEditing && Role != StrataChatRole.System)
@@ -1358,7 +1398,7 @@ public class StrataChatMessage : TemplatedControl
         PseudoClasses.Set(":can-reply", CanReply);
         PseudoClasses.Set(":can-share", CanShare);
         InvalidateContextMenu();
-        if (!CanReply)
+        if (!CanReply && _commentDraft is null)
             HideSelectionReply();
     }
 
@@ -1397,7 +1437,7 @@ public class StrataChatMessage : TemplatedControl
         // Only the text the pointer just selected counts. Another block can still hold an older,
         // programmatic selection (a host highlight never takes focus, so it never clears), and the
         // pill must not reply to that.
-        if (!CanReply || IsEditing || e.InitialPressMouseButton != MouseButton.Left
+        if ((!CanReply && !CanComment) || IsEditing || e.InitialPressMouseButton != MouseButton.Left
             || e.Source is not SelectableTextBlock textBlock)
         {
             return;
@@ -1409,20 +1449,32 @@ public class StrataChatMessage : TemplatedControl
     }
 
     /// <summary>
-    /// Shows the floating Reply pill above the selection the pointer just finished in
-    /// <paramref name="textBlock"/>, or nothing when the release left nothing selected (a plain click).
+    /// Shows the floating pill (Reply, and Comment when the host takes comments) above the selection the pointer
+    /// just finished in <paramref name="textBlock"/>. A plain click selects nothing: on a comment's mark it opens
+    /// that comment, elsewhere it shows nothing.
     /// </summary>
     internal void ShowSelectionReply(SelectableTextBlock textBlock, Point releasePoint)
     {
         HideSelectionReply();
-        var selectedText = StrataTextSelection.GetActiveSelectedText(this) ?? textBlock.SelectedText;
-        if (!CanReply || IsEditing || !_isAttachedToVisualTree || string.IsNullOrWhiteSpace(selectedText))
+        if ((!CanReply && !CanComment) || IsEditing || !_isAttachedToVisualTree)
             return;
 
+        var selectedText = StrataTextSelection.GetActiveSelectedText(this) ?? textBlock.SelectedText;
+        if (string.IsNullOrWhiteSpace(selectedText))
+        {
+            TryOpenHighlightedComment(textBlock, releasePoint);
+            return;
+        }
+
         var popup = EnsureSelectionReplyPopup();
+        _selectionPopupContent!.Child = EnsureSelectionActions();
         popup.PlacementTarget = textBlock;
         popup.PlacementRect = GetSelectionAnchor(textBlock, releasePoint);
-        TrackSelectionReplySource(textBlock);
+        popup.PlacementAnchor = PopupAnchor.Top;
+        popup.PlacementGravity = PopupGravity.Top;
+        popup.HorizontalOffset = 0;
+        popup.VerticalOffset = SelectionPopupShadowRoom - SelectionPillGap;
+        TrackSelectionReplySource(textBlock, followSelection: true);
         _selectionReplyText = selectedText;
         // IsOpen rather than Open(): a pill still fading out from the last selection is resumed by
         // PopupAnimationHelper, where Open() would be ignored until the fade finishes.
@@ -1467,45 +1519,16 @@ public class StrataChatMessage : TemplatedControl
         if (_selectionReplyPopup is not null)
             return _selectionReplyPopup;
 
-        var button = new Button
-        {
-            Name = "PART_SelectionReplyButton",
-            // Never takes focus from the text, and acts on press: a focus change on press could
-            // otherwise clear the very selection being replied to before a release-click lands.
-            Focusable = false,
-            ClickMode = ClickMode.Press,
-            [!AutomationProperties.NameProperty] = this[!ReplyLabelProperty],
-            Content = new StackPanel
-            {
-                Orientation = Avalonia.Layout.Orientation.Horizontal,
-                Spacing = 6,
-                Children =
-                {
-                    new PathIcon
-                    {
-                        Data = ReplyIconGeometry,
-                        Width = 12,
-                        Height = 12,
-                        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-                    },
-                    new TextBlock
-                    {
-                        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                        [!TextBlock.TextProperty] = this[!ReplyLabelProperty]
-                    }
-                }
-            }
-        };
-        button.Classes.Add("strata-selection-reply");
-        button.Click += OnSelectionReplyClick;
-
+        // The popup's host clips to its bounds: the padding gives the pill's and the editor's shadows room to fall
+        // off, and draws nothing, so the pointer passes through it.
+        _selectionPopupContent = new Decorator { Name = "PART_SelectionPopupContent", Padding = new Thickness(SelectionPopupShadowRoom) };
         var popup = new Popup
         {
-            Child = button,
+            Child = _selectionPopupContent,
             Placement = PlacementMode.AnchorAndGravity,
             PlacementAnchor = PopupAnchor.Top,
             PlacementGravity = PopupGravity.Top,
-            VerticalOffset = -6,
+            VerticalOffset = SelectionPopupShadowRoom - SelectionPillGap,
             IsLightDismissEnabled = true,
             // A click elsewhere dismisses the pill AND still does what the user clicked, e.g. starting
             // a new selection or focusing the composer.
@@ -1513,11 +1536,82 @@ public class StrataChatMessage : TemplatedControl
         };
         PopupAnimationHelper.SetEnableOverlayAnimation(popup, true);
         popup.Closed += OnSelectionReplyPopupClosed;
+        popup.PropertyChanged += OnSelectionReplyPopupPropertyChanged;
 
         // Logically parented to the message so the pill resolves theme resources and styles.
         LogicalChildren.Add(popup);
         _selectionReplyPopup = popup;
         return popup;
+    }
+
+    /// <summary>The pill over a selection: Reply, and Comment when the host takes comments, as one accent capsule.</summary>
+    private Border EnsureSelectionActions()
+    {
+        if (_selectionActions is not null)
+            return _selectionActions;
+
+        var reply = CreateSelectionAction("PART_SelectionReplyButton", StrataIcons.Reply, ReplyLabelProperty);
+        reply.Click += OnSelectionReplyClick;
+        reply[!IsVisibleProperty] = this[!CanReplyProperty];
+
+        var comment = CreateSelectionAction("PART_SelectionCommentButton", StrataIcons.ChatMessage, CommentLabelProperty);
+        comment.Click += OnSelectionCommentClick;
+        comment[!IsVisibleProperty] = this[!CanCommentProperty];
+
+        // Divides the two actions only while both show.
+        var divider = new Border { IsVisible = CanReply && CanComment };
+        divider.Classes.Add("strata-selection-divider");
+        void UpdateDivider() => divider.IsVisible = reply.IsVisible && comment.IsVisible;
+        reply.PropertyChanged += (_, args) => { if (args.Property == IsVisibleProperty) UpdateDivider(); };
+        comment.PropertyChanged += (_, args) => { if (args.Property == IsVisibleProperty) UpdateDivider(); };
+
+        var actions = new Border
+        {
+            Name = "PART_SelectionActions",
+            Child = new StackPanel
+            {
+                Orientation = Avalonia.Layout.Orientation.Horizontal,
+                Children = { reply, divider, comment }
+            }
+        };
+        actions.Classes.Add("strata-selection-actions");
+        _selectionActions = actions;
+        return actions;
+    }
+
+    private Button CreateSelectionAction(string name, Geometry icon, StyledProperty<string> label)
+    {
+        var button = new Button
+        {
+            Name = name,
+            // Never takes focus from the text, and acts on press: a focus change on press could
+            // otherwise clear the very selection being acted on before a release-click lands.
+            Focusable = false,
+            ClickMode = ClickMode.Press,
+            [!AutomationProperties.NameProperty] = this[!label],
+            Content = new StackPanel
+            {
+                Orientation = Avalonia.Layout.Orientation.Horizontal,
+                Spacing = 6,
+                Children =
+                {
+                    new StrataLineIcon
+                    {
+                        Data = icon,
+                        Width = 14,
+                        Height = 14,
+                        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                    },
+                    new TextBlock
+                    {
+                        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                        [!TextBlock.TextProperty] = this[!label]
+                    }
+                }
+            }
+        };
+        button.Classes.Add("strata-selection-action");
+        return button;
     }
 
     private void OnSelectionReplyClick(object? sender, RoutedEventArgs e)
@@ -1529,12 +1623,25 @@ public class StrataChatMessage : TemplatedControl
             RaiseEvent(new StrataReplyRequestedEventArgs(ReplyRequestedEvent, text, isSelection: true));
     }
 
+    /// <summary>Closes the pill, or the comment editor, which keeps anything newly written as a comment.</summary>
     private void HideSelectionReply()
     {
         _selectionReplyText = null;
         StopTrackingSelectionReplySource();
         if (_selectionReplyPopup is { IsOpen: true } popup)
             popup.Close();
+        // An editor still holding its draft here was never shown (already closing): nothing to keep.
+        _commentDraft = null;
+        if (_draftSpans is not null)
+            ClearDraftMark();
+    }
+
+    private void OnSelectionReplyPopupPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        // Every way the editor closes passes here, light dismiss included, at once rather than after the
+        // exit animation, which a new selection may cut short.
+        if (e.Property == Popup.IsOpenProperty && e.NewValue is false)
+            CommitCommentDraftOnDismiss();
     }
 
     private void OnSelectionReplyPopupClosed(object? sender, EventArgs e)
@@ -1554,15 +1661,19 @@ public class StrataChatMessage : TemplatedControl
         }
     }
 
-    private void TrackSelectionReplySource(SelectableTextBlock textBlock)
+    private void TrackSelectionReplySource(SelectableTextBlock textBlock, bool followSelection)
     {
         StopTrackingSelectionReplySource();
         _selectionReplySource = textBlock;
-        textBlock.PropertyChanged += OnSelectionReplySourcePropertyChanged;
+        _selectionReplyFollowsSelection = followSelection;
+        // The pill acts on the selection, so it goes when the selection changes. The editor has its
+        // excerpt already, and keeps its place while the text gives focus to it.
+        if (followSelection)
+            textBlock.PropertyChanged += OnSelectionReplySourcePropertyChanged;
         textBlock.DetachedFromVisualTree += OnSelectionReplySourceDetached;
 
-        // Popups do not follow their anchor, so the pill closes as soon as anything scrolls the text:
-        // the transcript, or an inner scroller such as a code block or table.
+        // Popups do not follow their anchor: the pill closes as soon as anything scrolls the text (the
+        // transcript, or an inner scroller such as a code block or table), and the editor is placed again.
         foreach (var scrollViewer in textBlock.GetVisualAncestors().OfType<ScrollViewer>())
         {
             scrollViewer.ScrollChanged += OnSelectionReplyScrollChanged;
@@ -1600,6 +1711,9 @@ public class StrataChatMessage : TemplatedControl
 
     private void HideSelectionReplyIfStale()
     {
+        if (!_selectionReplyFollowsSelection)
+            return;
+
         if (_selectionReplySource is not { } source
             || !string.Equals(source.SelectedText, _selectionReplyText, StringComparison.Ordinal))
         {
@@ -1612,7 +1726,12 @@ public class StrataChatMessage : TemplatedControl
 
     private void OnSelectionReplyScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        if (Math.Abs(e.OffsetDelta.X) > 0.5 || Math.Abs(e.OffsetDelta.Y) > 0.5)
+        if (Math.Abs(e.OffsetDelta.X) <= 0.5 && Math.Abs(e.OffsetDelta.Y) <= 0.5)
+            return;
+
+        if (_commentDraft is not null)
+            FollowCommentAnchor();
+        else
             HideSelectionReply();
     }
 

@@ -577,6 +577,178 @@ public class StrataChatMessageTests
         });
     }
 
+    [Theory]
+    [InlineData(true, "message", true)]
+    [InlineData(true, null, false)]
+    [InlineData(false, "message", false)]
+    public async Task RebuildContextMenuItems_OffersCommentOnlyOnASelectionThatCanBeCommentedOn(
+        bool canComment, string? selection, bool offered)
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var menu = new ContextMenu();
+            var message = new StrataChatMessage
+            {
+                Role = StrataChatRole.Assistant,
+                CanReply = true,
+                CanComment = canComment,
+                CommentSelectionLabel = "Note on this",
+                Content = new SelectableTextBlock { Text = "Whole message text" }
+            };
+            SetPrivateField(message, "_contextMenu", menu);
+            SetPrivateField(message, "_contextMenuSelectionText", selection);
+
+            InvokePrivate(message, "RebuildContextMenuItems");
+
+            var headers = Assert.IsAssignableFrom<IEnumerable<object>>(menu.ItemsSource).OfType<MenuItem>()
+                .Select(static item => item.Header?.ToString()).ToArray();
+            Assert.Equal(offered, headers.Contains("Note on this"));
+        });
+    }
+
+    [Fact]
+    public async Task ExcerptLocator_FindsAnExcerptWithinABlock_AndAcrossBlocks()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var first = new SelectableTextBlock { Text = "Keep each method small and focused." };
+            // Inline code is padded with U+2005 on both sides in the rendered text.
+            var second = new SelectableTextBlock { Text = "Name \u2005things\u2005 clearly so code reads." };
+            var third = new SelectableTextBlock { Text = "Test the edges." };
+            var blocks = new[] { first, second, third };
+
+            var inside = Assert.Single(StrataExcerptLocator.Locate(blocks, "small and focused"));
+            Assert.Same(first, inside.Block);
+            Assert.Equal("small and focused", first.Text![inside.Start..inside.End]);
+
+            // Rendering artifacts in the text don't stop a match; the span covers them in the text's own positions.
+            var padded = Assert.Single(StrataExcerptLocator.Locate(blocks, "things clearly"));
+            Assert.Equal("things\u2005 clearly", second.Text![padded.Start..padded.End]);
+
+            // A selection across blocks joins its parts with a blank line; each is found in its own block.
+            var across = StrataExcerptLocator.Locate(blocks, "focused.\n\nName things clearly so code reads.\n\nTest the");
+            Assert.Equal([first, second, third], across.Select(static span => span.Block));
+            Assert.Equal("focused.", first.Text![across[0].Start..across[0].End]);
+            Assert.Equal("Test the", third.Text![across[2].Start..across[2].End]);
+
+            // A quote cut short at the host's limit still finds its opening.
+            Assert.Single(StrataExcerptLocator.Locate(blocks, "Keep each method\u2026"));
+            Assert.Empty(StrataExcerptLocator.Locate(blocks, "not in this message"));
+            Assert.Empty(StrataExcerptLocator.Locate(blocks, "  "));
+        });
+    }
+
+    [Fact]
+    public async Task CommentHighlights_MarkTheirWordsInTheText_UntilTheyAreCleared()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var (window, message, text) = ShowSelectableMessage("Hello brave new world", canReply: true);
+            message.CanComment = true;
+
+            message.CommentHighlights = [new StrataCommentHighlight("brave new", "Why brave?")];
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var layer = Assert.Single(message.GetVisualChildren().OfType<StrataCommentHighlightLayer>());
+            var mark = Assert.Single(layer.Marks);
+            Assert.Same(text, mark.Block);
+            var words = text.TextLayout.HitTestTextRange(6, "brave new".Length).Single();
+            Assert.Equal(words.Width, mark.BlockRect.Width, 1);
+            Assert.False(layer.IsHitTestVisible);
+
+            message.CommentHighlights = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(message.GetVisualChildren().OfType<StrataCommentHighlightLayer>());
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public async Task ClickingALinkInCommentedWords_LeavesTheCommentClosed()
+    {
+        await _fixture.Dispatch(async () =>
+        {
+            var markdown = new StrataMarkdown { Markdown = "Read the [docs](https://example.com) first, then build." };
+            var message = new StrataChatMessage
+            {
+                Role = StrataChatRole.Assistant,
+                CanReply = true,
+                CanComment = true,
+                Content = markdown
+            };
+            var window = new Window
+            {
+                Width = 480,
+                Height = 240,
+                // An overlay layer for the editor's popup, which the headless platform has no windows for.
+                Template = new FuncControlTemplate<Window>((owner, scope) =>
+                {
+                    var layers = new VisualLayerManager
+                    {
+                        EnableOverlayLayer = true,
+                        Child = new Avalonia.Controls.Presenters.ContentPresenter
+                        {
+                            Name = "PART_ContentPresenter",
+                            [!Avalonia.Controls.Presenters.ContentPresenter.ContentProperty] =
+                                new Avalonia.Data.Binding(nameof(Window.Content)) { Source = owner },
+                        }.RegisterInNameScope(scope),
+                    };
+                    SetEnablePopupOverlayLayer(layers, true);
+                    return layers;
+                }),
+            };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
+            {
+                Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
+            });
+            window.Content = message;
+            window.Show();
+            try
+            {
+                SelectableTextBlock? text = null;
+                for (var i = 0; i < 50 && text is null; i++)
+                {
+                    await Task.Delay(16);
+                    Dispatcher.UIThread.RunJobs();
+                    text = markdown.GetVisualDescendants().OfType<SelectableTextBlock>()
+                        .FirstOrDefault(block => StrataTextSelection.GetSelectableText(block).Contains("docs", StringComparison.Ordinal));
+                }
+
+                Assert.NotNull(text);
+                message.CommentHighlights = [new StrataCommentHighlight("Read the docs first", "Is this the right page?")];
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                Assert.NotEmpty(Assert.Single(message.GetVisualChildren().OfType<StrataCommentHighlightLayer>()).Marks);
+
+                Point At(string word)
+                {
+                    var start = StrataTextSelection.GetSelectableText(text).IndexOf(word, StringComparison.Ordinal);
+                    return text.TextLayout.HitTestTextRange(start, word.Length).First().Center
+                           + new Vector(text.Padding.Left, text.Padding.Top);
+                }
+
+                // A click on the link opens the link alone; elsewhere in the marked words it opens the comment.
+                Assert.NotNull(markdown.GetLinkAtPoint(text, At("docs")));
+                message.ShowSelectionReply(text, At("docs"));
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(message.IsCommentEditorOpen);
+
+                message.ShowSelectionReply(text, At("Read"));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(message.IsCommentEditorOpen);
+                Assert.Equal("Is this the right page?", message.CommentEditorBox!.Text);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "set_EnablePopupOverlayLayer")]
+    private static extern void SetEnablePopupOverlayLayer(VisualLayerManager layers, bool value);
+
     [Fact]
     public async Task RebuildContextMenuItems_WithoutCanReply_OffersNoReply()
     {

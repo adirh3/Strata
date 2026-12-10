@@ -658,41 +658,118 @@
     <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
   </Style>
 
-  <!-- Floating "Reply" pill shown above a text selection inside a repliable message. An accent pill,
-       so it reads as the invitation to act on the selection rather than as a passive tooltip. -->
-  <Style Selector="Button#PART_SelectionReplyButton.strata-selection-reply">
+  <!-- Floating actions over a text selection: Reply, and Comment when the host takes comments. One accent
+       capsule, so it reads as the invitation to act on the selection rather than as a passive tooltip; each
+       action lights up on its own under the pointer. -->
+  <Style Selector="Border#PART_SelectionActions.strata-selection-actions">
     <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+    <Setter Property="Padding" Value="2" />
+    <Setter Property="BoxShadow" Value="0 4 12 0 #33000000, 0 1 3 0 #22000000" />
+  </Style>
+  <Style Selector="Border.strata-selection-actions Button.strata-selection-action">
+    <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
-    <Setter Property="Padding" Value="10,5,12,5" />
+    <Setter Property="Padding" Value="9,4,11,4" />
     <Setter Property="MinHeight" Value="0" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
-  <Style Selector="Button#PART_SelectionReplyButton.strata-selection-reply /template/ Border#PART_Surface">
-    <Setter Property="BoxShadow" Value="0 6 18 0 #33000000, 0 1 3 0 #22000000" />
+  <Style Selector="Border.strata-selection-actions Button.strata-selection-action /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
   </Style>
-  <Style Selector="Button#PART_SelectionReplyButton.strata-selection-reply /template/ Border#PART_Aurora">
+  <Style Selector="Border.strata-selection-actions Button.strata-selection-action /template/ Border#PART_Aurora">
     <Setter Property="IsVisible" Value="False" />
   </Style>
-  <Style Selector="Button#PART_SelectionReplyButton.strata-selection-reply:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientHover}" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BoxShadow" Value="0 8 22 0 #3D000000, 0 1 3 0 #22000000" />
-  </Style>
-  <Style Selector="Button#PART_SelectionReplyButton.strata-selection-reply:pressed /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientPressed}" />
+  <Style Selector="Border.strata-selection-actions Button.strata-selection-action:pointerover /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="#26FFFFFF" />
     <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
-  <Style Selector="Button#PART_SelectionReplyButton.strata-selection-reply PathIcon">
+  <Style Selector="Border.strata-selection-actions Button.strata-selection-action:pressed /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="#40FFFFFF" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.strata-selection-actions Button.strata-selection-action controls|StrataLineIcon">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+    <Setter Property="StrokeThickness" Value="2" />
   </Style>
-  <Style Selector="Button#PART_SelectionReplyButton.strata-selection-reply TextBlock">
+  <Style Selector="Border.strata-selection-actions Button.strata-selection-action TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Border.strata-selection-actions Border.strata-selection-divider">
+    <Setter Property="Width" Value="1" />
+    <Setter Property="Height" Value="14" />
+    <Setter Property="Margin" Value="1,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.TextOnAccent}" />
+    <Setter Property="Opacity" Value="0.35" />
+  </Style>
+
+  <!-- The comment editor that the pill turns into: a frosted card under the selection with the text box,
+       then Cancel and Comment (Save, with Remove, when changing a comment). -->
+  <Style Selector="Border#PART_CommentEditor.strata-comment-editor">
+    <Setter Property="Width" Value="340" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BoxShadow" Value="0 8 22 -4 #2E000000, 0 2 6 0 #16000000" />
+  </Style>
+  <Style Selector="Border.strata-comment-editor Border.strata-comment-editor-frost">
+    <Setter Property="CornerRadius" Value="13" />
+  </Style>
+  <Style Selector="Border.strata-comment-editor Border.strata-comment-editor-tint">
+    <Setter Property="CornerRadius" Value="13" />
+    <Setter Property="Background" Value="{DynamicResource Brush.Surface1Glass}" />
+  </Style>
+  <Style Selector="Border.strata-comment-editor TextBox.strata-comment-input">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="4,2" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="MaxHeight" Value="140" />
+    <Setter Property="FontSize" Value="13.5" />
+    <Setter Property="VerticalContentAlignment" Value="Top" />
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+  </Style>
+  <Style Selector="Border.strata-comment-editor TextBox.strata-comment-input /template/ Border#PART_Border">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+  </Style>
+  <Style Selector="Border.strata-comment-editor TextBox.strata-comment-input:pointerover /template/ Border#PART_Border">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Border.strata-comment-editor TextBox.strata-comment-input:focus-within /template/ Border#PART_Border">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+  </Style>
+  <Style Selector="Border.strata-comment-editor TextBox.strata-comment-input /template/ Border#FocusAccentBar">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Border.strata-comment-editor Button.strata-comment-action">
+    <Setter Property="Padding" Value="12,5" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+  <Style Selector="Border.strata-comment-editor Button.strata-comment-remove">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+  </Style>
+  <Style Selector="Border.strata-comment-editor Button.strata-comment-remove TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+  </Style>
+
+  <!-- Excerpts the host holds comments on: a soft wash in the accent with a line under the text. -->
+  <Style Selector="controls|StrataCommentHighlightLayer">
+    <Setter Property="HighlightBrush" Value="{DynamicResource Brush.AccentDefault}" />
   </Style>
 
 </Styles>
