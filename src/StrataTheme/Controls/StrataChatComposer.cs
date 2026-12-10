@@ -54,6 +54,13 @@ public record StrataComposerChip(
 {
     /// <summary>True when the chip has an error (e.g., MCP server failed to connect).</summary>
     public bool HasError => ErrorMessage is not null;
+
+    /// <summary>The text inserted into the prompt for this selection instead of showing a chip.</summary>
+    public string? InlineText { get; init; }
+
+    /// <summary>Whether the selection still belongs to the prompt.</summary>
+    public bool IsInPrompt(string? prompt) =>
+        InlineText is null || prompt?.Contains(InlineText, StringComparison.Ordinal) == true;
 }
 
 /// <summary>The kind of autocomplete entry or chip.</summary>
@@ -134,7 +141,7 @@ public class FileSelectedEventArgs : EventArgs
 /// PART_AddButton (Button), PART_AddPopup (Popup), PART_AddPanel (Border), PART_AddMenuList (StackPanel),
 /// PART_ModelPicker (StrataModelPicker),
 /// PART_ActionA (Button), PART_ActionB (Button), PART_ActionC (Button),
-/// PART_ChipsRow (Panel), PART_AgentChip (Border),
+/// PART_ChipsRow (Panel), PART_InlineChatChips (WrapPanel), PART_AgentChip (Border),
 /// PART_AgentRemoveButton (Button), PART_ProjectChip (Border),
 /// PART_ProjectRemoveButton (Button), PART_FocusLine (Border), PART_FocusSweep (Border), PART_AutoCompletePopup (Popup),
 /// PART_AutoCompletePanel (StackPanel), PART_McpPanel (Panel) hosting PART_ConnectorPicker (StrataConnectorPicker),
@@ -171,6 +178,7 @@ public partial class StrataChatComposer : TemplatedControl
     private bool _engagedHoldCheckQueued;
     private Button? _sendButton;
     private Panel? _chipsRow;
+    private WrapPanel? _inlineChatChips;
     private Popup? _autoCompletePopup;
     private StackPanel? _autoCompletePanel;
     private ScrollViewer? _autoCompleteScrollViewer;
@@ -195,7 +203,8 @@ public partial class StrataChatComposer : TemplatedControl
     private INotifyCollectionChanged? _subscribedChatCollection;
     private INotifyCollectionChanged? _subscribedAvailableMcpCollection;
     private INotifyCollectionChanged? _subscribedAvailableFileCollection;
-    private bool _fileAutoCompleteRefreshQueued;
+    private INotifyCollectionChanged? _subscribedAvailableChatCollection;
+    private bool _referenceRefreshQueued;
     private StrataComposerPicker? _skillPicker;
     private StrataComposerPicker? _chatPicker;
     // The # reference being typed, kept while its list waits for the host's files: the popup closes
@@ -203,7 +212,7 @@ public partial class StrataChatComposer : TemplatedControl
     private int _referenceTriggerIndex = -1;
     // The # list closed only because nothing matches yet. Its Closed event arrives after the closing fade,
     // so this lasts until the list shows again rather than just while it closes.
-    private bool _awaitingReferenceFiles;
+    private bool _awaitingReferenceSuggestions;
     private static readonly string[] DefaultModels = ["GPT-5.3-Codex", "GPT-4o", "o3"];
     private static readonly string[] DefaultQualityLevels = ["Medium", "High", "Extra High"];
 
@@ -461,6 +470,14 @@ public partial class StrataChatComposer : TemplatedControl
     /// </summary>
     public static readonly StyledProperty<IEnumerable?> AvailableChatsProperty =
         AvaloniaProperty.Register<StrataChatComposer, IEnumerable?>(nameof(AvailableChats));
+
+    /// <summary>Inserts chat selections from the # list into the prompt instead of adding a visible chip.</summary>
+    public static readonly StyledProperty<bool> InlinesChatReferencesProperty =
+        AvaloniaProperty.Register<StrataChatComposer, bool>(nameof(InlinesChatReferences));
+
+    /// <summary>Optional asynchronous search for chat suggestions. Receives the current # query.</summary>
+    public static readonly StyledProperty<ICommand?> ChatQueryChangedCommandProperty =
+        AvaloniaProperty.Register<StrataChatComposer, ICommand?>(nameof(ChatQueryChangedCommand));
 
     /// <summary>
     /// Executed before chats are offered — when the Chats picker opens or a # reference starts — so the
@@ -822,6 +839,9 @@ public partial class StrataChatComposer : TemplatedControl
             }
             // A cleared prompt ends the fill-in guide first, so the send button below stops offering the next blank.
             c.EndFillInWhenCleared(e.NewValue as string);
+            if (c._inlineChatChips is { Children.Count: > 0 })
+                c.UpdateInlineChatChipVisibility();
+            c.UpdateChatPickerSelection();
             c.Sync();
             c.UpdateInputDirection(e.NewValue as string);
             // Defer so the TextBox has updated its CaretIndex
@@ -896,7 +916,7 @@ public partial class StrataChatComposer : TemplatedControl
         ShowsDraftOptionChipsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.RebuildContextChips());
         ChatItemsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.OnChatItemsChanged());
         AvailableSkillsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
-        AvailableChatsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
+        AvailableChatsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.OnAvailableChatsChanged());
         AvailableAgentsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
         AvailableProjectsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.Sync());
         AvailableMcpsProperty.Changed.AddClassHandler<StrataChatComposer>((c, _) => c.OnAvailableMcpsChanged());
@@ -1032,6 +1052,8 @@ public partial class StrataChatComposer : TemplatedControl
     public IEnumerable? AvailableFiles { get => GetValue(AvailableFilesProperty); set => SetValue(AvailableFilesProperty, value); }
     public IEnumerable? ChatItems { get => GetValue(ChatItemsProperty); set => SetValue(ChatItemsProperty, value); }
     public IEnumerable? AvailableChats { get => GetValue(AvailableChatsProperty); set => SetValue(AvailableChatsProperty, value); }
+    public bool InlinesChatReferences { get => GetValue(InlinesChatReferencesProperty); set => SetValue(InlinesChatReferencesProperty, value); }
+    public ICommand? ChatQueryChangedCommand { get => GetValue(ChatQueryChangedCommandProperty); set => SetValue(ChatQueryChangedCommandProperty, value); }
     public ICommand? ChatsRequestedCommand { get => GetValue(ChatsRequestedCommandProperty); set => SetValue(ChatsRequestedCommandProperty, value); }
     public ICommand? SkillsManageCommand { get => GetValue(SkillsManageCommandProperty); set => SetValue(SkillsManageCommandProperty, value); }
     public string AddButtonToolTip { get => GetValue(AddButtonToolTipProperty); set => SetValue(AddButtonToolTipProperty, value); }
@@ -1114,6 +1136,7 @@ public partial class StrataChatComposer : TemplatedControl
         base.OnAttachedToVisualTree(e);
         _focusSweepVisibility.Subscribe();
         OnAvailableFilesChanged();
+        OnAvailableChatsChanged();
         // Detaching drops the chip collections' handlers; follow them again, and catch up on changes.
         OnSkillItemsChanged();
         OnChatItemsChanged();
@@ -1158,10 +1181,15 @@ public partial class StrataChatComposer : TemplatedControl
         }
         if (_subscribedAvailableFileCollection is not null)
         {
-            _subscribedAvailableFileCollection.CollectionChanged -= OnAvailableFileCollectionChanged;
+            _subscribedAvailableFileCollection.CollectionChanged -= OnReferenceSuggestionsChanged;
             _subscribedAvailableFileCollection = null;
         }
-        _fileAutoCompleteRefreshQueued = false;
+        if (_subscribedAvailableChatCollection is not null)
+        {
+            _subscribedAvailableChatCollection.CollectionChanged -= OnReferenceSuggestionsChanged;
+            _subscribedAvailableChatCollection = null;
+        }
+        _referenceRefreshQueued = false;
 
         base.OnDetachedFromVisualTree(e);
         StopRecordingClock();
@@ -1205,6 +1233,7 @@ public partial class StrataChatComposer : TemplatedControl
             CommandHelper.Execute(ProjectRemovedCommand, ProjectRemovedCommandParameter);
         });
         _chipsRow = e.NameScope.Find<Panel>("PART_ChipsRow");
+        _inlineChatChips = e.NameScope.Find<WrapPanel>("PART_InlineChatChips");
         if (_skillPicker is not null)
             _skillPicker.ItemToggled -= OnSkillPickerToggled;
         if (_chatPicker is not null)
@@ -1249,6 +1278,7 @@ public partial class StrataChatComposer : TemplatedControl
             _autoCompletePopup.Closed += OnAutoCompletePopupClosed;
         }
         RebuildContextChips();
+        RebuildInlineChatChips();
         Wire(e, "PART_ActionA", () => Fire(SuggestionA));
         Wire(e, "PART_ActionB", () => Fire(SuggestionB));
         Wire(e, "PART_ActionC", () => Fire(SuggestionC));
@@ -1535,7 +1565,7 @@ public partial class StrataChatComposer : TemplatedControl
     {
         _triggerIndex = -1;
         _autoCompleteSelectedIndex = -1;
-        if (!_awaitingReferenceFiles)
+        if (!_awaitingReferenceSuggestions)
             _referenceTriggerIndex = -1;
     }
 
@@ -2002,6 +2032,7 @@ public partial class StrataChatComposer : TemplatedControl
                         _referenceTriggerIndex = i;
                         if (isNewReference && AvailableChats is not null)
                             CommandHelper.Execute(ChatsRequestedCommand, null);
+                        CommandHelper.Execute(ChatQueryChangedCommand, query);
 
                         // Fire event so the consumer can populate AvailableFiles.
                         // ShowAutoCompleteItems will be called again when AvailableFiles is set.
@@ -2085,13 +2116,13 @@ public partial class StrataChatComposer : TemplatedControl
 
         if (_autoCompleteEntries.Count == 0)
         {
-            // An empty reference list can still fill with files the host is searching for.
-            _awaitingReferenceFiles = _triggerChar == '#';
+            // An empty reference list can still fill with results the host is searching for.
+            _awaitingReferenceSuggestions = _triggerChar == '#';
             CloseAutoComplete();
             return;
         }
 
-        _awaitingReferenceFiles = false;
+        _awaitingReferenceSuggestions = false;
         SelectInitialAutoCompleteEntry(query);
         UpdateAutoCompleteHighlight();
         PositionPopupAtTrigger();
@@ -2199,7 +2230,7 @@ public partial class StrataChatComposer : TemplatedControl
     private string GetAutoCompleteHeader(ChipKind kind)
     {
         var labels = InteractiveLabels.Current;
-        var action = labels[EditorContent is null ? "enterAction" : "tapAction"];
+        var action = labels[EditorContent is not null || Classes.Contains("mobile") ? "tapAction" : "enterAction"];
         return kind switch
         {
             ChipKind.Agent => labels.Format("agentsAutocomplete", action),
@@ -2303,22 +2334,32 @@ public partial class StrataChatComposer : TemplatedControl
 
         var focusCaret = caret;
 
-        if (kind == ChipKind.File)
+        if (kind == ChipKind.File || (kind == ChipKind.Chat && InlinesChatReferences && ChatItems is IList))
         {
-            // Replace #query with #filename inline so the user sees the reference in context
-            var fileName = System.IO.Path.GetFileName(chip.Name);
-            if (string.IsNullOrWhiteSpace(fileName))
-                fileName = chip.Name;
-            var inlineRef = $"#{fileName} ";
+            var fileName = kind == ChipKind.File ? System.IO.Path.GetFileName(chip.Name) : null;
+            var inlineRef = kind == ChipKind.File
+                ? "#" + (string.IsNullOrWhiteSpace(fileName) ? chip.Name : fileName)
+                : InlineChatReferenceText.Create(chip.Name, text);
+            var hasSeparator = kind == ChipKind.Chat && caret < text.Length && text[caret] == ' ';
+            var replacement = hasSeparator ? inlineRef : inlineRef + " ";
             _suppressAutoComplete = true;
-            text = text.Remove(_triggerIndex, removeLen).Insert(_triggerIndex, inlineRef);
-            PromptText = text;
-            focusCaret = _triggerIndex + inlineRef.Length;
+            SetCurrentValue(PromptTextProperty, text.Remove(_triggerIndex, removeLen).Insert(_triggerIndex, replacement));
+            focusCaret = _triggerIndex + replacement.Length + (hasSeparator ? 1 : 0);
             _suppressAutoComplete = false;
 
-            var filePath = !string.IsNullOrWhiteSpace(chip.Value) ? chip.Value : chip.Glyph;
-            FileSelected?.Invoke(this, new FileSelectedEventArgs(filePath));
-            CommandHelper.Execute(FileSelectedCommand, FileSelectedCommandParameter ?? filePath);
+            if (kind == ChipKind.File)
+            {
+                var filePath = !string.IsNullOrWhiteSpace(chip.Value) ? chip.Value : chip.Glyph;
+                FileSelected?.Invoke(this, new FileSelectedEventArgs(filePath));
+                CommandHelper.Execute(FileSelectedCommand, FileSelectedCommandParameter ?? filePath);
+            }
+            else if (ChatItems is IList chatList)
+            {
+                for (var i = chatList.Count - 1; i >= 0; i--)
+                    if (!AsChip(chatList[i]).IsInPrompt(text))
+                        chatList.RemoveAt(i);
+                chatList.Add(chip with { InlineText = inlineRef });
+            }
         }
         else
         {
@@ -2380,7 +2421,7 @@ public partial class StrataChatComposer : TemplatedControl
         }
 
         var queryStart = _triggerIndex + 1;
-        if (kind == ChipKind.DraftOption)
+        if (kind == ChipKind.DraftOption || (kind == ChipKind.Chat && InlinesChatReferences))
         {
             // Only consume the query that was offered, not adjacent draft text or a moved caret.
             if (!text.AsSpan(queryStart, caret - queryStart).SequenceEqual(_autoCompleteQuery.AsSpan()))
@@ -2486,7 +2527,7 @@ public partial class StrataChatComposer : TemplatedControl
         if (ChatItems is null) return false;
         foreach (var item in ChatItems)
         {
-            if (StrataComposerPicker.SameItem(AsChip(item), chip))
+            if (AsChip(item).IsInPrompt(PromptText) && StrataComposerPicker.SameItem(AsChip(item), chip))
                 return true;
         }
         return false;
@@ -2500,10 +2541,13 @@ public partial class StrataChatComposer : TemplatedControl
 
         for (var i = 0; i < list.Count; i++)
         {
-            if (!StrataComposerPicker.SameItem(AsChip(list[i]), chip))
+            var selected = AsChip(list[i]);
+            if (!selected.IsInPrompt(PromptText) || !StrataComposerPicker.SameItem(selected, chip))
                 continue;
 
             var removed = list[i];
+            if (selected.InlineText is { Length: > 0 } inlineText)
+                SetCurrentValue(PromptTextProperty, InlineChatReferenceText.Remove(PromptText ?? "", inlineText));
             list.RemoveAt(i);
             RaiseEvent(new ComposerChipRemovedEventArgs(ChatRemovedEvent, removed));
             return;
@@ -2542,21 +2586,45 @@ public partial class StrataChatComposer : TemplatedControl
     private void OnChatPickerToggled(object? sender, ComposerPickerToggledEventArgs e)
     {
         if (e.IsSelected)
-        {
-            if (ChatItems is IList list && !IsAlreadyReferencedChat(e.Chip))
-                list.Add(e.Chip);
-        }
+            AddChatChip(e.Chip);
         else
-        {
             RemoveReferencedChat(e.Chip);
-        }
 
         // A chat is brought in to talk about it: go straight back to writing.
         FocusInput();
     }
 
+    private void AddChatChip(StrataComposerChip chip)
+    {
+        if (ChatItems is not IList list || IsAlreadyReferencedChat(chip))
+            return;
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (!StrataComposerPicker.SameItem(AsChip(list[i]), chip))
+                continue;
+
+            list[i] = chip;
+            return;
+        }
+        list.Add(chip);
+    }
+
     private void OnChatPickerOpening(object? sender, EventArgs e)
-        => CommandHelper.Execute(ChatsRequestedCommand, null);
+    {
+        CommandHelper.Execute(ChatsRequestedCommand, null);
+        UpdateChatPickerSelection();
+    }
+
+    private void UpdateChatPickerSelection()
+    {
+        if (_chatPicker is not { IsDropDownOpen: true } picker)
+            return;
+
+        picker.SelectedItems = ChatItems?.Cast<object>()
+            .Where(item => AsChip(item).IsInPrompt(PromptText))
+            .ToArray();
+    }
 
     private static Control CreateSectionHeader(string label)
     {
@@ -2665,7 +2733,7 @@ public partial class StrataChatComposer : TemplatedControl
             border.Name = $"SlashOption{option.Id}";
             AutomationProperties.SetAutomationId(border, border.Name);
         }
-        else
+        else if (kind != ChipKind.Chat)
         {
             var tooltip = kind == ChipKind.File ? chip.Value ?? secondaryText ?? chip.Name : chip.SecondaryText;
             if (!string.IsNullOrWhiteSpace(tooltip))
@@ -2683,7 +2751,7 @@ public partial class StrataChatComposer : TemplatedControl
             }
         }
 
-        if (option is not null && Classes.Contains("mobile"))
+        if ((option is not null || kind == ChipKind.Chat) && Classes.Contains("mobile"))
         {
             border.MinHeight = 48;
             border.Tapped += (_, e) => Choose(e);
@@ -2897,7 +2965,9 @@ public partial class StrataChatComposer : TemplatedControl
     private bool HasAnyChats()
     {
         if (ChatItems is null) return false;
-        foreach (var _ in ChatItems) return true;
+        foreach (var item in ChatItems)
+            if (AsChip(item).InlineText is null)
+                return true;
         return false;
     }
 
@@ -3626,11 +3696,15 @@ public partial class StrataChatComposer : TemplatedControl
         }
 
         RebuildContextChips();
+        RebuildInlineChatChips();
+        UpdateChatPickerSelection();
     }
 
     private void OnChatCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         RebuildContextChips();
+        RebuildInlineChatChips();
+        UpdateChatPickerSelection();
     }
 
     private void OnAvailableMcpsChanged()
@@ -3659,33 +3733,44 @@ public partial class StrataChatComposer : TemplatedControl
     {
         if (_subscribedAvailableFileCollection is not null)
         {
-            _subscribedAvailableFileCollection.CollectionChanged -= OnAvailableFileCollectionChanged;
+            _subscribedAvailableFileCollection.CollectionChanged -= OnReferenceSuggestionsChanged;
             _subscribedAvailableFileCollection = null;
         }
 
         if (AvailableFiles is INotifyCollectionChanged ncc)
         {
-            ncc.CollectionChanged += OnAvailableFileCollectionChanged;
+            ncc.CollectionChanged += OnReferenceSuggestionsChanged;
             _subscribedAvailableFileCollection = ncc;
         }
 
-        RefreshFileAutoComplete();
+        RefreshReferenceSuggestions();
     }
 
-    private void OnAvailableFileCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    private void OnAvailableChatsChanged()
     {
-        if (_fileAutoCompleteRefreshQueued)
+        if (_subscribedAvailableChatCollection is not null)
+            _subscribedAvailableChatCollection.CollectionChanged -= OnReferenceSuggestionsChanged;
+        _subscribedAvailableChatCollection = AvailableChats as INotifyCollectionChanged;
+        if (_subscribedAvailableChatCollection is not null)
+            _subscribedAvailableChatCollection.CollectionChanged += OnReferenceSuggestionsChanged;
+        Sync();
+        RefreshReferenceSuggestions();
+    }
+
+    private void OnReferenceSuggestionsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_referenceRefreshQueued)
             return;
 
-        _fileAutoCompleteRefreshQueued = true;
+        _referenceRefreshQueued = true;
         Dispatcher.UIThread.Post(() =>
         {
-            _fileAutoCompleteRefreshQueued = false;
-            RefreshFileAutoComplete();
+            _referenceRefreshQueued = false;
+            RefreshReferenceSuggestions();
         }, DispatcherPriority.Background);
     }
 
-    private void RefreshFileAutoComplete()
+    private void RefreshReferenceSuggestions()
     {
         // The live reference, not the popup: its list closes while nothing matches yet.
         var triggerIndex = _referenceTriggerIndex;
@@ -3721,7 +3806,8 @@ public partial class StrataChatComposer : TemplatedControl
         if (ChatItems is not null)
         {
             foreach (var item in ChatItems)
-                _chipsRow.Children.Add(CreateChip(item, ChatRemovedEvent, "composer-chat-chip"));
+                if (AsChip(item).InlineText is null)
+                    _chipsRow.Children.Add(CreateChip(item, ChatRemovedEvent, "composer-chat-chip"));
         }
 
         if (ShowsDraftOptionChips && DraftOptions is not null)
@@ -3734,13 +3820,51 @@ public partial class StrataChatComposer : TemplatedControl
         Sync();
     }
 
+    private void RebuildInlineChatChips()
+    {
+        if (_inlineChatChips is not { } panel)
+            return;
+
+        panel.Children.Clear();
+        if (ChatItems is not null)
+        {
+            foreach (var item in ChatItems)
+            {
+                if (item is not StrataComposerChip { InlineText: not null } reference)
+                    continue;
+
+                var visual = CreateChip(reference, ChatRemovedEvent, "composer-chat-chip");
+                visual.Tag = reference;
+                panel.Children.Add(visual);
+            }
+        }
+        UpdateInlineChatChipVisibility();
+    }
+
+    private void UpdateInlineChatChipVisibility()
+    {
+        if (_inlineChatChips is not { } panel)
+            return;
+
+        var hasReferences = false;
+        foreach (var child in panel.Children)
+        {
+            child.IsVisible = child.Tag is StrataComposerChip reference && reference.IsInPrompt(PromptText);
+            hasReferences |= child.IsVisible;
+        }
+        panel.IsVisible = hasReferences;
+    }
+
     private Control CreateChip(object item, RoutedEvent<ComposerChipRemovedEventArgs>? removedEvent, string cssClass)
     {
         var option = item as StrataComposerDraftOption;
-        var name = option?.Name ?? (item is StrataComposerChip c ? c.Name : item?.ToString() ?? "");
-        var glyph = item is StrataComposerChip sc ? sc.Glyph : "✦";
-        var hasError = item is StrataComposerChip ec && ec.HasError;
-        var errorMessage = item is StrataComposerChip emc ? emc.ErrorMessage : null;
+        var chip = item as StrataComposerChip;
+        var inlineText = chip?.InlineText;
+        var name = inlineText is not null ? InlineChatReferenceText.Label(inlineText)
+            : option?.Name ?? chip?.Name ?? item?.ToString() ?? "";
+        var glyph = chip?.Glyph ?? "✦";
+        var hasError = chip?.HasError == true;
+        var errorMessage = chip?.ErrorMessage;
         var isChat = removedEvent == ChatRemovedEvent;
 
         // The kind's mark sits on a small tile: a chat shows its bubble; a skill the wand on the desktop
@@ -3784,6 +3908,10 @@ public partial class StrataChatComposer : TemplatedControl
         {
             removeBtn.Name = $"RemoveComposerOption{option.Id}";
             AutomationProperties.SetAutomationId(removeBtn, removeBtn.Name);
+        }
+        else if (isChat && inlineText is not null)
+        {
+            removeBtn.Name = "RemoveInlineChatReference";
         }
 
         var capturedItem = item;

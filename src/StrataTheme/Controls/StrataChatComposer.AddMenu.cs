@@ -515,8 +515,7 @@ public partial class StrataChatComposer
 
     private void AddRecentChat(StrataComposerChip chat)
     {
-        if (ChatItems is IList list && !IsAlreadyReferencedChat(chat))
-            list.Add(chat);
+        AddChatChip(chat);
 
         // A chat is brought in to talk about it: go straight back to writing.
         FocusInput();

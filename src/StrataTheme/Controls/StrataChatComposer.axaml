@@ -244,6 +244,8 @@
                 <ContentPresenter Name="PART_AttachmentContent"
                                   Content="{TemplateBinding AttachmentContent}"
                                   Margin="10,6,10,0" />
+                <WrapPanel Name="PART_InlineChatChips"
+                           IsVisible="False" Margin="10,4,10,0" />
 
                 <controls:ComposerLayoutPanel Name="PART_ComposerLayout">
                 <StackPanel Name="PART_EditorArea">
@@ -504,8 +506,7 @@
                                                      PlacementTarget="{Binding #PART_AddButton}"
                                                      Icon="{x:Static controls:StrataIcons.Chats}"
                                                      ItemIcon="{x:Static controls:StrataIcons.Chat}"
-                                                     Items="{TemplateBinding AvailableChats}"
-                                                     SelectedItems="{TemplateBinding ChatItems}" />
+                                                     Items="{TemplateBinding AvailableChats}" />
 
                       <!-- Agents: also no pill, the + menu opens their list. One answers at a time. -->
                       <controls:StrataComposerPicker Name="PART_AgentPicker"
@@ -1687,6 +1688,26 @@
   </Style>
   <Style Selector="Border.composer-chip Button.chip-remove:pointerover PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <Style Selector="controls|StrataChatComposer:not(.mobile) WrapPanel#PART_InlineChatChips Border.composer-chip Panel.chip-remove-slot">
+    <Setter Property="Width" Value="18" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer:not(.mobile) WrapPanel#PART_InlineChatChips Border.composer-chip Button.chip-remove">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile /template/ WrapPanel#PART_InlineChatChips">
+    <Setter Property="Margin" Value="8,4,8,0" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile WrapPanel#PART_InlineChatChips Border.composer-chat-chip">
+    <Setter Property="Padding" Value="3,0,4,0" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile WrapPanel#PART_InlineChatChips Border.composer-chip Button.chip-remove">
+    <Setter Property="Width" Value="48" />
+    <Setter Property="Height" Value="48" />
+  </Style>
+  <Style Selector="WrapPanel#PART_InlineChatChips Border.composer-chat-chip Border.chip-tile">
+    <Setter Property="Background" Value="{DynamicResource Brush.ComposerChatTile}" />
   </Style>
 
   <!-- Error state for chips (e.g., MCP server failed to connect) -->

@@ -204,6 +204,29 @@ public class StrataComposerPickerTests
     }
 
     [Fact]
+    public async Task ChatPicker_CanReaddAChatAfterDeletingItsInlineReference()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var host = Host.Create();
+            host.Composer.PromptText = "Compare #[Q4 budget] with this";
+            host.Chats.Add(Budget with { InlineText = "#[Q4 budget]" });
+            host.Composer.PromptText = "Compare with this";
+
+            var picker = host.ChatPicker;
+            Open(picker);
+            Assert.DoesNotContain(Rows(picker), row => row.Classes.Contains("selected"));
+            PressRow(picker, "Q4 budget");
+
+            var added = Assert.IsType<StrataComposerChip>(Assert.Single(host.Chats));
+            Assert.Equal(BudgetId, added.Value);
+            Assert.Null(added.InlineText);
+            Assert.Equal("Compare with this", host.Composer.PromptText);
+            host.Window.Close();
+        });
+    }
+
+    [Fact]
     public async Task HashReference_ListsChatsBeforeFiles_AsksForChatsOnce_AndChoosingAChatAddsItsChip()
     {
         await _fixture.Dispatch(() =>
@@ -254,6 +277,61 @@ public class StrataComposerPickerTests
 
             Assert.True(Part<Popup>(host.Composer, "_autoCompletePopup").IsOpen);
             Assert.Equal([ChipKind.File], AutoCompleteKinds(host.Composer));
+            host.Window.Close();
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HashReference_InsertsAtTheCaretAndShowsAnAttachmentChip_WhenChatResultsArriveAsynchronously(bool mobile)
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var host = Host.Create();
+            if (mobile)
+                host.Composer.Classes.Add("mobile");
+            var results = new ObservableCollection<StrataComposerChip>();
+            host.Composer.AvailableChats = results;
+            host.Composer.InlinesChatReferences = true;
+            host.Composer.PromptText = "Compare with this one";
+            host.Input.Focus();
+            host.Input.CaretIndex = "Compare ".Length;
+            host.Window.KeyTextInput("#b");
+            Dispatcher.UIThread.RunJobs();
+
+            var popup = Part<Popup>(host.Composer, "_autoCompletePopup");
+            Assert.False(popup.IsOpen);
+            results.Add(Budget);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(popup.IsOpen);
+            Key(host.Input, Avalonia.Input.Key.Enter);
+            Dispatcher.UIThread.RunJobs();
+
+            var chip = Assert.IsType<StrataComposerChip>(Assert.Single(host.Chats));
+            Assert.Equal(BudgetId, chip.Value);
+            Assert.Equal("#[Q4 budget]", chip.InlineText);
+            Assert.Equal("Compare #[Q4 budget] with this one", host.Composer.PromptText);
+            Assert.Equal("Compare #[Q4 budget] ".Length, host.Input.CaretIndex);
+            var attachments = Part<WrapPanel>(host.Composer, "_inlineChatChips");
+            Assert.True(attachments.IsVisible);
+            Assert.Contains("composer-chat-chip", Assert.Single(attachments.Children).Classes);
+            Assert.DoesNotContain(Part<Panel>(host.Composer, "_chipsRow").Children,
+                border => border.Classes.Contains("composer-chat-chip"));
+            Assert.False(popup.IsOpen);
+
+            host.Composer.PromptText = "Compare with this one";
+            Assert.False(attachments.IsVisible);
+            host.Composer.PromptText = "Compare #[Q4 budget] with this one";
+            Assert.True(attachments.IsVisible);
+
+            var remove = Assert.Single(attachments.GetVisualDescendants().OfType<Button>());
+            if (mobile)
+                Assert.True(remove is { Width: >= 48, Height: >= 48 });
+            remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("Compare with this one", host.Composer.PromptText);
+            Assert.Empty(host.Chats);
+            Assert.False(attachments.IsVisible);
             host.Window.Close();
         });
     }
