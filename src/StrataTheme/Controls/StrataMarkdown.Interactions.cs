@@ -42,7 +42,11 @@ public partial class StrataMarkdown
         CanSubmitInteractionsProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.RefreshInteractions());
         InteractionsHostedProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.RefreshInteractions());
         InteractionLanguageProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.RefreshInteractions());
-        InteractionTouchModeProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.RefreshInteractions());
+        InteractionTouchModeProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) =>
+        {
+            control.RefreshInteractions();
+            control.RebuildTablesForPresentation();
+        });
         InteractionPickerHostProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.RefreshInteractions());
     }
 
@@ -58,6 +62,20 @@ public partial class StrataMarkdown
             if (control.Definition is { } definition && InteractionStates?.TryGetValue(definition.Id, out var state) == true)
                 control.StateJson = state;
         }
+    }
+
+    // Tables already shown are laid out again for touch or a pointer, as the host now asks.
+    private void RebuildTablesForPresentation()
+    {
+        if (_tableCache.Count == 0)
+            return;
+
+        _tableCache.Clear();
+        _previousBlocks.Clear();
+        _previousGroups.Clear();
+        _previousMarkdownNormalized = null;
+        _previousMarkdownLength = 0;
+        ScheduleRebuild();
     }
 
     private void OnInteractiveRequest(object? sender, InteractiveRequestEventArgs request)

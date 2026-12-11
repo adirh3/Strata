@@ -435,7 +435,9 @@ commands. Stable `id` values must be unique within an answer.
 
 Hosts bind `InteractionStates` (`IReadOnlyDictionary<string,string>`), `InteractionLanguage`,
 `InteractionsHosted`, and `CanSubmitInteractions`. Set `InteractionTouchMode` for 48-DIP controls
-and bottom-sheet date/selection pickers; `StrataInteractiveBlock.ClosePicker()` closes an open sheet
+and bottom-sheet date/selection pickers; it also lays tables out for touch, as phones and browsers
+always do: columns sized to their content, the table at its full height, scrolling sideways as a
+whole when it is wider than its room, and copy and full-screen tools under it. `StrataInteractiveBlock.ClosePicker()` closes an open sheet
 for system back navigation. `StrataInteractiveBlock.Requested` bubbles both local state edits
 (`Action == null`; typed text and numbers once editing ends, other choices immediately) and
 explicit submissions. Persist state with the owning message,

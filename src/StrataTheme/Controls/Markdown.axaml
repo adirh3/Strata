@@ -388,7 +388,14 @@
     <Setter Property="FlowDirection" Value="LeftToRight" />
   </Style>
 
-  <Style Selector=":is(controls|StrataMarkdown) :is(Border).strata-md-table">
+  <!-- A table shown full screen is hosted outside its markdown, in Grid#MarkdownTableViewer, so the table's own
+       styles below select it there too. -->
+  <Style Selector="Grid#MarkdownTableViewer">
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <Style Selector=":is(controls|StrataMarkdown) :is(Border).strata-md-table,
+                   Grid#MarkdownTableViewer :is(Border).strata-md-table">
     <Setter Property="Background" Value="{DynamicResource Brush.Surface1}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
     <Setter Property="BorderThickness" Value="1" />
@@ -462,18 +469,121 @@
     <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />
   </Style>
 
-  <Style Selector=":is(controls|StrataMarkdown) :is(Border).strata-md-table-header-cell">
+  <Style Selector=":is(controls|StrataMarkdown) :is(Border).strata-md-table-header-cell,
+                   Grid#MarkdownTableViewer :is(Border).strata-md-table-header-cell">
     <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
     <Setter Property="BorderThickness" Value="0,0,1,1" />
     <Setter Property="Padding" Value="8,6" />
   </Style>
 
-  <Style Selector=":is(controls|StrataMarkdown) :is(Border).strata-md-table-cell">
+  <Style Selector=":is(controls|StrataMarkdown) :is(Border).strata-md-table-cell,
+                   Grid#MarkdownTableViewer :is(Border).strata-md-table-cell">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
     <Setter Property="BorderThickness" Value="0,0,1,1" />
     <Setter Property="Padding" Value="8,6" />
+  </Style>
+
+  <!-- ── Tables for touch ──
+       Cells with room for a finger's reading; soft shadows mark where the table runs on past an edge. -->
+  <Style Selector=":is(controls|StrataMarkdown) :is(Border).strata-md-table-touch :is(Border).strata-md-table-header-cell,
+                   :is(controls|StrataMarkdown) :is(Border).strata-md-table-touch :is(Border).strata-md-table-cell,
+                   Grid#MarkdownTableViewer :is(Border).strata-md-table-header-cell,
+                   Grid#MarkdownTableViewer :is(Border).strata-md-table-cell">
+    <Setter Property="Padding" Value="8" />
+  </Style>
+
+  <Style Selector=":is(controls|StrataMarkdown) :is(Border).strata-md-table-edge,
+                   Grid#MarkdownTableViewer :is(Border).strata-md-table-edge">
+    <Setter Property="Background" Value="{DynamicResource Brush.OverlayScrim}" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector=":is(controls|StrataMarkdown) :is(Border).strata-md-table-edge.shown,
+                   Grid#MarkdownTableViewer :is(Border).strata-md-table-edge.shown">
+    <Setter Property="Opacity" Value="0.6" />
+  </Style>
+
+  <!-- A table's tools sit under it in quiet ink, as a diagram's and a chart's do; full screen raises their glass. -->
+  <Style Selector=":is(controls|StrataMarkdown) :is(Border).strata-md-table-tools,
+                   Grid#MarkdownTableViewer :is(Border).strata-md-table-tools">
+    <Setter Property="Margin" Value="0,6,0,0" />
+    <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+    <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Thin}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Grid#MarkdownTableViewer :is(Border).strata-md-table-tools">
+    <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+  </Style>
+  <Style Selector=":is(controls|StrataMarkdown) StackPanel.strata-md-table-tool-row,
+                   Grid#MarkdownTableViewer StackPanel.strata-md-table-tool-row">
+    <Setter Property="Margin" Value="3" />
+  </Style>
+  <Style Selector=":is(controls|StrataMarkdown) Button.strata-md-table-tool,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool">
+    <Setter Property="Height" Value="26" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="7,0" />
+    <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Foreground" Duration="0:0:0.12" />
+      </Transitions>
+    </Setter>
+    <!-- As a diagram's and a chart's tools: the button's whole box takes touches, and its surface is what shows. -->
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Panel Background="Transparent">
+          <Border Name="PART_Surface"
+                  Background="{TemplateBinding Background}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}">
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector=":is(controls|StrataMarkdown) Button.strata-md-table-tool controls|StrataLineIcon,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool controls|StrataLineIcon">
+    <Setter Property="Width" Value="14" />
+    <Setter Property="Height" Value="14" />
+    <Setter Property="StrokeThickness" Value="1.8" />
+  </Style>
+  <Style Selector=":is(controls|StrataMarkdown) Button.strata-md-table-tool:pointerover,
+                   :is(controls|StrataMarkdown) Button.strata-md-table-tool:focus-visible,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool:pointerover,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool:focus-visible">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector=":is(controls|StrataMarkdown) Button.strata-md-table-tool:pointerover /template/ Border#PART_Surface,
+                   :is(controls|StrataMarkdown) Button.strata-md-table-tool:focus-visible /template/ Border#PART_Surface,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool:pointerover /template/ Border#PART_Surface,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool:focus-visible /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
+    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+  </Style>
+  <Style Selector=":is(controls|StrataMarkdown) Button.strata-md-table-tool:pressed /template/ Border#PART_Surface,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool:pressed /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+  </Style>
+  <Style Selector=":is(controls|StrataMarkdown) Button.strata-md-table-tool.copied,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool.copied">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
   </Style>
 
   <Style Selector=":is(controls|StrataMarkdown) TextBlock.strata-md-code-lang">

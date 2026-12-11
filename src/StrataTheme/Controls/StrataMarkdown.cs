@@ -755,7 +755,7 @@ public partial class StrataMarkdown : ContentControl
             if (string.IsNullOrWhiteSpace(source))
             {
                 _contentHost.Children.Clear();
-                _linkRuns.Clear();
+                ClearLinkRuns();
                 _previousBlocks.Clear();
                 _previousGroups.Clear();
                 _previousMarkdownNormalized = null;
@@ -842,7 +842,7 @@ public partial class StrataMarkdown : ContentControl
     private void RebuildPlainText(string normalized)
     {
         _contentHost.Children.Clear();
-        _linkRuns.Clear();
+        ClearLinkRuns();
 
         var textBlock = CreateRichText(normalized, _bodyFontSize, _bodyFontSize * TextLineHeightRatio, TextWrapping.Wrap);
         textBlock.Classes.Add("strata-md-paragraph");
@@ -1120,7 +1120,7 @@ public partial class StrataMarkdown : ContentControl
     private void RebuildChildrenFromGroups(IReadOnlyList<MdBlock> blocks, IReadOnlyList<MdBlockGroup> groups)
     {
         _contentHost.Children.Clear();
-        _linkRuns.Clear();
+        ClearLinkRuns();
         // Every group is created again below, so interaction ids claimed earlier in this pass are released.
         _interactionIdsUsed.Clear();
         foreach (var group in groups)
@@ -3884,7 +3884,8 @@ public partial class StrataMarkdown : ContentControl
         // this means another table with the same header exists in the same document,
         // and returning the same control would steal it from the earlier position.
         if (_tableCache.TryGetValue(cacheKey, out var cached)
-            && !ReferenceEquals(cached.Parent, _contentHost))
+            && !ReferenceEquals(cached.Parent, _contentHost)
+            && cached.Presentation == InlineTablePresentation)
         {
             DetachFromForeignParent(cached);
             cached.Update(this, headers, rows);
@@ -3895,9 +3896,13 @@ public partial class StrataMarkdown : ContentControl
         return CreateTableView(headers, rows, cacheKey);
     }
 
+    // Phones, browsers and hosts that ask for touch lay tables out for a finger.
+    private TablePresentation InlineTablePresentation =>
+        InteractionTouchMode || IsTouchFirstPlatform ? TablePresentation.Touch : TablePresentation.Pointer;
+
     private Control CreateTableView(string[] headers, List<string[]> rows, string cacheKey)
     {
-        var tableView = new MarkdownTableView(UiLabels);
+        var tableView = new MarkdownTableView(UiLabels, InlineTablePresentation);
         tableView.Update(this, headers, rows);
         _tableCache[cacheKey] = tableView;
         TrackTableDiagnostics(headers.Length, rows.Count, reused: false);
@@ -3930,23 +3935,51 @@ public partial class StrataMarkdown : ContentControl
         public SelectableTextBlock TextBlock { get; } = textBlock;
     }
 
+    /// <summary>How a table is laid out: for a pointer, or for touch, in a message or on a screen of its own.</summary>
+    private enum TablePresentation
+    {
+        /// <summary>
+        /// The columns share the width until one would be too narrow, then take that width and scroll; past 400
+        /// the table scrolls down too. A chip in the header's corner copies it.
+        /// </summary>
+        Pointer,
+
+        /// <summary>
+        /// Columns sized to what they hold, the table at its full height so a swipe down scrolls the conversation,
+        /// scrolling sideways as a whole when it is wider than its room, and its tools (copy, full screen) under it.
+        /// </summary>
+        Touch,
+
+        /// <summary>As <see cref="Touch"/>, filling a screen of its own, its header row held at the top too.</summary>
+        FullScreen,
+    }
+
     private sealed class MarkdownTableView : Border
     {
         private readonly InteractiveLabels _labels;
+        private readonly TablePresentation _presentation;
         private readonly Grid _grid;
         private readonly ScrollViewer _scrollViewer;
-        private readonly StrataLineIcon _copyIcon;
-        private readonly TextBlock _copyStatus;
-        private readonly Border _copyScrim;
-        private readonly Button _copyButton;
+        private readonly CopyFeedback _copyFeedback;
+        private readonly Border? _copyScrim;
+        private readonly Border? _frame;
+        private readonly Border? _leadingEdge;
+        private readonly Border? _trailingEdge;
+        private readonly Border? _headerEdge;
+        private readonly Button? _closeTool;
+        private readonly TranslateTransform _heldHeader = new();
+        private StrataMarkdown? _owner;
         private string[] _headers = [];
         private IReadOnlyList<string[]> _rows = [];
-        private int _copyStatusVersion;
         private int _columnCount;
         private bool _horizontalScrollMode;
         private bool _modeInitialized;
+        private double[]? _cellWidths;
+        private double[]? _textWidths;
+        private double[]? _wordWidths;
+        private double _arrangedRoom = double.NaN;
 
-        // When fitting every column into the available width would shrink each
+        // A pointer table: when fitting every column into the available width would shrink each
         // column below this many pixels, the table switches to fixed-width
         // columns with a horizontal scrollbar instead of cramped wrapping.
         private const double MinColumnWidth = 120;
@@ -3954,9 +3987,10 @@ public partial class StrataMarkdown : ContentControl
         // The header's end keeps clear of the copy button floating over it: the button, its margin and a gap.
         internal const double CopyGutter = 36;
 
-        public MarkdownTableView(InteractiveLabels labels)
+        public MarkdownTableView(InteractiveLabels labels, TablePresentation presentation)
         {
             _labels = labels;
+            _presentation = presentation;
             _grid = new Grid
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -3966,88 +4000,226 @@ public partial class StrataMarkdown : ContentControl
             {
                 Content = _grid,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                MaxHeight = 400,
+                VerticalScrollBarVisibility = presentation switch
+                {
+                    // In a message a touch table is as tall as its rows, so a swipe down scrolls the conversation
+                    // instead of catching in the table.
+                    TablePresentation.Touch => ScrollBarVisibility.Disabled,
+                    // Full screen its rows scroll under a finger, with no bar taking a strip from the width its
+                    // columns were sized for.
+                    TablePresentation.FullScreen => ScrollBarVisibility.Hidden,
+                    _ => ScrollBarVisibility.Auto,
+                },
             };
             _scrollViewer.Classes.Add("strata-md-table-scroll");
             _scrollViewer.ScrollChanged += OnTableScrollChanged;
 
-            _copyIcon = new StrataLineIcon
-            {
-                Data = StrataIcons.Copy,
-                Width = 14,
-                Height = 14,
-                StrokeThickness = 1.7,
-            };
-            _copyStatus = new TextBlock
-            {
-                FontSize = 11.5,
-                VerticalAlignment = VerticalAlignment.Center,
-                IsVisible = false,
-            };
-
-            _copyButton = new Button
-            {
-                Name = "PART_CopyTableButton",
-                Content = new Panel { Children = { _copyIcon, _copyStatus } },
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 4, 4, 0),
-                Cursor = HandCursorLazy.Value,
-            };
-            _copyButton.Classes.Add("strata-md-table-copy-button");
-            ToolTip.SetTip(_copyButton, _labels["copyTableTip"]);
-            AutomationProperties.SetName(_copyButton, _labels["copyTable"]);
-            AutomationProperties.SetHelpText(_copyButton, _labels["copyTableHelp"]);
-            _copyButton.ContextMenu = CreateCopyFormatMenu();
-            _copyButton.Click += OnCopyButtonClick;
-
-            // Header text running under the button fades out beside it, and stays hidden under it and past it to
-            // the table's edge, instead of meeting its icon.
-            _copyScrim = new MarkdownBorder
-            {
-                Width = 48,
-                Height = 26,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 4, 0, 0),
-                IsHitTestVisible = false,
-                OpacityMask = new LinearGradientBrush
-                {
-                    StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
-                    EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
-                    GradientStops = { new GradientStop(Colors.Transparent, 0), new GradientStop(Colors.Black, 0.375) },
-                },
-            };
-            _copyScrim.Classes.Add("strata-md-table-copy-scrim");
-
             var layout = new Grid();
             layout.Children.Add(_scrollViewer);
-            layout.Children.Add(_copyScrim);
-            layout.Children.Add(_copyButton);
 
-            ContextMenu = CreateCopyFormatMenu();
+            if (presentation == TablePresentation.Pointer)
+            {
+                _scrollViewer.MaxHeight = 400;
+
+                var copyButton = new Button
+                {
+                    Name = "PART_CopyTableButton",
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 4, 4, 0),
+                    Cursor = HandCursorLazy.Value,
+                };
+                _copyFeedback = new CopyFeedback(copyButton, new StrataLineIcon
+                {
+                    Width = 14,
+                    Height = 14,
+                    StrokeThickness = 1.7,
+                });
+                copyButton.Classes.Add("strata-md-table-copy-button");
+                ToolTip.SetTip(copyButton, _labels["copyTableTip"]);
+                AutomationProperties.SetName(copyButton, _labels["copyTable"]);
+                AutomationProperties.SetHelpText(copyButton, _labels["copyTableHelp"]);
+                copyButton.ContextMenu = CreateCopyFormatMenu();
+                copyButton.Click += OnCopyButtonClick;
+
+                // Header text running under the button fades out beside it, and stays hidden under it and past it to
+                // the table's edge, instead of meeting its icon.
+                _copyScrim = new MarkdownBorder
+                {
+                    Width = 48,
+                    Height = 26,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 4, 0, 0),
+                    IsHitTestVisible = false,
+                    OpacityMask = new LinearGradientBrush
+                    {
+                        StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
+                        GradientStops = { new GradientStop(Colors.Transparent, 0), new GradientStop(Colors.Black, 0.375) },
+                    },
+                };
+                _copyScrim.Classes.Add("strata-md-table-copy-scrim");
+
+                layout.Children.Add(_copyScrim);
+                layout.Children.Add(copyButton);
+
+                ContextMenu = CreateCopyFormatMenu();
+                SizeChanged += OnTableSizeChanged;
+                Child = layout;
+                MaxHeight = 400;
+                Margin = new Thickness(0, 4, 0, 4);
+                Classes.Add("strata-md-table");
+            }
+            else
+            {
+                // A finger's drag is the table's only along a way it can scroll; see the recognizer.
+                _scrollViewer.TemplateApplied += (_, e) =>
+                {
+                    if (e.NameScope.Find<Avalonia.Controls.Presenters.ScrollContentPresenter>("PART_ContentPresenter")
+                        is { } presenter)
+                        MarkdownTableScrollGestureRecognizer.Install(presenter);
+                };
+
+                // Soft shadows where the table runs on past an edge: its start once columns have scrolled past it, its
+                // end while more columns wait past it, and in full screen the header once rows have scrolled up under it.
+                _leadingEdge = CreateEdge(HorizontalAlignment.Left, VerticalAlignment.Stretch,
+                    new RelativePoint(0, 0.5, RelativeUnit.Relative), new RelativePoint(1, 0.5, RelativeUnit.Relative));
+                _trailingEdge = CreateEdge(HorizontalAlignment.Right, VerticalAlignment.Stretch,
+                    new RelativePoint(1, 0.5, RelativeUnit.Relative), new RelativePoint(0, 0.5, RelativeUnit.Relative));
+                layout.Children.Add(_leadingEdge);
+                layout.Children.Add(_trailingEdge);
+                if (presentation == TablePresentation.FullScreen)
+                {
+                    _headerEdge = CreateEdge(HorizontalAlignment.Stretch, VerticalAlignment.Top,
+                        new RelativePoint(0.5, 0, RelativeUnit.Relative), new RelativePoint(0.5, 1, RelativeUnit.Relative));
+                    layout.Children.Add(_headerEdge);
+                }
+
+                _frame = new MarkdownBorder { Child = layout };
+                _frame.Classes.Add("strata-md-table");
+
+                var copyTool = CreateTool("PART_TableCopyTool", _labels["copyTable"]);
+                _copyFeedback = new CopyFeedback(copyTool, new StrataLineIcon());
+                copyTool.Click += OnCopyButtonClick;
+
+                var fullScreen = presentation == TablePresentation.FullScreen;
+                var screenTool = CreateTool(
+                    fullScreen ? "PART_TableCloseTool" : "PART_TableFullScreenTool",
+                    _labels[fullScreen ? "closeFullScreen" : "fullScreen"]);
+                screenTool.Content = new StrataLineIcon { Data = fullScreen ? StrataIcons.Cross : StrataIcons.Expand };
+                screenTool.Click += OnScreenToolClick;
+                _closeTool = fullScreen ? screenTool : null;
+
+                var toolRow = new StackPanel { Orientation = Orientation.Horizontal, Children = { copyTool, screenTool } };
+                toolRow.Classes.Add("strata-md-table-tool-row");
+                var tools = new MarkdownBorder { Child = toolRow, HorizontalAlignment = HorizontalAlignment.Right };
+                tools.Classes.Add("strata-md-table-tools");
+
+                if (fullScreen)
+                {
+                    // The table rests at the top of its screen and scrolls within it; its tools stay at the bottom.
+                    _frame.VerticalAlignment = VerticalAlignment.Top;
+                    Grid.SetRow(tools, 1);
+                    Child = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _frame, tools } };
+                }
+                else
+                {
+                    Child = new StackPanel { Children = { _frame, tools } };
+                    Margin = new Thickness(0, 4, 0, 4);
+                }
+
+                Classes.Add("strata-md-table-touch");
+            }
 
             KeyDown += OnKeyDown;
-            SizeChanged += OnTableSizeChanged;
-            Child = layout;
             HorizontalAlignment = HorizontalAlignment.Stretch;
-            MaxHeight = 400;
-            Margin = new Thickness(0, 4, 0, 4);
             Focusable = true;
-            Classes.Add("strata-md-table");
         }
 
-        public void Update(StrataMarkdown owner, string[] headers, IReadOnlyList<string[]> rows)
+        /// <summary>Raised when the close tool of a table shown full screen is used.</summary>
+        public event EventHandler? CloseRequested;
+
+        public TablePresentation Presentation => _presentation;
+
+        public string[] Headers => _headers;
+
+        public IReadOnlyList<string[]> Rows => _rows;
+
+        public void FocusCloseTool() => _closeTool?.Focus();
+
+        private static Button CreateTool(string name, string label)
         {
-            foreach (var textBlock in _grid.GetVisualDescendants().OfType<SelectableTextBlock>())
+            var tool = new Button { Name = name, Cursor = HandCursorLazy.Value };
+            tool.Classes.Add("strata-md-table-tool");
+            AutomationProperties.SetName(tool, label);
+            return tool;
+        }
+
+        private static Border CreateEdge(
+            HorizontalAlignment horizontal,
+            VerticalAlignment vertical,
+            RelativePoint from,
+            RelativePoint to)
+        {
+            var edge = new MarkdownBorder
+            {
+                HorizontalAlignment = horizontal,
+                VerticalAlignment = vertical,
+                Width = horizontal == HorizontalAlignment.Stretch ? double.NaN : 14,
+                Height = vertical == VerticalAlignment.Stretch ? double.NaN : 10,
+                IsHitTestVisible = false,
+                // A shadow falls off quickly from the edge it is cast by.
+                OpacityMask = new LinearGradientBrush
+                {
+                    StartPoint = from,
+                    EndPoint = to,
+                    GradientStops =
+                    {
+                        new GradientStop(Colors.Black, 0),
+                        new GradientStop(Color.FromArgb(0x59, 0, 0, 0), 0.35),
+                        new GradientStop(Colors.Transparent, 1),
+                    },
+                },
+            };
+            edge.Classes.Add("strata-md-table-edge");
+            return edge;
+        }
+
+        private void OnScreenToolClick(object? sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (_presentation == TablePresentation.FullScreen)
+                CloseRequested?.Invoke(this, EventArgs.Empty);
+            else
+                _owner?.OpenTableViewer(this);
+        }
+
+        /// <summary>The text of its cells, reachable before the table is laid out.</summary>
+        public IEnumerable<SelectableTextBlock> CellTexts() =>
+            _grid.GetVisualDescendants().OfType<SelectableTextBlock>();
+
+        /// <summary>Lets go of the links its cells registered with <paramref name="owner"/>.</summary>
+        public void Unlink(StrataMarkdown owner)
+        {
+            foreach (var textBlock in CellTexts())
             {
                 owner.RemoveLinkRunsForTextBlock(textBlock);
                 owner.DetachLinkHandlers(textBlock);
             }
+        }
 
+        public void Update(StrataMarkdown owner, string[] headers, IReadOnlyList<string[]> rows)
+        {
+            Unlink(owner);
+
+            _owner = owner;
             _headers = headers;
             _rows = rows;
+            _cellWidths = null;
+            _textWidths = null;
+            _wordWidths = null;
+            _arrangedRoom = double.NaN;
             FlowDirection = StrataTextDirectionDetector.DetectLeading(
                 GetVisibleMarkdownDirectionSource(string.Join(" ", headers))) ?? owner.FlowDirection;
             _grid.Children.Clear();
@@ -4074,7 +4246,7 @@ public partial class StrataMarkdown : ContentControl
                     TextWrapping.Wrap,
                     borderThickness: GetCellBorderThickness(headers.Length, rows.Count, headerIndex, rowIndex: -1),
                     cornerRadius: GetCellCornerRadius(headers.Length, rows.Count, headerIndex, rowIndex: -1));
-                if (headerIndex == headers.Length - 1)
+                if (_presentation == TablePresentation.Pointer && headerIndex == headers.Length - 1)
                     headerCell.Padding = new Thickness(8, 6, CopyGutter, 6);
                 Grid.SetRow(headerCell, 0);
                 Grid.SetColumn(headerCell, headerIndex);
@@ -4102,7 +4274,15 @@ public partial class StrataMarkdown : ContentControl
                 }
             }
 
-            UpdateResponsiveLayout(Bounds.Width);
+            if (_presentation == TablePresentation.Pointer)
+                UpdateResponsiveLayout(Bounds.Width);
+            else
+            {
+                // The columns are sized from these cells once they are styled, when the table is next measured.
+                if (_presentation == TablePresentation.FullScreen)
+                    HoldHeader();
+                InvalidateMeasure();
+            }
         }
 
         public void RefreshDirection(StrataMarkdown owner)
@@ -4123,12 +4303,23 @@ public partial class StrataMarkdown : ContentControl
                 UpdateResponsiveLayout(e.NewSize.Width);
         }
 
-        // Scrolled down, the header has gone and the button floats over rows of another colour: the fade goes too.
-        private void OnTableScrollChanged(object? sender, ScrollChangedEventArgs e) =>
-            _copyScrim.IsVisible = _scrollViewer.Offset.Y < 1;
+        private void OnTableScrollChanged(object? sender, ScrollChangedEventArgs e)
+        {
+            // Scrolled down, the header has gone and the button floats over rows of another colour: the fade goes too.
+            if (_copyScrim is not null)
+                _copyScrim.IsVisible = _scrollViewer.Offset.Y < 1;
+            else
+                UpdateEdges();
+        }
 
         protected override Size MeasureOverride(Size availableSize)
         {
+            if (_presentation != TablePresentation.Pointer)
+            {
+                ArrangeColumns(availableSize.Width);
+                return base.MeasureOverride(availableSize);
+            }
+
             // Chat content is measured broadly before its bubble arranges it more narrowly.
             // Preserve the allocated width in scroll mode so the fixed columns cannot expand
             // the table past the threshold and switch it back to fit mode during remeasure.
@@ -4136,6 +4327,143 @@ public partial class StrataMarkdown : ContentControl
                 availableSize = availableSize.WithWidth(Math.Min(availableSize.Width, Bounds.Width));
 
             return base.MeasureOverride(availableSize);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var arranged = base.ArrangeOverride(finalSize);
+            if (_presentation != TablePresentation.Pointer)
+                UpdateEdges();
+            return arranged;
+        }
+
+        /// <summary>
+        /// Sizes a touch table's columns for the width it has, from its cells' widths with their text on one line
+        /// (see <see cref="MarkdownTableColumns"/>): read once the cells are styled, and again after an update.
+        /// </summary>
+        private void ArrangeColumns(double width)
+        {
+            if (_columnCount == 0 || _frame is null || _grid.ColumnDefinitions.Count != _columnCount)
+                return;
+
+            if (_cellWidths is null || _textWidths is null)
+                MeasureColumns();
+
+            var frame = _frame.BorderThickness;
+            var room = double.IsFinite(width)
+                ? Math.Max(0, width - frame.Left - frame.Right)
+                : double.PositiveInfinity;
+            if (room.Equals(_arrangedRoom))
+                return;
+            _arrangedRoom = room;
+
+            // Only a table too wide for its cells to stay on one line is squeezed, which must not break a word.
+            if (_wordWidths is null && _cellWidths!.Sum() > room)
+                MeasureWords();
+
+            var layout = MarkdownTableColumns.Arrange(
+                _cellWidths!, _textWidths!, _wordWidths, room, _owner?._bodyFontSize ?? 14);
+            var fixedWidths = layout.Scrolls || !double.IsFinite(room);
+            for (var column = 0; column < _columnCount; column++)
+            {
+                _grid.ColumnDefinitions[column].Width = new GridLength(
+                    layout.Widths[column],
+                    fixedWidths ? GridUnitType.Pixel : GridUnitType.Star);
+            }
+
+            // The shadows at its edges show a touch table scrolls; a scroll bar would only take a strip from its rows.
+            _scrollViewer.HorizontalScrollBarVisibility = layout.Scrolls
+                ? ScrollBarVisibility.Hidden
+                : ScrollBarVisibility.Disabled;
+        }
+
+        // Each column's widest cell, and its widest text, with the text on one line.
+        private void MeasureColumns()
+        {
+            var cellWidths = new double[_columnCount];
+            var textWidths = new double[_columnCount];
+            foreach (var child in _grid.Children)
+            {
+                if (child is not Border cell)
+                    continue;
+                var column = Grid.GetColumn(cell);
+                if (column >= _columnCount)
+                    continue;
+
+                cell.Measure(Size.Infinity);
+                // A pixel to spare, so text laid out at exactly its own width never wraps on a rounding.
+                var cellWidth = Math.Ceiling(cell.DesiredSize.Width) + 1;
+                var chrome = cell.Padding.Left + cell.Padding.Right
+                             + cell.BorderThickness.Left + cell.BorderThickness.Right;
+                cellWidths[column] = Math.Max(cellWidths[column], cellWidth);
+                textWidths[column] = Math.Max(textWidths[column], cellWidth - chrome);
+            }
+
+            _cellWidths = cellWidths;
+            _textWidths = textWidths;
+        }
+
+        // Each column's widest cell with its text broken at every opportunity: its longest word, which squeezing the
+        // column must never break.
+        private void MeasureWords()
+        {
+            var wordWidths = new double[_columnCount];
+            foreach (var child in _grid.Children)
+            {
+                if (child is not Border { Child: Decorator { Child: SelectableTextBlock text } } cell)
+                    continue;
+                var column = Grid.GetColumn(cell);
+                if (column >= _columnCount)
+                    continue;
+
+                text.TextWrapping = TextWrapping.WrapWithOverflow;
+                text.Measure(new Size(1, double.PositiveInfinity));
+                var chrome = cell.Padding.Left + cell.Padding.Right
+                             + cell.BorderThickness.Left + cell.BorderThickness.Right;
+                wordWidths[column] = Math.Max(wordWidths[column], Math.Ceiling(text.TextLayout.Width) + 1 + chrome);
+                text.TextWrapping = TextWrapping.Wrap;
+            }
+
+            _wordWidths = wordWidths;
+        }
+
+        // In full screen the header row stays at the top while the rows scroll up beneath it; sideways it moves with
+        // them.
+        private void HoldHeader()
+        {
+            foreach (var child in _grid.Children)
+            {
+                if (child is Border cell && Grid.GetRow(cell) == 0)
+                {
+                    cell.RenderTransform = _heldHeader;
+                    cell.ZIndex = 1;
+                }
+            }
+
+            UpdateEdges();
+        }
+
+        // Keeps a full-screen table's header where it is as the rows scroll, and shows the shadows of whatever has
+        // scrolled past an edge or waits past one.
+        private void UpdateEdges()
+        {
+            if (_leadingEdge is null || _trailingEdge is null)
+                return;
+
+            var offset = _scrollViewer.Offset;
+            var reachX = Math.Max(0, _scrollViewer.Extent.Width - _scrollViewer.Viewport.Width);
+            var reachY = Math.Max(0, _scrollViewer.Extent.Height - _scrollViewer.Viewport.Height);
+            var x = Math.Clamp(offset.X, 0, reachX);
+            var y = Math.Clamp(offset.Y, 0, reachY);
+            _heldHeader.Y = y;
+
+            _leadingEdge.Classes.Set("shown", x > 0.5);
+            _trailingEdge.Classes.Set("shown", reachX - x > 0.5);
+            if (_headerEdge is not null)
+            {
+                _headerEdge.Margin = new Thickness(0, _grid.RowDefinitions.Count > 0 ? _grid.RowDefinitions[0].ActualHeight : 0, 0, 0);
+                _headerEdge.Classes.Set("shown", y > 0.5);
+            }
         }
 
         /// <summary>
@@ -4231,7 +4559,7 @@ public partial class StrataMarkdown : ContentControl
             var topLevel = TopLevel.GetTopLevel(this);
             if (topLevel?.Clipboard is null)
             {
-                await ShowCopyStatusAsync(_labels["clipboardUnavailable"]);
+                await _copyFeedback.ShowAsync(_labels["clipboardUnavailable"]);
                 return;
             }
 
@@ -4245,31 +4573,56 @@ public partial class StrataMarkdown : ContentControl
                 };
                 await topLevel.Clipboard.SetDataAsync(data);
 
-                await ShowCopyStatusAsync(null);
+                await _copyFeedback.ShowAsync(null);
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"Failed to copy markdown table to clipboard: {ex}");
-                await ShowCopyStatusAsync(_labels["copyFailed"]);
+                await _copyFeedback.ShowAsync(_labels["copyFailed"]);
             }
         }
 
-        // A tick in the success colour once copied; a failure says so in words, in place of the icon.
-        private async Task ShowCopyStatusAsync(string? failure)
+        /// <summary>
+        /// What a copy button says once used: a tick in the success colour once copied; a failure says so in words,
+        /// in place of the icon.
+        /// </summary>
+        private sealed class CopyFeedback
         {
-            var version = ++_copyStatusVersion;
-            _copyIcon.Data = failure is null ? StrataIcons.Check : StrataIcons.Copy;
-            _copyIcon.IsVisible = failure is null;
-            _copyStatus.Text = failure;
-            _copyStatus.IsVisible = failure is not null;
-            _copyButton.Classes.Set("copied", failure is null);
-            await Task.Delay(1200);
-            if (version == _copyStatusVersion)
+            private readonly Button _button;
+            private readonly StrataLineIcon _icon;
+            private readonly TextBlock _status;
+            private int _version;
+
+            public CopyFeedback(Button button, StrataLineIcon icon)
             {
-                _copyIcon.Data = StrataIcons.Copy;
-                _copyIcon.IsVisible = true;
-                _copyStatus.IsVisible = false;
-                _copyButton.Classes.Remove("copied");
+                _button = button;
+                _icon = icon;
+                _icon.Data = StrataIcons.Copy;
+                _status = new TextBlock
+                {
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsVisible = false,
+                };
+                button.Content = new Panel { Children = { _icon, _status } };
+            }
+
+            public async Task ShowAsync(string? failure)
+            {
+                var version = ++_version;
+                _icon.Data = failure is null ? StrataIcons.Check : StrataIcons.Copy;
+                _icon.IsVisible = failure is null;
+                _status.Text = failure;
+                _status.IsVisible = failure is not null;
+                _button.Classes.Set("copied", failure is null);
+                await Task.Delay(1200);
+                if (version == _version)
+                {
+                    _icon.Data = StrataIcons.Copy;
+                    _icon.IsVisible = true;
+                    _status.IsVisible = false;
+                    _button.Classes.Remove("copied");
+                }
             }
         }
 
