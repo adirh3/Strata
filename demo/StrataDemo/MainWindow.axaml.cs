@@ -125,6 +125,7 @@ public partial class MainWindow : Window
         }
 
         WireDictationDemo(this.FindControl<StrataChatComposer>("DictationComposer"));
+        WireDictationDemo(this.FindControl<StrataChatComposer>("HoldDictationComposer"));
 
         // Chat performance page wiring
         _perfTranscript = this.FindControl<ItemsControl>("PerfTranscript");

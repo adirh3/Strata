@@ -929,6 +929,27 @@
                         </LinearGradientBrush>
                       </controls:StrataVoiceWaveform.OpacityMask>
                     </controls:StrataVoiceWaveform>
+                    <!-- While a held microphone records (HoldToDictate): which way to slide to discard, in the
+                         waveform's place. It follows the finger and fades as the slide nears discarding. -->
+                    <StackPanel Name="PART_VoiceHoldHint"
+                                Grid.Column="2"
+                                IsVisible="False"
+                                IsHitTestVisible="False"
+                                Orientation="Horizontal"
+                                Spacing="4"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                      <controls:StrataLineIcon Width="14" Height="14"
+                                               StrokeThickness="2"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Brush.TextSecondary}"
+                                               Data="{x:Static controls:StrataIcons.ChevronLeft}" />
+                      <TextBlock Text="{TemplateBinding VoiceHoldHint}"
+                                 FontSize="{DynamicResource Font.SizeCaption}"
+                                 Foreground="{DynamicResource Brush.TextSecondary}"
+                                 TextTrimming="CharacterEllipsis"
+                                 VerticalAlignment="Center" />
+                    </StackPanel>
                     <!-- The language dictation listens for. -->
                     <Button Name="PART_VoiceLanguageButton"
                             Grid.Column="3"
@@ -1220,7 +1241,7 @@
         <!-- Dictation has its own button beside send: a quiet microphone, and while listening the warm disc that
              finishes it (a check; its look is with the send button's below). Send steps aside while listening; Enter
              still finishes and sends. -->
-        <Style Selector="^:can-voice:not(.mobile):not(:editing) /template/ Button#PART_VoiceButton">
+        <Style Selector="^:can-voice:not(:editing) /template/ Button#PART_VoiceButton">
           <Setter Property="IsVisible" Value="True" />
         </Style>
         <Style Selector="^:recording /template/ controls|StrataLineIcon#PART_VoiceMicIcon">
@@ -1229,7 +1250,7 @@
         <Style Selector="^:recording /template/ controls|StrataLineIcon#PART_VoiceDoneIcon">
           <Setter Property="IsVisible" Value="True" />
         </Style>
-        <Style Selector="^:not(.mobile):recording /template/ Panel#PART_SendWrap">
+        <Style Selector="^:recording /template/ Panel#PART_SendWrap">
           <Setter Property="IsVisible" Value="False" />
         </Style>
         <Style Selector="^:has-voice-languages /template/ Button#PART_VoiceLanguageButton">
@@ -1240,19 +1261,19 @@
              aside, so the moment reads as listening. The pulse breathes while sound comes in; a status (starting,
              finishing) takes the timer's place and stills it. The words heard so far wait in quiet text where they
              will land. -->
-        <Style Selector="^:not(.mobile):recording /template/ WrapPanel#PART_SecondaryActions">
+        <Style Selector="^:recording /template/ WrapPanel#PART_SecondaryActions">
           <Setter Property="IsVisible" Value="False" />
         </Style>
-        <Style Selector="^:not(.mobile):recording /template/ ContentPresenter#PART_TrailingContent">
+        <Style Selector="^:recording /template/ ContentPresenter#PART_TrailingContent">
           <Setter Property="IsVisible" Value="False" />
         </Style>
-        <Style Selector="^:not(.mobile):recording /template/ StackPanel#PART_SendGroup">
+        <Style Selector="^:recording /template/ StackPanel#PART_SendGroup">
           <Setter Property="IsVisible" Value="False" />
         </Style>
-        <Style Selector="^:not(.mobile):recording /template/ Panel#PART_ModelPickerWrap">
+        <Style Selector="^:recording /template/ Panel#PART_ModelPickerWrap">
           <Setter Property="IsVisible" Value="False" />
         </Style>
-        <Style Selector="^:not(.mobile):recording /template/ Grid#PART_VoiceBar">
+        <Style Selector="^:recording /template/ Grid#PART_VoiceBar">
           <Setter Property="IsVisible" Value="True" />
         </Style>
         <Style Selector="^:recording:not(:voice-status) /template/ Border#PART_VoicePulse">
@@ -1269,6 +1290,31 @@
         </Style>
         <Style Selector="^:voice-status /template/ TextBlock#PART_VoiceStatus">
           <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <!-- A held microphone (HoldToDictate) records until it is let go: the bar says which way discards instead of
+             drawing the sound, and discard waits for a free hand. -->
+        <Style Selector="^:recording:voice-holding /template/ controls|StrataVoiceWaveform#PART_VoiceWaveform">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^:recording:voice-holding /template/ StackPanel#PART_VoiceHoldHint">
+          <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="^:recording:voice-holding /template/ Button#PART_VoiceCancelButton">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <!-- Touch dictation keeps everything under the thumb where it was: the microphone stays a microphone (the warm
+             disc while it records), and send keeps its place as the check that finishes. -->
+        <Style Selector="^:recording:hold-to-dictate /template/ StackPanel#PART_SendGroup">
+          <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="^:recording:hold-to-dictate /template/ Panel#PART_SendWrap">
+          <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="^:recording:hold-to-dictate /template/ controls|StrataLineIcon#PART_VoiceMicIcon">
+          <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="^:recording:hold-to-dictate /template/ controls|StrataLineIcon#PART_VoiceDoneIcon">
+          <Setter Property="IsVisible" Value="False" />
         </Style>
         <Style Selector="^:not(.mobile):recording:voice-preview:empty /template/ controls|ComposerTailPanel#PART_VoicePreviewInlineHost">
           <Setter Property="IsVisible" Value="True" />
@@ -1323,6 +1369,35 @@
         </Style>
         <Style Selector="^:fill-in-next /template/ controls|StrataLineIcon#PART_OrbSendIcon">
           <Setter Property="RenderTransform" Value="rotate(90deg)" />
+        </Style>
+
+        <!-- Touch dictation (HoldToDictate): while recording, send is the check that finishes, in the accent whatever
+             else is going on (an empty prompt, Lumi working). Its disc is with the send button's surfaces below. -->
+        <Style Selector="^:recording:hold-to-dictate /template/ Button#PART_SendButton">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+          <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReady}" />
+        </Style>
+        <Style Selector="^:recording:hold-to-dictate /template/ Border#PART_SendHalo">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^:recording:hold-to-dictate /template/ Viewbox#PART_SendGlyphs">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^:recording:hold-to-dictate /template/ Panel#PART_OrbGlyphs">
+          <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="^:recording:hold-to-dictate /template/ controls|StrataLineIcon#PART_OrbSendIcon">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^:recording:hold-to-dictate /template/ controls|StrataLineIcon#PART_OrbStopSendIcon">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^:recording:hold-to-dictate /template/ Border#PART_OrbStopIcon">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^:recording:hold-to-dictate /template/ controls|StrataLineIcon#PART_OrbEditIcon">
+          <Setter Property="IsVisible" Value="True" />
         </Style>
 
         <!-- Suggestion loading state -->
@@ -1470,6 +1545,13 @@
   </Style>
   <Style Selector="controls|StrataChatComposer.mobile:steer /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
     <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientHover}" />
+  </Style>
+  <!-- Touch dictation (HoldToDictate): send is the check that finishes, on the ready orb, while recording. -->
+  <Style Selector="controls|StrataChatComposer:recording:hold-to-dictate /template/ Button#PART_SendButton /template/ Border#PART_Surface,
+                   controls|StrataChatComposer:recording:hold-to-dictate /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface,
+                   controls|StrataChatComposer:recording:hold-to-dictate /template/ Button#PART_SendButton:pressed /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReady}" />
+    <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ComposerOrbReady}" />
   </Style>
 
   <!-- Lists the + menu opens appear where the menu was, along the composer's edge rather than
@@ -1814,6 +1896,71 @@
 
   <Style Selector="controls|StrataChatComposer.mobile:compact /template/ controls|ComposerLayoutPanel">
     <Setter Property="Expansion" Value="0" />
+  </Style>
+
+  <!--
+    Dictation on touch: the microphone is a 48dp target beside send, a quiet glyph at rest. While it records the
+    composer opens to its two rows, so the prompt (and the keyboard) stay where they are and the voice bar takes
+    the whole toolbar row; the button under the thumb never moves. A held microphone swells under the finger.
+  -->
+  <Style Selector="controls|StrataChatComposer.mobile:recording /template/ controls|ComposerLayoutPanel">
+    <Setter Property="Expansion" Value="1" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_VoiceButton">
+    <Setter Property="Width" Value="48" />
+    <Setter Property="Height" Value="48" />
+    <Setter Property="CornerRadius" Value="24" />
+    <!-- Takes back the actions' 6dp spacing toward send: the two 48dp targets meet, so the microphone pairs with send. -->
+    <Setter Property="Margin" Value="0,0,-6,0" />
+  </Style>
+  <!-- Centred: the Button template's "0.5,0.5" origin is half a pixel in, not the middle. -->
+  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_VoiceButton /template/ Border#PART_Surface">
+    <Setter Property="Margin" Value="5" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_VoiceButton /template/ Border#PART_FocusRing">
+    <Setter Property="Margin" Value="3" />
+  </Style>
+  <!-- Within the button's 48dp, which clips: the 38dp disc fills the target instead of being shaved. -->
+  <Style Selector="controls|StrataChatComposer.mobile:recording:voice-holding /template/ Button#PART_VoiceButton /template/ Border#PART_Surface">
+    <Setter Property="RenderTransform" Value="scale(1.25)" />
+  </Style>
+  <!-- The start of the toolbar (the host's leading content) gives the bar its room but keeps its size, so the prompt
+       glides up from beside it rather than jumping. -->
+  <Style Selector="controls|StrataChatComposer.mobile:recording /template/ ContentPresenter#PART_LeadingContent">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="IsEnabled" Value="False" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile /template/ Grid#PART_VoiceBar">
+    <Setter Property="Grid.Column" Value="0" />
+    <Setter Property="Grid.ColumnSpan" Value="2" />
+    <Setter Property="Height" Value="48" />
+    <Setter Property="Margin" Value="8,0,2,0" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile /template/ Border#PART_VoicePulse">
+    <Setter Property="Width" Value="10" />
+    <Setter Property="Height" Value="10" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Margin" Value="8,0,10,0" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile /template/ TextBlock#PART_VoiceElapsed,
+                   controls|StrataChatComposer.mobile /template/ TextBlock#PART_VoiceStatus,
+                   controls|StrataChatComposer.mobile /template/ StackPanel#PART_VoiceHoldHint TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile /template/ StackPanel#PART_VoiceHoldHint controls|StrataLineIcon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_VoiceCancelButton">
+    <Setter Property="Width" Value="48" />
+    <Setter Property="Height" Value="48" />
+    <Setter Property="CornerRadius" Value="24" />
+    <Setter Property="Margin" Value="4,0,0,0" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_VoiceCancelButton /template/ Border#PART_Surface">
+    <Setter Property="Margin" Value="5" />
   </Style>
 
   <!-- Mobile hosts attach inside their own non-wrapping toolbar content so attach + run settings stay

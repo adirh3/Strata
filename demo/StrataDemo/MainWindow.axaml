@@ -1535,6 +1535,21 @@
                                     MoreVoiceLanguagesLabel="{Binding Strings[Chat.DictationMoreLanguages]}"
                                     PromptText="{Binding Strings[Chat.DictationDraft], Mode=OneTime}"
                                     VoicePreview="{Binding Strings[Chat.DictationPreview]}" />
+              <!-- Touch: hold the microphone to record until it is let go, tap it to keep recording, slide it away to
+                   discard. -->
+              <TextBlock Classes="caption tertiary" TextWrapping="Wrap"
+                         Text="{Binding Strings[Chat.HoldDictationDescription]}" />
+              <sc:StrataChatComposer x:Name="HoldDictationComposer"
+                                    Classes="mobile"
+                                    IsCompact="True"
+                                    MaxWidth="420"
+                                    HorizontalAlignment="Left"
+                                    Placeholder="{Binding Strings[Chat.HoldDictationPlaceholder]}"
+                                    CanAttach="False"
+                                    CanVoice="True"
+                                    HoldToDictate="True"
+                                    DictateLabel="{Binding Strings[Chat.DictationToggle]}"
+                                    VoiceHoldHint="{Binding Strings[Chat.DictationHoldHint]}" />
             </StackPanel>
           </Border>
 

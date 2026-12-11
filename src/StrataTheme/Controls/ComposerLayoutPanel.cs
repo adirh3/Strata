@@ -8,7 +8,8 @@ namespace StrataTheme.Controls;
 /// <summary>
 /// Arranges the composer's editor and three-slot toolbar without moving or replacing controls.
 /// Expansion interpolates from a shared input/action row to an editor above the toolbar.
-/// The toolbar may hold more children after its three slots (such as the voice bar); the toolbar grid places them.
+/// The toolbar may hold more children after its three slots (such as the voice bar); the toolbar grid places them,
+/// and like the tools they show only once the text has moved clear of the toolbar's row.
 /// </summary>
 internal sealed class ComposerLayoutPanel : Panel
 {
@@ -41,7 +42,7 @@ internal sealed class ComposerLayoutPanel : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        var (editor, toolbar, leading, tools, primary) = GetParts();
+        var (editor, toolbar, leading, _, primary) = GetParts();
         var insets = CompactInsets(toolbar, leading, primary);
         var remaining = 1 - Expansion;
         var editorY = Math.Max(0, (toolbar.DesiredSize.Height - editor.DesiredSize.Height) / 2) * remaining;
@@ -51,11 +52,18 @@ internal sealed class ComposerLayoutPanel : Panel
         toolbar.Arrange(new Rect(0, Math.Max(0, finalSize.Height - toolbar.DesiredSize.Height),
             finalSize.Width, toolbar.DesiredSize.Height));
 
-        // Reveal secondary tools only after the text has moved clear of their row.
+        // Reveal secondary tools, and the toolbar's further children (the voice bar), only after the text has moved
+        // clear of their row.
         var reveal = Math.Clamp((Expansion - 0.4) / 0.6, 0, 1);
-        tools.Opacity = reveal;
-        tools.IsHitTestVisible = reveal > 0.5;
-        tools.IsEnabled = reveal > 0.5;
+        for (var i = 1; i < toolbar.Children.Count; i++)
+        {
+            if (i == 2)
+                continue;
+            var child = toolbar.Children[i];
+            child.Opacity = reveal;
+            child.IsHitTestVisible = reveal > 0.5;
+            child.IsEnabled = reveal > 0.5;
+        }
         return finalSize;
     }
 

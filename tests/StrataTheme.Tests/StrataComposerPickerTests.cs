@@ -760,7 +760,7 @@ public class StrataComposerPickerTests
             Assert.True(microphone.IsEffectivelyVisible);
             composer.IsBusy = false;
 
-            // Without a recognizer, while editing an earlier message, or on touch, there is no microphone.
+            // Without a recognizer, or while editing an earlier message, there is no microphone; touch keeps it.
             composer.CanVoice = false;
             Dispatcher.UIThread.RunJobs();
             Assert.False(microphone.IsEffectivelyVisible);
@@ -771,7 +771,7 @@ public class StrataComposerPickerTests
             composer.IsEditing = false;
             composer.Classes.Add("mobile");
             Dispatcher.UIThread.RunJobs();
-            Assert.False(microphone.IsEffectivelyVisible);
+            Assert.True(microphone.IsEffectivelyVisible);
             host.Window.Close();
         });
     }

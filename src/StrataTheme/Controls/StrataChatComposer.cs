@@ -148,18 +148,20 @@ public class FileSelectedEventArgs : EventArgs
 /// PART_SkillPicker, PART_ChatPicker and PART_AgentPicker (StrataComposerPicker),
 /// PART_VoiceBar (Grid: the dictation bar that takes the tools' place while recording), PART_VoiceElapsed (TextBlock),
 /// PART_VoiceWaveform (StrataVoiceWaveform), PART_VoiceLanguageButton (Button), PART_VoiceCancelButton (Button),
+/// PART_VoiceHoldHint (Control: how to discard, while a held microphone records),
 /// PART_VoicePreviewInline and PART_VoicePreview (TextBlock: words heard so far, in the empty prompt or under it).</para>
 /// <para><b>Pseudo-classes:</b> :busy, :empty, :steer, :stop-send, :external-editor, :editor-content-hidden, :compact,
 /// :can-attach, :can-send-without-prompt,
 /// :can-voice, :editing, :a-empty, :b-empty, :c-empty, :has-models, :has-quality, :model-picker-open,
 /// :has-agent, :has-project, :has-skills, :has-chats, :has-chips, :has-skill-options,
 /// :has-chat-options, :has-add-options, :add-open, :engaged, :recording, :voice-status, :voice-preview,
-/// :has-voice-languages, :narrow, :suggestions-generating.</para>
+/// :voice-holding, :has-voice-languages, :narrow, :suggestions-generating.</para>
 /// <para><b>Dictation:</b> with <see cref="CanVoice"/>, a microphone beside send starts dictation. While
 /// <see cref="IsRecording"/> the microphone finishes it, Enter finishes and sends, Escape runs
 /// <see cref="VoiceCancelCommand"/>, and the voice bar shows <see cref="VoiceLevel"/>,
 /// <see cref="VoiceStatus"/>, the time and (with <see cref="VoiceLanguages"/>) the language it listens for;
-/// <see cref="VoicePreview"/> shows the words heard so far.</para>
+/// <see cref="VoicePreview"/> shows the words heard so far. With <see cref="HoldToDictate"/> a held microphone
+/// records until it is let go (:voice-holding while it is held) and slides away to discard.</para>
 /// <para><b>Glass:</b> the <c>glass</c> class turns the surface translucent over a frosted backdrop, for hosts
 /// whose content runs beneath the composer. It stays at full size at rest and while the user writes;
 /// focus brightens its rim, deepens its shadow and draws the Strata line without scaling it.</para>
@@ -362,8 +364,8 @@ public partial class StrataChatComposer : TemplatedControl
     public static readonly StyledProperty<bool> IsMessagingProperty =
         AvaloniaProperty.Register<StrataChatComposer, bool>(nameof(IsMessaging));
 
-    /// <summary>Whether the composer offers dictation: a microphone button beside send (on the desktop). False
-    /// on platforms without a speech recognizer. Defaults to true.</summary>
+    /// <summary>Whether the composer offers dictation: a microphone button beside send. False on platforms without a
+    /// speech recognizer. Defaults to true.</summary>
     public static readonly StyledProperty<bool> CanVoiceProperty =
         AvaloniaProperty.Register<StrataChatComposer, bool>(nameof(CanVoice), true);
 
@@ -1775,6 +1777,13 @@ public partial class StrataChatComposer : TemplatedControl
 
     private void HandleSendAction()
     {
+        // Touch dictation keeps send as the check that finishes recording: the words land in the prompt to review.
+        if (IsRecording && HoldToDictate)
+        {
+            HandleVoiceButton();
+            return;
+        }
+
         if (TryAdvanceFillInOnSend())
             return;
 
@@ -2831,6 +2840,7 @@ public partial class StrataChatComposer : TemplatedControl
         PseudoClasses.Set(":can-queue", QueueCommand is not null);
         PseudoClasses.Set(":can-attach", CanAttach);
         PseudoClasses.Set(":can-voice", CanVoice);
+        PseudoClasses.Set(":hold-to-dictate", HoldToDictate);
         PseudoClasses.Set(":can-send-without-prompt", CanSendWithoutPrompt);
         PseudoClasses.Set(":a-empty", string.IsNullOrWhiteSpace(SuggestionA));
         PseudoClasses.Set(":b-empty", string.IsNullOrWhiteSpace(SuggestionB));
@@ -2860,7 +2870,9 @@ public partial class StrataChatComposer : TemplatedControl
 
         if (_sendButton is not null)
         {
-            var actionLabel = advancesToBlank
+            var actionLabel = IsRecording && HoldToDictate
+                ? StopDictatingLabel
+                : advancesToBlank
                 ? InteractiveLabels.Current["nextBlank"]
                 : IsEditing
                 ? EditingSubmitLabel

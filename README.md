@@ -16,7 +16,7 @@ Strata UI prioritizes readability, consistency, and accessible contrast across L
 Or, if published as a NuGet package:
 
 ```xml
-<PackageReference Include="StrataUI.Theme" Version="0.3.82" />
+<PackageReference Include="StrataUI.Theme" Version="0.3.83" />
 ```
 
 ### 2. Apply the theme in `App.axaml`
@@ -653,7 +653,7 @@ The toolbar reads left to right as what a message brings in, then the model and 
   their `InputGesture` in the platform's notation (`StrataKeyGestureConverter`). With `CanVoice`, a microphone beside it
   dictates (`VoiceRequested`/`VoiceCommand`); while `IsRecording` the microphone becomes a check that
   finishes dictation and send steps aside. `DictateLabel` and `StopDictatingLabel` name the microphone.
-  Touch composers (`Classes="mobile"`) have no microphone; their hosts offer dictation of their own.
+  Touch composers (`Classes="mobile"`) show it as a 48dp glyph; see [Composer dictation](#composer-dictation).
   While Lumi works a gradient ring breathes around the stop button.
 
 Toolbar glyphs are `StrataLineIcon`s: one round-capped stroke on a 24-unit grid in the inherited
@@ -675,6 +675,16 @@ With `VoiceLanguages`, a pill before the discard button shows `SelectedVoiceLang
 shows as its `ToString()`) and opens a menu of them, the chosen one checked, with `MoreVoiceLanguages`
 under `MoreVoiceLanguagesLabel`; choosing one sets `SelectedVoiceLanguage` (two-way) and returns to the
 prompt. `VoiceLanguageLabel` names the pill.
+
+`HoldToDictate` makes the microphone record the way messaging apps do: pressing it runs `VoiceCommand`
+at once, and letting go after a hold (`VoiceHoldDuration`, 350 ms) runs it again to finish, while a quick
+tap leaves it recording until the next tap. While it is held (`:voice-holding`) the bar shows
+`VoiceHoldHint` ("Slide to cancel") in the waveform's place and hides discard; sliding the microphone
+110 px toward the start edge runs `VoiceCancelCommand`. The press keeps gesture recognizers along its
+route (a drawer's swipe) out of it, so a slide never becomes anything else. Keyboard and accessibility
+activation still start and finish with a click. On touch (`Classes="mobile"`) recording opens the
+compact composer to its two rows, so the prompt and the keyboard stay put and the voice bar takes the
+toolbar row, and the held microphone swells under the finger.
 
 `StrataVoiceWaveform` also works on its own: rounded bars scroll in from the end edge while
 `IsActive`, each the loudest `Level` of its moment, over quiet dots where nothing was heard yet.
