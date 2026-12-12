@@ -320,6 +320,24 @@ public class StrataChatShell : TemplatedControl
     /// </summary>
     public double TopChromeInset => _topChromeInset;
 
+    /// <summary>
+    /// The part of the transcript's viewport that the floating header and composer leave uncovered, in
+    /// <paramref name="relativeTo"/>'s coordinates; null when <paramref name="content"/> is not in the transcript.
+    /// A touch selection keeps its handles and bar inside it.
+    /// </summary>
+    internal Rect? GetUnobscuredTranscriptBounds(Visual content, Visual relativeTo)
+    {
+        if (_scrollViewer is not { } scroller
+            || !scroller.IsVisualAncestorOf(content)
+            || scroller.TransformToVisual(relativeTo) is not { } transform)
+            return null;
+
+        var size = scroller.Bounds.Size;
+        var top = Math.Clamp(_topChromeInset, 0, size.Height);
+        var bottom = Math.Clamp(_bottomChromeInset, 0, size.Height - top);
+        return new Rect(0, top, size.Width, size.Height - top - bottom).TransformToAABB(transform);
+    }
+
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
         base.OnApplyTemplate(e);

@@ -1,0 +1,72 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:StrataTheme.Controls">
+
+  <!-- Touch selection: drops in the accent at either end of the words, and above them one accent capsule of
+       actions at touch size, as the desktop's Reply | Comment pill reads. -->
+  <Style Selector="controls|StrataTouchSelectionHandle">
+    <Setter Property="Fill" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+
+  <Style Selector="controls|StrataTouchSelectionLayer Border.strata-touch-selection-bar">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+    <Setter Property="Padding" Value="4" />
+    <Setter Property="BoxShadow" Value="0 6 18 0 #38000000, 0 1 4 0 #24000000" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="controls|StrataTouchSelectionLayer Button.strata-touch-selection-action">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+    <Setter Property="Padding" Value="13,0,15,0" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="MinWidth" Value="44" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="controls|StrataTouchSelectionLayer Button.strata-touch-selection-action /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+  </Style>
+  <Style Selector="controls|StrataTouchSelectionLayer Button.strata-touch-selection-action /template/ Border#PART_Aurora">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="controls|StrataTouchSelectionLayer Button.strata-touch-selection-action:pressed /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="#33FFFFFF" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="controls|StrataTouchSelectionLayer Button.strata-touch-selection-action StackPanel">
+    <Setter Property="Spacing" Value="7" />
+  </Style>
+  <Style Selector="controls|StrataTouchSelectionLayer Border.strata-touch-selection-bar controls|StrataLineIcon">
+    <Setter Property="Width" Value="17" />
+    <Setter Property="Height" Value="17" />
+    <Setter Property="StrokeThickness" Value="2" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+  </Style>
+  <Style Selector="controls|StrataTouchSelectionLayer Border.strata-touch-selection-bar TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+    <Setter Property="FontSize" Value="14.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="controls|StrataTouchSelectionLayer Border.strata-touch-selection-divider">
+    <Setter Property="Width" Value="1" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.TextOnAccent}" />
+    <Setter Property="Opacity" Value="0.32" />
+  </Style>
+  <Style Selector="controls|StrataTouchSelectionLayer StackPanel.strata-touch-selection-note">
+    <Setter Property="Spacing" Value="7" />
+    <Setter Property="Margin" Value="13,0,15,0" />
+    <Setter Property="MinHeight" Value="40" />
+  </Style>
+
+</Styles>

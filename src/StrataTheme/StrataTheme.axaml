@@ -81,6 +81,7 @@
   <StyleInclude Source="avares://StrataTheme/Controls/StrataAiSkill.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataAiAgent.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataChatMessage.axaml" />
+  <StyleInclude Source="avares://StrataTheme/Controls/StrataTextSelection.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataTypingIndicator.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataChatBubble.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataComposerPicker.axaml" />

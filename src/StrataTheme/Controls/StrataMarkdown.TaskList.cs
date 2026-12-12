@@ -4,6 +4,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
+using Avalonia.Rendering;
 
 namespace StrataTheme.Controls;
 
@@ -99,7 +100,7 @@ public partial class StrataMarkdown
     /// A markdown text block, styled as any other. Assistive technology reads a text's inlines, where a task's
     /// checkbox is only room, so this one reads each checkbox as ☐ or ☑, as a selection does.
     /// </summary>
-    internal sealed class MarkdownTextBlock : SelectableTextBlock
+    internal class MarkdownTextBlock : SelectableTextBlock
     {
         protected override Type StyleKeyOverride => typeof(SelectableTextBlock);
 
@@ -118,6 +119,15 @@ public partial class StrataMarkdown
                 return false;
             }
         }
+    }
+
+    /// <summary>
+    /// A markdown text block selected by a long press: a finger anywhere on it, between its lines or past a short
+    /// line's end, means its words, where only the glyphs take a mouse.
+    /// </summary>
+    internal sealed class TouchMarkdownTextBlock : MarkdownTextBlock, ICustomHitTest
+    {
+        public bool HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
     }
 
     /// <summary>

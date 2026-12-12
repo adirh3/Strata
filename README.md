@@ -16,7 +16,7 @@ Strata UI prioritizes readability, consistency, and accessible contrast across L
 Or, if published as a NuGet package:
 
 ```xml
-<PackageReference Include="StrataUI.Theme" Version="0.3.83" />
+<PackageReference Include="StrataUI.Theme" Version="0.3.84" />
 ```
 
 ### 2. Apply the theme in `App.axaml`
@@ -107,6 +107,28 @@ Selection respects clipped inset content, and edge scrolling uses its own scroll
 when selecting inside a table or reasoning panel. Edge scrolling starts when the pointer
 moves to drag a selection, not on a stationary click or Shift-click.
 Editable fields, buttons and touch scrolling keep their own interactions.
+
+### Touch selection
+
+Set `StrataTextSelection.IsLongPressSelectionEnabled="True"` (inherited) on a phone surface to select
+text as phones do: a long press or a double tap selects the word under the finger in place, and keeping
+the finger down grows the selection word by word across the message's blocks. Handles move either end,
+and a bar floats beside the selection with Copy, the host's `StrataTextSelection.TouchActions` and
+Select all. A `StrataTextSelectionAction` is a label, a `StrataIcons` geometry and a command, offered
+while the command can run for the selection and run with a `StrataTextSelectionRequest`: the words and
+the message or document they came from. Scrolling keeps the selection while the bar steps aside until the
+page settles; a tap elsewhere, Back or Escape lets it go. A finger anywhere on a `StrataMarkdown`'s text,
+between its lines or past a short line's end, takes the press (only the glyphs take a mouse); a swipe always
+scrolls, and a right-click does what a long press does. Chinese and Japanese, written without spaces, select
+a Han character or kana at a time (a katakana word whole) rather than the run up to the next punctuation.
+A selection stays within one message or document; a long document shown in parts (sections built as they
+near the screen) sets `StrataTextSelection.TouchDocumentText` to its whole text on the element holding the
+parts, so a selection runs across them and Select all copies the whole document, also the parts not built
+yet. Copy gives rendered Markdown as readable plain text, and text shown as it is written (a file, a tool's
+output) exactly as it is.
+`SelectAllForTouch` selects a whole root, as a message menu's Select text does; `ClearTouchSelection` and
+`HasTouchSelection` let a host end or check one; and `TouchSelectionStartedEvent` lets the host answer a
+long press with the platform's haptic tick.
 
 Hebrew and mixed-direction text use the same rendered glyph coordinates for pointer
 selection as LTR text. Selection hit bounds include RTL mirroring and scaling, including
@@ -339,6 +361,9 @@ the note is written. The host returns the comments it holds as `CommentHighlight
 (`StrataCommentHighlight`: the excerpt, the note and a host `Tag`), which the message marks over its
 text with an accent wash and underline; a click on a mark (anywhere but on a link in it) reopens its
 note to change or remove it (`IsRemoval`). `CommentLabel`, `CommentPlaceholder` and `CommentRemoveLabel` are localizable.
+`StrataMarkdown` shown on its own marks the same way: give it `CommentHighlights` (and an
+`ActiveCommentHighlight` to light the one being written or changed), and a tap on a mark raises
+`CommentHighlightTapped` with it, so a touch host can reopen its note.
 
 ## Messaging bubbles
 

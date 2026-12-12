@@ -609,8 +609,7 @@ public partial class StrataChatMessage : TemplatedControl
         UpdateActionBarLayout(force: true);
         UpdateEditAreaMount();
         // A new template replaced the visual children: the comment marks go back on top of it.
-        if (_highlightLayer is not null)
-            EnsureHighlightLayer();
+        _marks?.Reattach();
         if (IsStreaming)
             Dispatcher.UIThread.Post(StartStreamPulse, DispatcherPriority.Loaded);
 
@@ -1632,7 +1631,7 @@ public partial class StrataChatMessage : TemplatedControl
             popup.Close();
         // An editor still holding its draft here was never shown (already closing): nothing to keep.
         _commentDraft = null;
-        if (_draftSpans is not null)
+        if (_marks?.HasDraftOrActive == true)
             ClearDraftMark();
     }
 

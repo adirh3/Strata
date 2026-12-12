@@ -92,6 +92,9 @@ public static class StrataIcons
     /// <summary>Copying: two overlapping sheets.</summary>
     public static Geometry Copy => Parse("M9.5 8.5h8A1.5 1.5 0 0 1 19 10v8.5a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 8 18.5V10a1.5 1.5 0 0 1 1.5-1.5z M5 15.5V5.5A1.5 1.5 0 0 1 6.5 4h8");
 
+    /// <summary>Corners around lines of text: everything selected.</summary>
+    public static Geometry SelectAll => Parse("M5 8V7a2 2 0 0 1 2-2h1 M16 5h1a2 2 0 0 1 2 2v1 M19 16v1a2 2 0 0 1-2 2h-1 M8 19H7a2 2 0 0 1-2-2v-1 M8.5 10h7 M8.5 14h4.5");
+
     /// <summary>Full screen: four corners opening outward.</summary>
     public static Geometry Expand => Parse("M4.5 9V4.5H9 M15 4.5h4.5V9 M19.5 15v4.5H15 M9 19.5H4.5V15");
 

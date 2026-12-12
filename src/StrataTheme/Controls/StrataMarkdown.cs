@@ -246,7 +246,9 @@ public partial class StrataMarkdown : ContentControl
         FlowDirectionProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.ScheduleRebuild());
         EnableAppendTailParsingProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.ScheduleRebuild());
         StreamingRebuildThrottleMsProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.ScheduleRebuild());
+        StrataTextSelection.IsLongPressSelectionEnabledProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.ScheduleRebuild());
         InitializeInteractionProperties();
+        InitializeCommentProperties();
     }
 
     public static StrataMarkdownDiagnosticsSnapshot CaptureDiagnostics() => new(
@@ -738,6 +740,16 @@ public partial class StrataMarkdown : ContentControl
         try
         {
             _bodyFontSize = GetBodyFontSize();
+            // Long-press selection takes its text from other blocks, so turning it on or off builds the text anew.
+            if (StrataTextSelection.GetIsLongPressSelectionEnabled(this) != _touchBlocks)
+            {
+                _touchBlocks = !_touchBlocks;
+                _previousBlocks.Clear();
+                _previousGroups.Clear();
+                _previousMarkdownNormalized = null;
+                _previousMarkdownLength = 0;
+            }
+
             _interactionKeysUsed.Clear();
             _interactionIdsUsed.Clear();
             _chartKeysUsed.Clear();
@@ -1353,14 +1365,12 @@ public partial class StrataMarkdown : ContentControl
 
     private Control CreateTaskItemControl(string text, bool isChecked)
     {
-        var textBlock = new MarkdownTextBlock
-        {
-            FontSize = _bodyFontSize,
-            LineHeight = _bodyFontSize * TextLineHeightRatio,
-            TextWrapping = TextWrapping.Wrap,
-            ClipToBounds = false,
-            Margin = ZeroThickness
-        };
+        var textBlock = NewTextBlock();
+        textBlock.FontSize = _bodyFontSize;
+        textBlock.LineHeight = _bodyFontSize * TextLineHeightRatio;
+        textBlock.TextWrapping = TextWrapping.Wrap;
+        textBlock.ClipToBounds = false;
+        textBlock.Margin = ZeroThickness;
         textBlock.Classes.Add("strata-md-task-text");
         ApplyDirectionalTextLayout(textBlock, FlowDirection, text);
         if (PopulateTaskItem(textBlock, text, isChecked))
@@ -1582,16 +1592,19 @@ public partial class StrataMarkdown : ContentControl
         _contentHost.Children[groupIndex] = replacement;
     }
 
+    // The text is built for long-press selection, from blocks a finger takes anywhere on.
+    private bool _touchBlocks;
+
+    private MarkdownTextBlock NewTextBlock() => _touchBlocks ? new TouchMarkdownTextBlock() : new MarkdownTextBlock();
+
     private SelectableTextBlock CreateRichText(string text, double fontSize, double lineHeight, TextWrapping wrapping, string? prefix = null)
     {
-        var textBlock = new MarkdownTextBlock
-        {
-            FontSize = fontSize,
-            LineHeight = lineHeight,
-            TextWrapping = wrapping,
-            ClipToBounds = false,
-            Margin = ZeroThickness
-        };
+        var textBlock = NewTextBlock();
+        textBlock.FontSize = fontSize;
+        textBlock.LineHeight = lineHeight;
+        textBlock.TextWrapping = wrapping;
+        textBlock.ClipToBounds = false;
+        textBlock.Margin = ZeroThickness;
         ApplyDirectionalTextLayout(textBlock, FlowDirection, text);
         var inlines = new InlineCollection();
         var hadLinks = AppendFormattedInlines(textBlock, inlines, text, prefix, forceInlines: false);
@@ -3692,7 +3705,7 @@ public partial class StrataMarkdown : ContentControl
         if (group.Count == 1)
             return CreateControlForBlock(blocks[group.StartIndex]);
 
-        var tb = new MarkdownTextBlock();
+        var tb = NewTextBlock();
         ConfigureMergedTextBlock(tb, group, blocks);
 
         ApplyDirectionalTextLayout(tb, FlowDirection, GetGroupDirectionSource(blocks, group));

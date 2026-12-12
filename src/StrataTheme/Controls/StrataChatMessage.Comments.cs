@@ -108,19 +108,29 @@ public partial class StrataChatMessage
     private Button? _commentRemoveButton;
     private CommentDraft? _commentDraft;
 
-    // The marks over commented text, and where each highlight was found. Created only while there are highlights.
-    private StrataCommentHighlightLayer? _highlightLayer;
-    private List<HighlightSpan>? _highlightSpans;
-
-    // The excerpt a new comment is being written on, marked while the editor is open: the selection itself gives way
-    // once the editor takes the keyboard.
-    private List<HighlightSpan>? _draftSpans;
+    // The marks over commented text, and over the excerpt a new comment is being written on: the selection itself gives
+    // way once the editor takes the keyboard. Created on first use.
+    private StrataCommentMarks? _marks;
 
     private sealed record CommentDraft(string Quote, StrataCommentHighlight? Highlight);
 
-    // Text is a plain block's; inlines are a markdown block's, rebuilt whenever its text changes.
-    private readonly record struct HighlightSpan(
-        StrataCommentHighlight Highlight, SelectableTextBlock Block, int Start, int End, string? Text, InlineCollection? Inlines);
+    private StrataCommentMarks Marks => _marks ??= new StrataCommentMarks(this, AttachMarksLayer, DetachMarksLayer);
+
+    private void AttachMarksLayer(Control layer)
+    {
+        // Logically parented so the layer resolves theme resources and styles.
+        if (!LogicalChildren.Contains(layer))
+            LogicalChildren.Add(layer);
+        // A new template clears the visual children; the marks go back on top of it.
+        if (!VisualChildren.Contains(layer))
+            VisualChildren.Add(layer);
+    }
+
+    private void DetachMarksLayer(Control layer)
+    {
+        VisualChildren.Remove(layer);
+        LogicalChildren.Remove(layer);
+    }
 
     /// <summary>True while the comment editor is open over the message.</summary>
     internal bool IsCommentEditorOpen => _commentDraft is not null && _selectionReplyPopup?.IsOpen == true;
@@ -162,8 +172,8 @@ public partial class StrataChatMessage
         _commentRemoveButton!.IsVisible = highlight is not null;
         _commentDraft = new CommentDraft(quote, highlight);
         // A new comment's words stay marked while it is written; a comment being changed has its mark lit.
-        _draftSpans = highlight is null ? LocateDraft(quote) : null;
-        UpdateHighlightLayer();
+        Marks.SetActive(highlight);
+        Marks.SetDraft(highlight is null ? Marks.LocateDraft(quote, StrataTextSelection.GetSelection(this)) : null);
 
         popup.PlacementTarget = anchor;
         popup.PlacementRect = anchorRect;
@@ -397,179 +407,38 @@ public partial class StrataChatMessage
 
     private void OnCommentHighlightsChanged()
     {
-        _highlightSpans = null;
-        UpdateHighlightLayer();
-    }
+        if (_marks is null && CommentHighlights is not { Count: > 0 })
+            return;
 
-    /// <summary>Shows the marks while there is anything to mark, the host's comments or the one being written.</summary>
-    private void UpdateHighlightLayer()
-    {
-        if (CommentHighlights is { Count: > 0 } || _draftSpans is { Count: > 0 })
-        {
-            EnsureHighlightLayer();
-            RefreshCommentHighlights();
-        }
-        else
-        {
-            RemoveHighlightLayer();
-        }
+        Marks.SetHighlights(CommentHighlights);
     }
 
     /// <summary>Drops the draft's mark, and the light on a comment being changed, once the editor is done with them.</summary>
     private void ClearDraftMark()
     {
-        _draftSpans = null;
-        UpdateHighlightLayer();
-    }
-
-    /// <summary>Where a new comment's excerpt shows: the selection it was taken from, else where its words are found.</summary>
-    private List<HighlightSpan> LocateDraft(string quote)
-    {
-        var draft = new StrataCommentHighlight(quote);
-        var spans = new List<HighlightSpan>();
-        foreach (var range in StrataTextSelection.GetSelection(this))
-        {
-            var (start, end) = (Math.Min(range.Start, range.End), Math.Max(range.Start, range.End));
-            if (end > start && this.IsVisualAncestorOf(range.Block))
-                spans.Add(new HighlightSpan(draft, range.Block, start, end, range.Block.Text, range.Block.Inlines));
-        }
-
-        return spans.Count > 0 ? spans : LocateHighlights([draft]);
-    }
-
-    private void EnsureHighlightLayer()
-    {
-        if (_highlightLayer is null)
-        {
-            _highlightLayer = new StrataCommentHighlightLayer();
-            // Logically parented so the layer resolves theme resources and styles.
-            LogicalChildren.Add(_highlightLayer);
-            LayoutUpdated += OnHighlightLayoutUpdated;
-        }
-
-        // A new template clears the visual children; the marks go back on top of it.
-        if (!VisualChildren.Contains(_highlightLayer))
-            VisualChildren.Add(_highlightLayer);
-    }
-
-    private void RemoveHighlightLayer()
-    {
-        if (_highlightLayer is not { } layer)
+        if (_marks is not { } marks)
             return;
 
-        LayoutUpdated -= OnHighlightLayoutUpdated;
-        VisualChildren.Remove(layer);
-        LogicalChildren.Remove(layer);
-        _highlightLayer = null;
-        _highlightSpans = null;
-    }
-
-    private void OnHighlightLayoutUpdated(object? sender, EventArgs e) => RefreshCommentHighlights();
-
-    /// <summary>Measures where each highlighted excerpt is drawn now, finding the excerpts again when the text changed.</summary>
-    private void RefreshCommentHighlights()
-    {
-        if (_highlightLayer is not { } layer || !_isAttachedToVisualTree)
-            return;
-
-        if (CommentHighlights is not { Count: > 0 } highlights)
-            _highlightSpans = null;
-        else if (_highlightSpans is null || _highlightSpans.Any(span => !IsCurrent(span)))
-            _highlightSpans = LocateHighlights(highlights);
-        // The text a draft was marked in has been rebuilt: the selection it came from is gone with it.
-        if (_draftSpans is not null && _draftSpans.Any(span => !IsCurrent(span)))
-            _draftSpans = null;
-
-        var changing = _commentDraft?.Highlight;
-        var marks = new List<StrataCommentHighlightLayer.Mark>();
-        AddMarks(_highlightSpans, isDraft: false);
-        AddMarks(_draftSpans, isDraft: true);
-        layer.SetMarks(marks);
-
-        void AddMarks(List<HighlightSpan>? spans, bool isDraft)
-        {
-            foreach (var span in spans ?? [])
-            {
-                if (!span.Block.IsEffectivelyVisible || span.Block.TransformToVisual(layer) is not { } transform)
-                    continue;
-
-                var isActive = isDraft || (changing is not null && span.Highlight.Equals(changing));
-                var clip = ClipOf(span.Block, layer);
-                var origin = new Vector(span.Block.Padding.Left, span.Block.Padding.Top);
-                foreach (var rect in span.Block.TextLayout.HitTestTextRange(span.Start, span.End - span.Start))
-                {
-                    if (rect.Width <= 0 || rect.Height <= 0)
-                        continue;
-                    var blockRect = rect.Translate(origin);
-                    var layerRect = blockRect.TransformToAABB(transform);
-                    if (clip is { } bounds)
-                        layerRect = layerRect.Intersect(bounds);
-                    if (layerRect.Width > 0 && layerRect.Height > 0)
-                        marks.Add(new StrataCommentHighlightLayer.Mark(span.Highlight, span.Block, blockRect, layerRect, isDraft, isActive));
-                }
-            }
-        }
-
-        bool IsCurrent(HighlightSpan span)
-            => span.Block.IsAttachedToVisualTree()
-               && ReferenceEquals(span.Block.Text, span.Text)
-               && ReferenceEquals(span.Block.Inlines, span.Inlines)
-               && this.IsVisualAncestorOf(span.Block);
-    }
-
-    private List<HighlightSpan> LocateHighlights(IReadOnlyList<StrataCommentHighlight> highlights)
-    {
-        var blocks = StrataTextSelection.TextBlocksIn(this);
-        var spans = new List<HighlightSpan>();
-        foreach (var highlight in highlights)
-        {
-            foreach (var found in StrataExcerptLocator.Locate(blocks, highlight.Quote))
-                spans.Add(new HighlightSpan(highlight, found.Block, found.Start, found.End, found.Block.Text, found.Block.Inlines));
-        }
-
-        return spans;
-    }
-
-    /// <summary>The part of the layer where <paramref name="block"/> shows, inside any scroller or clip between them.</summary>
-    private Rect? ClipOf(SelectableTextBlock block, Visual layer)
-    {
-        Rect? clip = null;
-        foreach (var ancestor in block.GetVisualAncestors())
-        {
-            if (ReferenceEquals(ancestor, this))
-                break;
-            if (!ancestor.ClipToBounds || ancestor.TransformToVisual(layer) is not { } transform)
-                continue;
-            var bounds = new Rect(ancestor.Bounds.Size).TransformToAABB(transform);
-            clip = clip is { } current ? current.Intersect(bounds) : bounds;
-        }
-
-        return clip;
+        marks.SetDraft(null);
+        marks.SetActive(null);
     }
 
     /// <summary>Opens the comment marked at <paramref name="point"/> in <paramref name="block"/>, if any.</summary>
     private bool TryOpenHighlightedComment(SelectableTextBlock block, Point point)
     {
-        if (!CanComment || IsEditing || _highlightLayer is not { } layer)
+        if (!CanComment || IsEditing || _marks?.Layer is null)
             return false;
         // A link in the marked words opens the link only.
         if (block.FindAncestorOfType<StrataMarkdown>()?.GetLinkAtPoint(block, point) is not null)
             return false;
+        if (_marks.HitTest(block, point) is not { } mark)
+            return false;
 
-        foreach (var mark in layer.Marks)
-        {
-            if (mark.IsDraft || !ReferenceEquals(mark.Block, block) || !mark.BlockRect.Inflate(1).Contains(point))
-                continue;
-
-            var anchor = new Rect(Math.Clamp(point.X, mark.BlockRect.Left, mark.BlockRect.Right), mark.BlockRect.Top, 1, mark.BlockRect.Height);
-            OpenCommentEditor(block, anchor, mark.Highlight.Quote, mark.Highlight);
-            return true;
-        }
-
-        return false;
+        var anchor = new Rect(Math.Clamp(point.X, mark.BlockRect.Left, mark.BlockRect.Right), mark.BlockRect.Top, 1, mark.BlockRect.Height);
+        OpenCommentEditor(block, anchor, mark.Highlight.Quote, mark.Highlight);
+        return true;
     }
 }
-
 /// <summary>
 /// Marks the excerpts a message holds comments on: a soft wash in the highlight colour with a line under each line of
 /// text. Drawn above the text, so it shows over code and tables too, and never takes the pointer.
