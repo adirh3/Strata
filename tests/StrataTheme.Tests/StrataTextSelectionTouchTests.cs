@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using StrataTheme.Controls;
@@ -84,12 +85,20 @@ public sealed class StrataTextSelectionTouchTests(AvaloniaFixture fixture)
             var window = ShowWindow(markdown);
             try
             {
+                async Task RenderHitTestFrameAsync(SelectableTextBlock block)
+                {
+                    // Layout can finish before the headless compositor can hit-test the new block.
+                    window.UpdateLayout();
+                    var compositor = ElementComposition.GetElementVisual(block)!.Compositor;
+                    await compositor.RequestCompositionBatchCommitAsync().Rendered.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+
                 // Past a short line's end there are no glyphs, yet a finger resting there means these words.
                 var text = Assert.IsType<StrataMarkdown.TouchMarkdownTextBlock>(await WaitForBlockAsync(markdown));
+                await RenderHitTestFrameAsync(text);
                 Assert.True(text.Bounds.Width - 4 > text.TextLayout.WidthIncludingTrailingWhitespace + 8);
                 Point PastTheEnd(SelectableTextBlock block) =>
                     block.TranslatePoint(new Point(block.Bounds.Width - 4, block.Bounds.Height / 2), window)!.Value;
-                Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 Assert.Same(text, window.InputHitTest(PastTheEnd(text)));
 
                 // Without long-press selection the text is built again from blocks only the glyphs of which take a press.
@@ -101,10 +110,9 @@ public sealed class StrataTextSelectionTouchTests(AvaloniaFixture fixture)
                     Dispatcher.UIThread.RunJobs();
                     plain = markdown.GetVisualDescendants().OfType<SelectableTextBlock>().FirstOrDefault();
                 }
-                Assert.IsType<StrataMarkdown.MarkdownTextBlock>(plain);
-                window.UpdateLayout();
-                Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                Assert.NotSame(plain, window.InputHitTest(PastTheEnd(plain!)));
+                var mouseText = Assert.IsType<StrataMarkdown.MarkdownTextBlock>(plain);
+                await RenderHitTestFrameAsync(mouseText);
+                Assert.NotSame(mouseText, window.InputHitTest(PastTheEnd(mouseText)));
             }
             finally
             {
