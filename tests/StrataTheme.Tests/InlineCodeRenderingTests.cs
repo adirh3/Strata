@@ -364,6 +364,30 @@ public class InlineCodeRenderingTests
         });
     }
 
+    [Fact]
+    public Task InlineCodeLayer_Render_ContinuesAfterUnmeasurableWrappedRtlRange()
+    {
+        return _fixture.Dispatch(() =>
+        {
+            var tb = new SelectableTextBlock
+            {
+                FontSize = 14, FlowDirection = FlowDirection.RightToLeft,
+                TextWrapping = TextWrapping.Wrap, Inlines = new InlineCollection()
+            };
+            new StrataMarkdown().AppendFormattedInlines(tb, "לפני `` אחרי `ok`");
+            var layer = StrataMarkdown.WrapWithCodeLayer(tb);
+            layer.Measure(new Size(42, 240));
+            layer.Arrange(new Rect(0, 0, 42, 240));
+
+            var drawing = new DrawingGroup();
+            using (var context = drawing.Open())
+                layer.Render(context);
+
+            var ok = tb.TextLayout.HitTestTextPosition(tb.Inlines.Text!.IndexOf("ok", StringComparison.Ordinal));
+            Assert.Contains(drawing.Children, child => child.GetBounds().Contains(ok.Center));
+        });
+    }
+
     // ─── ForceInlines mode (merged groups) ──────────────────────
 
     [Theory]

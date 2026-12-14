@@ -4946,7 +4946,7 @@ public partial class StrataMarkdown : ContentControl
 
                 if (segmentEnd > segmentStart)
                 {
-                    foreach (var bounds in line.GetTextBounds(segmentStart, segmentEnd - segmentStart))
+                    foreach (var bounds in GetDecorationBounds(line, segmentStart, segmentEnd - segmentStart))
                     {
                         var rect = bounds.Rectangle;
                         if (rect.Width > 0 && rect.Height > 0)
@@ -4955,6 +4955,20 @@ public partial class StrataMarkdown : ContentControl
                 }
 
                 lineY += line.Height;
+            }
+        }
+
+        private static IReadOnlyList<TextBounds> GetDecorationBounds(TextLine line, int start, int length)
+        {
+            try
+            {
+                return line.GetTextBounds(start, length);
+            }
+            catch (InvalidOperationException ex) when (ex.Message == "Covered length must be greater than zero.")
+            {
+                // Avalonia can reject a nonempty range on a wrapped bidi line. Only its decoration is optional.
+                Trace.TraceWarning($"[StrataMarkdown] Skipping inline decoration at {start} (length {length}): {ex.Message}");
+                return [];
             }
         }
     }
