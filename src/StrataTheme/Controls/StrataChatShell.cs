@@ -766,8 +766,11 @@ public class StrataChatShell : TemplatedControl
 
         var page = Math.Max(0d, scroller.Viewport.Height - _topChromeInset - _bottomChromeInset);
         var maxOffset = Math.Max(0d, scroller.Extent.Height - scroller.Viewport.Height);
-        var offset = scroller.Offset.Y + (e.Key == Key.PageDown ? page : -page);
-        scroller.Offset = scroller.Offset.WithY(Math.Clamp(offset, 0d, maxOffset));
+        var before = scroller.Offset.Y;
+        var delta = e.Key == Key.PageDown ? page : -page;
+        scroller.Offset = scroller.Offset.WithY(Math.Clamp(before + delta, 0d, maxOffset));
+        if (Transcript is IStrataTranscriptViewport && scroller.Offset.Y == before)
+            OnBoundaryInput(delta);
         e.Handled = true;
     }
 
