@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using StrataTheme.Animation;
@@ -93,8 +94,9 @@ public partial class StrataInteractiveBlock
         _explorerTable = null;
         _explorerTableFrame = null;
         _explorerBrowse = null;
-        _explorerStage = new Panel { Name = "ExplorerStage" };
-        _body!.Children.Add(_explorerStage);
+        var stage = (IControlTemplate)_body!.Resources["ExplorerStageTemplate"]!;
+        _explorerStage = (Panel)stage.Build(this)!.Result;
+        _body.Children.Add(_explorerStage);
 
         _explorerCount = new TextBlock();
         var pill = new Border { Child = _explorerCount, Classes = { "interactive-pill" } };

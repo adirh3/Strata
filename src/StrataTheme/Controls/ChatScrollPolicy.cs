@@ -57,16 +57,7 @@ public sealed class ChatScrollPolicy
     public const double DefaultBottomTolerance = 8d;
     public const double FractionalEpsilon = 0.5d;
 
-    private readonly double _bottomTolerance;
     private bool _hasPendingUnseenContent;
-
-    public ChatScrollPolicy(double bottomTolerance = DefaultBottomTolerance)
-    {
-        if (!double.IsFinite(bottomTolerance) || bottomTolerance < 0d)
-            throw new ArgumentOutOfRangeException(nameof(bottomTolerance));
-
-        _bottomTolerance = bottomTolerance;
-    }
 
     public ChatScrollIntent Intent { get; private set; } = ChatScrollIntent.FollowBottom;
     public long Generation { get; private set; }
@@ -77,7 +68,7 @@ public sealed class ChatScrollPolicy
         or ChatScrollIntent.InitialBottom;
 
     public bool IsAtBottom(in ChatScrollMetrics metrics) =>
-        metrics.DistanceFromBottom <= _bottomTolerance;
+        metrics.DistanceFromBottom <= DefaultBottomTolerance;
 
     public ChatScrollDecision RequestInitialBottom()
     {
@@ -95,13 +86,13 @@ public sealed class ChatScrollPolicy
     {
         _hasPendingUnseenContent |= HasUnseenContent;
         HasUnseenContent = false;
-        SetIntent(ChatScrollIntent.FollowBottom, forceGenerationBump: true);
+        SetIntent(ChatScrollIntent.FollowBottom);
     }
 
     public void PreserveViewport()
     {
         PromotePendingUnseenContent();
-        SetIntent(ChatScrollIntent.PreserveViewport, forceGenerationBump: true);
+        SetIntent(ChatScrollIntent.PreserveViewport);
     }
 
     public void OnUserInput(bool leavesTail)
@@ -133,7 +124,18 @@ public sealed class ChatScrollPolicy
         }
     }
 
-    public ChatScrollDecision OnContentChanged(in ChatScrollMetrics metrics, bool markAsUnseen)
+    internal void OnViewportInput(bool reachedEnd)
+    {
+        OnUserInput(leavesTail: !reachedEnd);
+        if (reachedEnd)
+        {
+            Intent = ChatScrollIntent.FollowBottom;
+            HasUnseenContent = false;
+            _hasPendingUnseenContent = false;
+        }
+    }
+
+    public ChatScrollDecision OnContentChanged(bool markAsUnseen)
     {
         if (IsFollowingTail)
         {
@@ -173,15 +175,12 @@ public sealed class ChatScrollPolicy
     private ChatScrollDecision Enter(ChatScrollIntent intent)
     {
         HasUnseenContent = false;
-        SetIntent(intent, forceGenerationBump: true);
+        SetIntent(intent);
         return new ChatScrollDecision(ChatScrollAction.ScrollToBottom, Generation);
     }
 
-    private void SetIntent(ChatScrollIntent intent, bool forceGenerationBump)
+    private void SetIntent(ChatScrollIntent intent)
     {
-        if (!forceGenerationBump && Intent == intent)
-            return;
-
         Intent = intent;
         Generation++;
     }

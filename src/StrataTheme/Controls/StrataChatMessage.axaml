@@ -24,10 +24,42 @@
       <StreamGeometry x:Key="Icon.MessageRetry">M13.25 8A5.25 5.25 0 1 1 11.71 4.29L13.25 5.75M13.25 2.5V5.75H10</StreamGeometry>
       <StreamGeometry x:Key="Icon.MessageMore">M2.8 8A0.7 0.7 0 1 0 4.2 8A0.7 0.7 0 1 0 2.8 8ZM7.3 8A0.7 0.7 0 1 0 8.7 8A0.7 0.7 0 1 0 7.3 8ZM11.8 8A0.7 0.7 0 1 0 13.2 8A0.7 0.7 0 1 0 11.8 8Z</StreamGeometry>
 
+      <!-- Flat message actions never show the general button's elevation or aurora. -->
+      <ControlTheme x:Key="StrataMessageActionButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="MinHeight" Value="22" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Name="PART_FocusRing" CornerRadius="{TemplateBinding CornerRadius}"
+                    BorderThickness="{DynamicResource Stroke.FocusRing}" BorderBrush="Transparent" Margin="-2">
+              <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}" RenderTransformOrigin="0.5,0.5" ClipToBounds="True"
+                                Padding="{TemplateBinding Padding}" Foreground="{TemplateBinding Foreground}"
+                                TextElement.Foreground="{TemplateBinding Foreground}"
+                                HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+        </Style>
+        <Style Selector="^:pressed /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+          <Setter Property="RenderTransform" Value="scale(0.98)" />
+        </Style>
+      </ControlTheme>
+
       <ControlTheme x:Key="{x:Type controls:StrataChatMessage}" TargetType="controls:StrataChatMessage">
         <Setter Property="Focusable" Value="True" />
         <Setter Property="Template">
-          <ControlTemplate>
+          <controls:MessageLayoutTemplate>
+          <ControlTemplate TargetType="controls:StrataChatMessage">
             <StackPanel Name="PART_Root" Spacing="0" Background="Transparent">
 
               <WrapPanel Name="PART_HeaderRow" Orientation="Horizontal" Margin="0,0,0,2">
@@ -97,7 +129,7 @@
                             CornerRadius="6"
                             Padding="2,1">
                       <StackPanel Name="PART_ActionButtons" Orientation="Horizontal" Spacing="0">
-                        <Button Name="PART_CopyButton" Classes="subtle strata-message-action"
+                        <Button Name="PART_CopyButton" Classes="subtle strata-message-action" Theme="{StaticResource StrataMessageActionButton}"
                                 Padding="8,3" MinHeight="22" MinWidth="0" CornerRadius="4"
                                 Foreground="{DynamicResource Brush.TextTertiary}"
                                 ToolTip.Tip="{TemplateBinding CopyLabel}"
@@ -110,7 +142,7 @@
                             <TextBlock Classes="strata-message-label" Text="{TemplateBinding CopyLabel}" FontSize="11" />
                           </Panel>
                         </Button>
-                        <Button Name="PART_ReplyButton" Classes="subtle strata-message-action"
+                        <Button Name="PART_ReplyButton" Classes="subtle strata-message-action" Theme="{StaticResource StrataMessageActionButton}"
                                 IsVisible="False" Padding="8,3" MinHeight="22" MinWidth="0" CornerRadius="4"
                                 Foreground="{DynamicResource Brush.TextTertiary}"
                                 ToolTip.Tip="{TemplateBinding ReplyLabel}"
@@ -120,7 +152,7 @@
                             <TextBlock Classes="strata-message-label" Text="{TemplateBinding ReplyLabel}" FontSize="11" />
                           </Panel>
                         </Button>
-                        <Button Name="PART_ShareButton" Classes="subtle strata-message-action"
+                        <Button Name="PART_ShareButton" Classes="subtle strata-message-action" Theme="{StaticResource StrataMessageActionButton}"
                                 IsVisible="False" Padding="8,3" MinHeight="22" MinWidth="0" CornerRadius="4"
                                 Foreground="{DynamicResource Brush.TextTertiary}"
                                 ToolTip.Tip="{TemplateBinding ShareLabel}"
@@ -132,7 +164,7 @@
                         </Button>
                         <Border Name="PART_EditSep" Width="1" Margin="2,3"
                                 Background="{DynamicResource Brush.BorderSubtle}" />
-                        <Button Name="PART_EditButton" Classes="subtle strata-message-action"
+                        <Button Name="PART_EditButton" Classes="subtle strata-message-action" Theme="{StaticResource StrataMessageActionButton}"
                                 Padding="8,3" MinHeight="22" MinWidth="0" CornerRadius="4"
                                 Foreground="{DynamicResource Brush.TextTertiary}"
                                 ToolTip.Tip="{controls:InteractiveLabel edit}" AutomationProperties.Name="{controls:InteractiveLabel edit}">
@@ -143,7 +175,7 @@
                         </Button>
                         <Border Name="PART_RegenerateSep" Width="1" Margin="2,3"
                                 Background="{DynamicResource Brush.BorderSubtle}" />
-                        <Button Name="PART_RegenerateButton" Classes="subtle strata-message-action"
+                        <Button Name="PART_RegenerateButton" Classes="subtle strata-message-action" Theme="{StaticResource StrataMessageActionButton}"
                                 Padding="8,3" MinHeight="22" MinWidth="0" CornerRadius="4"
                                 Foreground="{DynamicResource Brush.TextTertiary}"
                                 ToolTip.Tip="{controls:InteractiveLabel retry}" AutomationProperties.Name="{controls:InteractiveLabel retry}">
@@ -152,7 +184,7 @@
                             <TextBlock Classes="strata-message-label" Text="{controls:InteractiveLabel retry}" FontSize="11" />
                           </Panel>
                         </Button>
-                        <Button Name="PART_MoreButton" Classes="subtle strata-message-action"
+                        <Button Name="PART_MoreButton" Classes="subtle strata-message-action" Theme="{StaticResource StrataMessageActionButton}"
                                 IsVisible="False" Padding="8,3" MinHeight="22" MinWidth="0" CornerRadius="4"
                                 Foreground="{DynamicResource Brush.TextTertiary}"
                                 ToolTip.Tip="{TemplateBinding MoreActionsLabel}"
@@ -271,18 +303,14 @@
 
             </StackPanel>
           </ControlTemplate>
+          </controls:MessageLayoutTemplate>
         </Setter>
 
-        <Style Selector="^ /template/ Border#PART_Bubble:pointerover">
+        <Style Selector="^:not(:host-scrolling) /template/ Border#PART_Bubble:pointerover">
           <Setter Property="BoxShadow" Value="0 1 6 0 #14000000" />
         </Style>
         <Style Selector="^:pressed /template/ Border#PART_Bubble">
           <Setter Property="RenderTransform" Value="scale(0.995)" />
-        </Style>
-
-        <!-- During active shell scrolling, suppress hover chrome to keep scroll smooth. -->
-        <Style Selector="^:host-scrolling /template/ Border#PART_Bubble:pointerover">
-          <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
         </Style>
 
         <!-- Meta + status visibility -->
@@ -440,11 +468,8 @@
           <Setter Property="Padding" Value="16,10,16,11" />
           <Setter Property="HorizontalAlignment" Value="Right" />
         </Style>
-        <Style Selector="^:user:not(.motion-disabled) /template/ Border#PART_Bubble:pointerover">
+        <Style Selector="^:user:not(.motion-disabled):not(:host-scrolling) /template/ Border#PART_Bubble:pointerover">
           <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ChatUserBubbleHover}" />
-        </Style>
-        <Style Selector="^:user:host-scrolling /template/ Border#PART_Bubble:pointerover">
-          <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ChatUserBubble}" />
         </Style>
         <Style Selector="^:user /template/ WrapPanel#PART_HeaderRow">
           <Setter Property="HorizontalAlignment" Value="Right" />
@@ -506,7 +531,7 @@
             </Transitions>
           </Setter>
         </Style>
-        <Style Selector="^:pointerover /template/ Border#PART_ActionLayer">
+        <Style Selector="^:pointerover:not(:host-scrolling) /template/ Border#PART_ActionLayer">
           <Setter Property="Opacity" Value="1" />
           <Setter Property="IsHitTestVisible" Value="True" />
           <Setter Property="RenderTransform" Value="translateX(0)" />
@@ -548,6 +573,144 @@
           <Setter Property="BoxShadow" Value="inset 0 0 0 2 #A6818CF8" />
           <Setter Property="CornerRadius" Value="18" />
         </Style>
+      </ControlTheme>
+
+      <!-- In a transcript with a composer editor the roles are fixed. Build only the
+           action presentation the row uses. Keep the same parts and state rules as
+           the general template (which also supports changing roles and inline editing). -->
+      <ControlTheme x:Key="StrataChatMessage.Prompt" TargetType="controls:StrataChatMessage"
+                    BasedOn="{StaticResource {x:Type controls:StrataChatMessage}}">
+        <Setter Property="Role" Value="User" />
+        <Setter Property="UseInlineEdit" Value="False" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <StackPanel Name="PART_Root" Background="Transparent">
+              <WrapPanel Name="PART_HeaderRow" Margin="0,0,0,2">
+                <TextBlock Name="PART_Author" Text="{TemplateBinding Author}" MaxWidth="240"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{TemplateBinding Author}"
+                           Foreground="{DynamicResource Brush.TextSecondary}" FontSize="11" FontWeight="SemiBold" />
+              </WrapPanel>
+              <Grid Name="PART_BubbleRow" ColumnDefinitions="Auto,*" Margin="0,0,0,4">
+                <Border Name="PART_Bubble" Grid.Column="1" Background="Transparent"
+                        RenderTransformOrigin="0.5,0.5" RenderTransform="scale(1)">
+                  <Border.Transitions>
+                    <Transitions>
+                      <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.14" />
+                      <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.1" Easing="CubicEaseOut" />
+                      <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.2" />
+                    </Transitions>
+                  </Border.Transitions>
+                  <ContentPresenter Content="{TemplateBinding Content}" TextBlock.TextWrapping="Wrap" />
+                </Border>
+                <Border Name="PART_ActionLayer" VerticalAlignment="Center" Opacity="0" IsHitTestVisible="False">
+                  <StackPanel Name="PART_ActionBar" Orientation="Horizontal">
+                    <Border Name="PART_ActionSurface" Background="{DynamicResource Brush.Surface1}"
+                            BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1" CornerRadius="6" Padding="2,1">
+                      <StackPanel Name="PART_ActionButtons" Orientation="Horizontal">
+                        <Button Name="PART_CopyButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
+                                ToolTip.Tip="{TemplateBinding CopyLabel}" AutomationProperties.Name="{TemplateBinding CopyLabel}">
+                          <TextBlock Text="{TemplateBinding CopyLabel}" FontSize="11" />
+                        </Button>
+                        <Border Name="PART_EditSep" Width="1" Margin="2,3" Background="{DynamicResource Brush.BorderSubtle}" />
+                        <Button Name="PART_EditButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
+                                ToolTip.Tip="{controls:InteractiveLabel edit}" AutomationProperties.Name="{controls:InteractiveLabel edit}">
+                          <TextBlock Text="{controls:InteractiveLabel edit}" FontSize="11" />
+                        </Button>
+                        <Border Name="PART_RegenerateSep" Width="1" Margin="2,3" Background="{DynamicResource Brush.BorderSubtle}" />
+                        <Button Name="PART_RegenerateButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
+                                ToolTip.Tip="{controls:InteractiveLabel retry}" AutomationProperties.Name="{controls:InteractiveLabel retry}">
+                          <TextBlock Text="{controls:InteractiveLabel retry}" FontSize="11" />
+                        </Button>
+                      </StackPanel>
+                    </Border>
+                    <TextBlock Name="PART_ActionTimestamp" IsVisible="False" Text="{TemplateBinding Timestamp}"
+                               ToolTip.Tip="{TemplateBinding TimestampToolTip}" ToolTip.ShowDelay="350"
+                               FontSize="11" Foreground="{DynamicResource Brush.TextTertiary}"
+                               VerticalAlignment="Center" Margin="8,0,2,0" />
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </StackPanel>
+          </ControlTemplate>
+        </Setter>
+      </ControlTheme>
+
+      <ControlTheme x:Key="StrataChatMessage.Answer" TargetType="controls:StrataChatMessage"
+                    BasedOn="{StaticResource {x:Type controls:StrataChatMessage}}">
+        <Setter Property="Role" Value="Assistant" />
+        <Setter Property="UseInlineEdit" Value="False" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <StackPanel Name="PART_Root" Background="Transparent">
+              <Border Name="PART_Bubble" Background="Transparent" RenderTransformOrigin="0.5,0.5" RenderTransform="scale(1)">
+                <Border.Transitions>
+                  <Transitions>
+                    <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.14" />
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.1" Easing="CubicEaseOut" />
+                    <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.2" />
+                  </Transitions>
+                </Border.Transitions>
+                <ContentPresenter Content="{TemplateBinding Content}" TextBlock.TextWrapping="Wrap" />
+              </Border>
+              <WrapPanel Name="PART_HeaderRow">
+                <WrapPanel.Transitions>
+                  <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="CubicEaseOut" />
+                  </Transitions>
+                </WrapPanel.Transitions>
+                <Border Name="PART_ActionLayer" VerticalAlignment="Center">
+                  <StackPanel Name="PART_ActionButtons" Orientation="Horizontal">
+                    <Button Name="PART_CopyButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
+                            ToolTip.Tip="{TemplateBinding CopyLabel}" AutomationProperties.Name="{TemplateBinding CopyLabel}">
+                      <Panel>
+                        <Path Name="PART_CopyIcon" Classes="strata-message-icon" Data="{DynamicResource Icon.MessageCopy}" />
+                        <Path Name="PART_CopiedIcon" Classes="strata-message-icon" Data="{DynamicResource Icon.MessageCopied}" />
+                      </Panel>
+                    </Button>
+                    <Button Name="PART_ReplyButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
+                            IsVisible="False" ToolTip.Tip="{TemplateBinding ReplyLabel}" AutomationProperties.Name="{TemplateBinding ReplyLabel}">
+                      <Path Classes="strata-message-icon" Data="{DynamicResource Icon.MessageReply}" />
+                    </Button>
+                    <Button Name="PART_ShareButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
+                            IsVisible="False" ToolTip.Tip="{TemplateBinding ShareLabel}" AutomationProperties.Name="{TemplateBinding ShareLabel}">
+                      <Path Classes="strata-message-icon" Data="{DynamicResource Icon.MessageShare}" />
+                    </Button>
+                    <Button Name="PART_EditButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
+                            ToolTip.Tip="{controls:InteractiveLabel edit}" AutomationProperties.Name="{controls:InteractiveLabel edit}">
+                      <Path Classes="strata-message-icon" Data="{DynamicResource Icon.MessageEdit}" />
+                    </Button>
+                    <Button Name="PART_RegenerateButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
+                            ToolTip.Tip="{controls:InteractiveLabel retry}" AutomationProperties.Name="{controls:InteractiveLabel retry}">
+                      <Path Classes="strata-message-icon" Data="{DynamicResource Icon.MessageRetry}" />
+                    </Button>
+                    <Button Name="PART_MoreButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
+                            ToolTip.Tip="{TemplateBinding MoreActionsLabel}" AutomationProperties.Name="{TemplateBinding MoreActionsLabel}">
+                      <Path Classes="strata-message-icon" Data="{DynamicResource Icon.MessageMore}" />
+                    </Button>
+                  </StackPanel>
+                </Border>
+                <Grid Name="PART_MetaRow" IsVisible="False" ColumnDefinitions="Auto,Auto,*" VerticalAlignment="Center">
+                  <TextBlock Name="PART_Author" Text="{TemplateBinding Author}" MaxWidth="240"
+                             TextTrimming="CharacterEllipsis" ToolTip.Tip="{TemplateBinding Author}"
+                             FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextTertiary}" />
+                  <TextBlock Name="PART_MetaSeparator" Grid.Column="1" Text="·" Margin="6,0" IsVisible="False"
+                             FontSize="11" Foreground="{DynamicResource Brush.TextTertiary}" />
+                  <TextBlock Name="PART_Timestamp" Grid.Column="2" Text="{TemplateBinding Timestamp}"
+                             ToolTip.Tip="{TemplateBinding TimestampToolTip}" ToolTip.ShowDelay="350"
+                             FontSize="11" Foreground="{DynamicResource Brush.TextTertiary}" />
+                </Grid>
+              </WrapPanel>
+              <Border Name="PART_StreamBar" Width="60" Height="2" CornerRadius="1" HorizontalAlignment="Left"
+                      Margin="0,2,0,0" Opacity="0" Background="{DynamicResource Brush.AccentGradient}">
+                <Border.Transitions>
+                  <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.25" />
+                  </Transitions>
+                </Border.Transitions>
+              </Border>
+            </StackPanel>
+          </ControlTemplate>
+        </Setter>
       </ControlTheme>
 
       <!-- Hosts with their own message actions/editor do not build the desktop toolbar and editor
@@ -619,7 +782,7 @@
   <Style Selector="controls|StrataMarkdown[(controls|StrataChatMessage.IsWithinQuietUpdate)=True]">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
   </Style>
-  <Style Selector="controls|StrataChatMessage:user :is(Border).strata-md-bullet-dot">
+  <Style Selector="controls|StrataChatMessage:user :is(Border)#MarkdownPlaceholderDot.strata-md-bullet-dot">
     <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleText}" />
   </Style>
   <!-- User bubble: override text selection color for contrast on indigo background -->
@@ -657,6 +820,9 @@
   <Style Selector="controls|StrataChatMessage:reply-source /template/ Button#PART_ReplyButton /template/ Border#PART_Surface">
     <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
   </Style>
+  <Style Selector="controls|StrataChatMessage:reply-source /template/ Button#PART_ReplyButton /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+  </Style>
 
   <!-- Floating actions over a text selection: Reply, and Comment when the host takes comments. One accent
        capsule, so it reads as the invitation to act on the selection rather than as a passive tooltip; each
@@ -667,7 +833,7 @@
     <Setter Property="Padding" Value="2" />
     <Setter Property="BoxShadow" Value="0 4 12 0 #33000000, 0 1 3 0 #22000000" />
   </Style>
-  <Style Selector="Border.strata-selection-actions Button.strata-selection-action">
+  <Style Selector="Border#PART_SelectionActions.strata-selection-actions Button.strata-selection-action">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
     <Setter Property="BorderBrush" Value="Transparent" />
@@ -678,31 +844,31 @@
     <Setter Property="FontSize" Value="12" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
-  <Style Selector="Border.strata-selection-actions Button.strata-selection-action /template/ Border#PART_Surface">
+  <Style Selector="Border#PART_SelectionActions.strata-selection-actions Button.strata-selection-action /template/ Border#PART_Surface">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
   </Style>
-  <Style Selector="Border.strata-selection-actions Button.strata-selection-action /template/ Border#PART_Aurora">
+  <Style Selector="Border#PART_SelectionActions.strata-selection-actions Button.strata-selection-action /template/ Border#PART_Aurora">
     <Setter Property="IsVisible" Value="False" />
   </Style>
-  <Style Selector="Border.strata-selection-actions Button.strata-selection-action:pointerover /template/ Border#PART_Surface">
+  <Style Selector="Border#PART_SelectionActions.strata-selection-actions Button.strata-selection-action:pointerover /template/ Border#PART_Surface">
     <Setter Property="Background" Value="#26FFFFFF" />
     <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
-  <Style Selector="Border.strata-selection-actions Button.strata-selection-action:pressed /template/ Border#PART_Surface">
+  <Style Selector="Border#PART_SelectionActions.strata-selection-actions Button.strata-selection-action:pressed /template/ Border#PART_Surface">
     <Setter Property="Background" Value="#40FFFFFF" />
     <Setter Property="BorderBrush" Value="Transparent" />
   </Style>
-  <Style Selector="Border.strata-selection-actions Button.strata-selection-action controls|StrataLineIcon">
+  <Style Selector="Border#PART_SelectionActions.strata-selection-actions Button.strata-selection-action controls|StrataLineIcon">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
     <Setter Property="StrokeThickness" Value="2" />
   </Style>
-  <Style Selector="Border.strata-selection-actions Button.strata-selection-action TextBlock">
+  <Style Selector="Border#PART_SelectionActions.strata-selection-actions Button.strata-selection-action TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
-  <Style Selector="Border.strata-selection-actions Border.strata-selection-divider">
+  <Style Selector="Border#PART_SelectionActions.strata-selection-actions Border.strata-selection-divider">
     <Setter Property="Width" Value="1" />
     <Setter Property="Height" Value="14" />
     <Setter Property="Margin" Value="1,0" />
@@ -720,14 +886,14 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="BoxShadow" Value="0 8 22 -4 #2E000000, 0 2 6 0 #16000000" />
   </Style>
-  <Style Selector="Border.strata-comment-editor Border.strata-comment-editor-frost">
+  <Style Selector="Border#PART_CommentEditor.strata-comment-editor Border.strata-comment-editor-frost">
     <Setter Property="CornerRadius" Value="13" />
   </Style>
-  <Style Selector="Border.strata-comment-editor Border.strata-comment-editor-tint">
+  <Style Selector="Border#PART_CommentEditor.strata-comment-editor Border.strata-comment-editor-tint">
     <Setter Property="CornerRadius" Value="13" />
     <Setter Property="Background" Value="{DynamicResource Brush.Surface1Glass}" />
   </Style>
-  <Style Selector="Border.strata-comment-editor TextBox.strata-comment-input">
+  <Style Selector="Border#PART_CommentEditor.strata-comment-editor TextBox.strata-comment-input">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Padding" Value="4,2" />
@@ -737,33 +903,33 @@
     <Setter Property="VerticalContentAlignment" Value="Top" />
     <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
   </Style>
-  <Style Selector="Border.strata-comment-editor TextBox.strata-comment-input /template/ Border#PART_Border">
+  <Style Selector="Border#PART_CommentEditor.strata-comment-editor TextBox.strata-comment-input /template/ Border#PART_Border">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
   </Style>
-  <Style Selector="Border.strata-comment-editor TextBox.strata-comment-input:pointerover /template/ Border#PART_Border">
+  <Style Selector="Border#PART_CommentEditor.strata-comment-editor TextBox.strata-comment-input:pointerover /template/ Border#PART_Border">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
-  <Style Selector="Border.strata-comment-editor TextBox.strata-comment-input:focus-within /template/ Border#PART_Border">
+  <Style Selector="Border#PART_CommentEditor.strata-comment-editor TextBox.strata-comment-input:focus-within /template/ Border#PART_Border">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
   </Style>
-  <Style Selector="Border.strata-comment-editor TextBox.strata-comment-input /template/ Border#FocusAccentBar">
+  <Style Selector="Border#PART_CommentEditor.strata-comment-editor TextBox.strata-comment-input /template/ Border#FocusAccentBar">
     <Setter Property="IsVisible" Value="False" />
   </Style>
-  <Style Selector="Border.strata-comment-editor Button.strata-comment-action">
+  <Style Selector="Border#PART_CommentEditor.strata-comment-editor Button.strata-comment-action">
     <Setter Property="Padding" Value="12,5" />
     <Setter Property="MinHeight" Value="0" />
     <Setter Property="CornerRadius" Value="9" />
     <Setter Property="FontSize" Value="12.5" />
   </Style>
-  <Style Selector="Border.strata-comment-editor Button.strata-comment-remove">
+  <Style Selector="Border#PART_CommentEditor.strata-comment-editor Button.strata-comment-remove">
     <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
   </Style>
-  <Style Selector="Border.strata-comment-editor Button.strata-comment-remove TextBlock">
+  <Style Selector="Border#PART_CommentEditor.strata-comment-editor Button.strata-comment-remove TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
   </Style>
 

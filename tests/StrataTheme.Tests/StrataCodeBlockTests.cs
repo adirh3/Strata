@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using StrataTheme.Controls;
@@ -163,6 +164,7 @@ public class StrataCodeBlockTests
 
         Assert.NotNull(first);
         Assert.Same(first, second);
+        Assert.NotSame(first, StrataCodeBlock.ResolveGrammar(options, new Registry(options), "csharp"));
     }
 
     // ─── Presentation ───────────────────────────────────────────
@@ -186,6 +188,76 @@ public class StrataCodeBlockTests
 
     private static SelectableTextBlock Presenter(StrataCodeBlock block) =>
         block.GetVisualChildren().OfType<SelectableTextBlock>().Single();
+
+    [Fact]
+    public Task DeferredCode_FirstLayoutIsSelectableAndOnlyCurrentTextAndThemeGetColors() =>
+        _fixture.Dispatch(async () =>
+        {
+            var block = new StrataCodeBlock { DeferHighlighting = true, Language = "json" };
+            var window = new Window { Width = 600, Height = 240, Content = block, RequestedThemeVariant = ThemeVariant.Light };
+            window.Show();
+            try
+            {
+                block.Text = string.Join('\n', Enumerable.Repeat("{ \"value\": 42 }", 500));
+                block.Language = "csharp";
+                block.Text = "public class Example\r\n{\r\n    /* comment\r\n\r\n    continued */\r\n}";
+                window.UpdateLayout();
+                var presenter = Presenter(block);
+                Assert.Empty(block.PresentedSpans);
+                Assert.Equal("public class Example\n{\n    /* comment\n\n    continued */\n}", block.PresentedText);
+                var height = presenter.TextLayout.Height;
+                Assert.Equal(6 * StrataCodeBlock.CodeLineHeight, height, 2);
+                presenter.SelectionStart = 7;
+                presenter.SelectionEnd = 12;
+                await WaitForColor(block);
+                var light = KeywordColor(block);
+                Assert.Equal("class", presenter.SelectedText);
+                Assert.Equal(height, presenter.TextLayout.Height, 2);
+                var continued = block.PresentedText.IndexOf("continued", StringComparison.Ordinal);
+                Assert.Contains(block.PresentedSpans, s => s.Start <= continued && s.End > continued);
+                Assert.All(block.PresentedSpans, s => Assert.InRange(s.End, 1, block.PresentedText.Length));
+
+                window.RequestedThemeVariant = ThemeVariant.Dark;
+                await WaitForColor(block);
+                Assert.NotEqual(light, KeywordColor(block));
+                Assert.Equal("class", presenter.SelectedText);
+                Assert.Equal(height, presenter.TextLayout.Height, 2);
+            }
+            finally { window.Close(); }
+
+            static Color KeywordColor(StrataCodeBlock code) =>
+                Assert.IsAssignableFrom<ISolidColorBrush>(code.PresentedSpans.First(span => span.Start == 0).Foreground).Color;
+        });
+
+    [Fact]
+    public Task DetachedDeferredCode_RejectsPendingWorkAndRestartsOnReattach() =>
+        _fixture.Dispatch(async () =>
+        {
+            var block = new StrataCodeBlock { DeferHighlighting = true, Language = "csharp" };
+            var window = new Window { Width = 500, Height = 250, Content = block };
+            window.Show();
+            try
+            {
+                block.Text = "public class Before { }";
+                window.Content = new StrataCodeBlock { DeferHighlighting = true, Language = "json", Text = "{\"after\":1}" };
+                await WaitForColor((StrataCodeBlock)window.Content);
+                Assert.Empty(block.PresentedSpans);
+                window.Content = block;
+                await WaitForColor(block);
+                Assert.Equal("public class Before { }", block.PresentedText);
+                block.Language = "unsupported-fixture";
+                Assert.Empty(block.PresentedSpans);
+                Assert.Equal(block.Text, Presenter(block).Text);
+            }
+            finally { window.Close(); }
+        });
+
+    private static async Task WaitForColor(StrataCodeBlock block)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (block.PresentedSpans.Count == 0)
+            await Task.Delay(5, timeout.Token);
+    }
 
     [Fact]
     public Task PlainText_IsPresentedUnchangedWithoutStyles() => _fixture.Dispatch(() =>

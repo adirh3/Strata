@@ -10,6 +10,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Primitives.PopupPositioning;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Logging;
@@ -20,6 +21,27 @@ using Avalonia.VisualTree;
 using StrataTheme.Animation;
 
 namespace StrataTheme.Controls;
+
+// Position the toolbar before Avalonia attaches and styles the template. Moving it
+// afterwards makes every assistant answer style its entire action subtree twice.
+internal sealed class MessageLayoutTemplate : IControlTemplate
+{
+    [Avalonia.Metadata.Content]
+    public required IControlTemplate Layout { get; set; }
+
+    public TemplateResult<Control>? Build(TemplatedControl control)
+    {
+        var result = Layout.Build(control);
+        if (result?.NameScope is { } scope && control is StrataChatMessage { Role: StrataChatRole.Assistant }
+            && scope.Find<Border>("PART_ActionLayer") is { Parent: Panel row } actions
+            && scope.Find<WrapPanel>("PART_HeaderRow") is { } footer)
+        {
+            row.Children.Remove(actions);
+            footer.Children.Insert(0, actions);
+        }
+        return result;
+    }
+}
 
 /// <summary>The role of a chat message sender.</summary>
 public enum StrataChatRole
@@ -159,6 +181,7 @@ public partial class StrataChatMessage : TemplatedControl
     private Button? _cancelButton;
     private Button? _moreButton;
     private IDisposable? _copyFeedbackReset;
+    private int _pendingCopies;
     private ContextMenu? _contextMenu;
     private Control? _editAreaChild;
     private readonly HashSet<TextBlock> _observedTextBlocks = new();
@@ -625,7 +648,6 @@ public partial class StrataChatMessage : TemplatedControl
         StrataTextSelection.UpdateSelectionScope(this);
 
         _isAttachedToVisualTree = true;
-
         // Transcript virtualization can detach and reattach the same already-templated message
         // instance. OnApplyTemplate is not called on that plain reattach, so any handlers cleaned up
         // during detach must be restored here.
@@ -1322,6 +1344,7 @@ public partial class StrataChatMessage : TemplatedControl
             : ExtractCopyText();
         if (string.IsNullOrWhiteSpace(copy.Text))
             return;
+        _pendingCopies++;
         try
         {
             var request = new StrataCopyRequestedEventArgs(CopyRequestedEvent, copy.Text, copy.IsSelection, format);
@@ -1331,6 +1354,7 @@ public partial class StrataChatMessage : TemplatedControl
             else
                 await CopyMessageTextAsync(copy, format);
             CommandHelper.Execute(CopyCommand, CopyCommandParameter ?? copy.Text);
+            if (!_isAttachedToVisualTree) return;
             ResetCopyFeedback();
             PseudoClasses.Set(":copied", true);
             _copyFeedbackReset = DispatcherTimer.RunOnce(ResetCopyFeedback, TimeSpan.FromSeconds(2));
@@ -1340,6 +1364,7 @@ public partial class StrataChatMessage : TemplatedControl
             Logger.TryGet(LogEventLevel.Error, "Clipboard")?.Log(
                 this, "Could not copy message: {Error}", error.Message);
         }
+        finally { _pendingCopies--; }
     }
 
     private void ResetCopyFeedback()
@@ -1947,6 +1972,16 @@ public partial class StrataChatMessage : TemplatedControl
         AttachContentObserversAndApply(Content);
     }
 
+    // Only an untouched, idle bubble may change owners without leaving the visual tree.
+    // Open menus, selection actions and edit/stream work belong to the original message.
+    internal bool CanRebindTranscriptMessage =>
+        !IsEditing && !IsStreaming && !AreActionsRevealed && !IsReplySource
+        && _touchPressPointer is null && _pendingCopies == 0 && _copyFeedbackReset is null && _selectionReplyPopup is null
+        && _marks?.Layer is null && _contextMenu is not { IsOpen: true } && _contextMenu?.Items.Count == 0
+        && _contextMenuSelectionSource is null && _contextMenuLinkOwner is null;
+
+    internal void RefreshTranscriptMessage() => OnContentChanged();
+
     private void DetachContentObservers()
     {
         foreach (var textBlock in _observedTextBlocks)
@@ -2096,7 +2131,9 @@ public partial class StrataChatMessage : TemplatedControl
 
     private void UpdateActionBarLayout(bool force = false)
     {
-        var canShowActions = !IsEditing && !IsHostScrolling && Role != StrataChatRole.System;
+        // The side layer's hit testing and opacity change while scrolling, not its
+        // measured width. Otherwise messages rewrap just as they enter the viewport.
+        var canShowActions = !IsEditing && Role != StrataChatRole.System;
         var showEdit = canShowActions && IsEditable;
         var showRetry = canShowActions && CanRegenerate && !IsStreaming && Role is StrataChatRole.Assistant or StrataChatRole.Tool;
 

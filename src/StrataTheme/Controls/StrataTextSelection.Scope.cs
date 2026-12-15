@@ -186,7 +186,10 @@ public sealed partial class StrataTextSelection
         private readonly Control _root;
         private readonly List<TextRange> _selection = new();
         private List<SelectableTextBlock>? _blocks;
-        private DispatcherTimer? _scrollTimer;
+        private Point _pressPosition;
+        private bool _frameQueued;
+        private bool _edgeDrag;
+        private TimeSpan? _lastScroll;
         private SelectableTextBlock? _anchor;
         private int _anchorIndex;
         private IPointer? _pointer;
@@ -237,7 +240,7 @@ public sealed partial class StrataTextSelection
                 return;
             }
 
-            _pointerPosition = e.GetPosition(_root);
+            _pressPosition = _pointerPosition = e.GetPosition(_root);
             if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && _anchor is not null)
             {
                 _pointer = e.Pointer;
@@ -268,7 +271,10 @@ public sealed partial class StrataTextSelection
             var target = ClosestBlock(Blocks, _pointerPosition);
             if (target is not null)
                 _scroll = FindScrollOwner(target);
-            StartAutoScroll();
+            // A click (including tiny pointer jitter) near a clip is not a drag.
+            var movement = position - _pressPosition;
+            _edgeDrag |= movement.X * movement.X + movement.Y * movement.Y >= DragThreshold * DragThreshold;
+            if (_edgeDrag) QueueScrollFrame();
             if (!_dragging && ReferenceEquals(target, _anchor))
                 return;
             _dragging = true;
@@ -488,51 +494,68 @@ public sealed partial class StrataTextSelection
         }
 
         private static int TextLength(SelectableTextBlock block) =>
-            block.Inlines is { Count: > 0 } inlines ? inlines.Text.Length : block.Text?.Length ?? 0;
+            block.Inlines is { Count: > 0 } inlines ? inlines.Text?.Length ?? 0 : block.Text?.Length ?? 0;
 
-        private void StartAutoScroll()
+        private void QueueScrollFrame()
         {
-            if (_scroll is null)
-                return;
-            if (_scrollTimer is null)
-            {
-                _scrollTimer = new DispatcherTimer(DispatcherPriority.Input)
-                {
-                    Interval = TimeSpan.FromMilliseconds(16)
-                };
-                _scrollTimer.Tick += (_, _) => AutoScroll();
-            }
-            _scrollTimer.Start();
+            if (_frameQueued || _scroll is null || TopLevel.GetTopLevel(_root) is not { } top) return;
+            _frameQueued = true;
+            top.RequestAnimationFrame(AutoScroll);
         }
 
-        private void AutoScroll()
+        private void AutoScroll(TimeSpan now)
         {
-            if (_pointer is null || _scroll is null || _anchor is null
-                || _root.TranslatePoint(_pointerPosition, _scroll) is not { } position)
+            _frameQueued = false;
+            if (!_edgeDrag || _pointer is null || _scroll is null || _anchor is null || !_root.IsEffectivelyVisible) return;
+            var elapsed = _lastScroll is { } last ? Math.Clamp((now - last).TotalMilliseconds / 16, 0.25, 2) : 1;
+            if (_lastScroll.HasValue)
+            {
+                // The previous frame moved the clip. Read the newly arranged blocks, even
+                // when the mouse is stationary and no further PointerMoved event arrives.
+                var target = ClosestBlock(Blocks, _pointerPosition);
+                UpdateRange(_pointerPosition, target);
+                if (target is not null) _scroll = FindScrollOwner(target);
+            }
+            _lastScroll = null;
+            for (var scroll = _scroll; scroll is not null; scroll = scroll.FindAncestorOfType<ScrollViewer>())
+            {
+                if (_root.TranslatePoint(_pointerPosition, scroll) is not { } position) return;
+                var outer = scroll.IsVisualAncestorOf(_root);
+                var viewport = outer ? _root as IStrataTranscriptViewport : null;
+                var insets = viewport?.ChromeInsets ?? default;
+                var height = scroll.Viewport.Height - insets.Top - insets.Bottom;
+                if (height <= 0) return;
+                var edge = Math.Min(24, height / 2);
+                var y = position.Y - insets.Top;
+                var delta = y < edge ? Math.Max(-28, (y - edge) / 2)
+                    : y > height - edge ? Math.Min(28, (y - height + edge) / 2) : 0;
+                var offset = Math.Clamp(scroll.Offset.Y + delta * elapsed, 0, Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height));
+                if (Math.Abs(offset - scroll.Offset.Y) < 0.01)
+                {
+                    if (outer) return;
+                    continue;
+                }
+
+                _dragging = true;
+                _pointer.Capture(_root);
+                // A physical content root translates with Offset. A logical panel stays put.
+                if (outer && viewport is null) _pointerPosition = _pointerPosition.WithY(_pointerPosition.Y + offset - scroll.Offset.Y);
+                _lastScroll = now;
+                scroll.Offset = scroll.Offset.WithY(offset);
+                QueueScrollFrame();
                 return;
-            const double edge = 24;
-            var delta = position.Y < edge ? Math.Max(-28, (position.Y - edge) / 2)
-                : position.Y > _scroll.Viewport.Height - edge
-                    ? Math.Min(28, (position.Y - _scroll.Viewport.Height + edge) / 2) : 0;
-            var offset = Math.Clamp(_scroll.Offset.Y + delta, 0, Math.Max(0, _scroll.Extent.Height - _scroll.Viewport.Height));
-            if (Math.Abs(offset - _scroll.Offset.Y) < 0.1)
-                return;
-            _dragging = true;
-            _pointer.Capture(_root);
-            if (_scroll.IsVisualAncestorOf(_root))
-                _pointerPosition = new Point(_pointerPosition.X, _pointerPosition.Y + offset - _scroll.Offset.Y);
-            _scroll.Offset = new Vector(_scroll.Offset.X, offset);
-            _blocks = null;
-            UpdateRange(_pointerPosition, ClosestBlock(Blocks, _pointerPosition));
+            }
         }
 
         private void StopDragging()
         {
-            _scrollTimer?.Stop();
+            _lastScroll = null;
+            _edgeDrag = false;
             var pointer = _pointer;
             _pointer = null;
             _scroll = null;
             _dragging = false;
+            if (pointer is not null && _root is IStrataTranscriptViewport) _root.InvalidateMeasure();
             if (ReferenceEquals(pointer?.Captured, _root))
                 pointer.Capture(null);
         }
@@ -540,6 +563,7 @@ public sealed partial class StrataTextSelection
         public void Clear(bool includeUntracked = false)
         {
             StopDragging();
+            if (_selection.Count > 0 && _root is IStrataTranscriptViewport) _root.InvalidateMeasure();
             foreach (var range in _selection)
             {
                 range.Block.SelectionStart = 0;

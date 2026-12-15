@@ -71,8 +71,8 @@ internal sealed class ChatPerformanceBenchmarkRunner
             });
         }
 
-        _chatShell.ResetAutoScroll();
-        _chatShell.ScrollToEnd();
+        _chatShell.EnterFollowTailMode();
+        _chatShell.NotifyTranscriptContentChanged();
     }
 
     public async Task<UiFrameMetrics> MeasureIdleRenderMetricsAsync(TimeSpan duration, CancellationToken token)
@@ -104,7 +104,7 @@ internal sealed class ChatPerformanceBenchmarkRunner
 
     public void ResetToDefaults()
     {
-        _chatShell.ResetAutoScroll();
+        _chatShell.EnterFollowTailMode();
     }
 
     public static string FormatPerformanceMetrics(ChatPerfScenarioResult result)
@@ -175,7 +175,7 @@ internal sealed class ChatPerformanceBenchmarkRunner
         };
 
         AddTranscriptItem(streamingMessage);
-        _chatShell.ScrollToEnd();
+        _chatShell.NotifyTranscriptContentChanged();
         await Task.Delay(180, token);
 
         var fullMarkdown = BuildLargePerformanceMarkdown();
@@ -224,7 +224,7 @@ internal sealed class ChatPerformanceBenchmarkRunner
 
         streamingMessage.IsStreaming = false;
         streamingMessage.StatusText = $"{streamUpdates} updates";
-        _chatShell.ScrollToEnd();
+        _chatShell.NotifyTranscriptContentChanged();
         await Task.Delay(220, token);
 
         var frameMetrics = probe.CaptureMetrics();

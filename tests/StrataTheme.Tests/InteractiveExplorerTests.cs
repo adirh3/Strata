@@ -497,6 +497,37 @@ public class InteractiveExplorerTests(AvaloniaFixture fixture)
     }
 
     [Fact]
+    public Task OnlyTheExplorerStageStylesItsControls_WhenTheDefinitionChanges() => fixture.Dispatch(() =>
+    {
+        var form = InteractiveDefinition.Parse("form", """{"id":"test","title":"Example","fields":[{"id":"name","label":"Name"}]}""");
+        var block = new StrataInteractiveBlock { Definition = form, IsHosted = true };
+        var window = StrataInteractiveBlockTests.Show(block);
+        try
+        {
+            var body = Find<StackPanel>(block, "PART_Body");
+            var unrelated = new Button { Classes = { "explorer-link" } };
+            body.Children.Add(unrelated);
+            Settle(window);
+            Assert.NotEqual(28, unrelated.MinHeight);
+            block.Definition = Definition();
+            Settle(window);
+            var stage = Find<Panel>(block, "ExplorerStage");
+            var link = new Button { Classes = { "explorer-link" } };
+            stage.Children.Add(link);
+            Settle(window);
+            Assert.Equal(28, link.MinHeight);
+            block.TouchMode = true;
+            Settle(window);
+            Assert.False(stage.IsAttachedToVisualTree());
+            Assert.True(Find<Button>(block, "ExplorerSort").MinHeight >= 48);
+            block.Definition = form;
+            Settle(window);
+            Assert.DoesNotContain(body.Children, child => child.Name == "ExplorerStage");
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public async Task PhonesGetOneColumnTouchTargetsAndAScrollingComparison()
     {
         await fixture.Dispatch(() =>

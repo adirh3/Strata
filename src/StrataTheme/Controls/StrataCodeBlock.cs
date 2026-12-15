@@ -1,8 +1,11 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using TextMateSharp.Grammars;
@@ -39,19 +42,34 @@ public class StrataCodeBlock : Control
     public static readonly StyledProperty<TextWrapping> TextWrappingProperty =
         AvaloniaProperty.Register<StrataCodeBlock, TextWrapping>(nameof(TextWrapping), TextWrapping.NoWrap);
 
-    // Type initialization precedes the fallback guard; defer TextMate state until highlighting.
-    private static class HighlightingState
+    // A TextMate registry owns mutable grammars. Keep the serial worker independent
+    // of synchronous callers so a long tokenization never holds up a UI request.
+    private static readonly SemaphoreSlim HighlightGate = new(1, 1);
+
+    private sealed class HighlightingState
     {
-        internal static RegistryOptions? DarkOptions;
-        internal static Registry? DarkRegistry;
-        internal static RegistryOptions? LightOptions;
-        internal static Registry? LightRegistry;
-        internal static readonly Dictionary<string, IGrammar> GrammarCache = new();
+        internal static readonly HighlightingState Immediate = new();
+        internal static readonly HighlightingState Worker = new();
+        private Palette? _dark;
+        private Palette? _light;
+
+        internal Palette ForTheme(bool dark) => dark
+            ? _dark ??= new Palette(ThemeName.DarkPlus)
+            : _light ??= new Palette(ThemeName.LightPlus);
     }
 
-    // ── Per-theme brush lookup (color ID → immutable brush) ──────────────────
-    private static Dictionary<int, IBrush>? s_darkBrushMap;
-    private static Dictionary<int, IBrush>? s_lightBrushMap;
+    private sealed class Palette
+    {
+        internal RegistryOptions Options { get; }
+        internal Registry Registry { get; }
+        internal Dictionary<int, IBrush> Brushes { get; } = new();
+
+        internal Palette(ThemeName name)
+        {
+            Options = new RegistryOptions(name);
+            Registry = new Registry(Options);
+        }
+    }
 
     private static readonly TimeSpan s_tokenizeTimeout = TimeSpan.FromMilliseconds(500);
 
@@ -62,6 +80,9 @@ public class StrataCodeBlock : Control
     private string? _cachedText;
     private string? _cachedLanguage;
     private bool _cachedIsDark;
+    private CancellationTokenSource? _highlightRequest;
+    private bool _highlightOnAttach;
+    internal bool DeferHighlighting { get; init; }
 
     /// <summary>
     /// Line height used for the code presenter.
@@ -133,20 +154,49 @@ public class StrataCodeBlock : Control
         return arrangeSize;
     }
 
-    /// <summary>
-    /// Re-tokenizes the text and rebuilds the highlighted styles of the presenter.
-    /// Called automatically when <see cref="Text"/> or <see cref="Language"/> changes.
-    /// </summary>
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (!DeferHighlighting) return;
+        ActualThemeVariantChanged += OnThemeChanged;
+        InvalidateHighlighting();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (DeferHighlighting)
+        {
+            ActualThemeVariantChanged -= OnThemeChanged;
+            if (_highlightRequest is not null)
+            {
+                CancelHighlighting();
+                _highlightOnAttach = true;
+            }
+        }
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e) => InvalidateHighlighting();
+
+    private void CancelHighlighting()
+    {
+        _highlightRequest?.Cancel();
+        _highlightRequest?.Dispose();
+        _highlightRequest = null;
+    }
+
     internal void InvalidateHighlighting()
     {
         var text = Text;
         var language = Language;
-        var isDark = Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
+        var isDark = (DeferHighlighting ? ActualThemeVariant : Application.Current?.ActualThemeVariant) == ThemeVariant.Dark;
 
-        if (string.Equals(text, _cachedText, StringComparison.Ordinal)
+        if (!_highlightOnAttach && string.Equals(text, _cachedText, StringComparison.Ordinal)
             && language == _cachedLanguage && isDark == _cachedIsDark)
             return;
 
+        CancelHighlighting();
+        _highlightOnAttach = false;
         _cachedText = text;
         _cachedLanguage = language;
         _cachedIsDark = isDark;
@@ -159,19 +209,66 @@ public class StrataCodeBlock : Control
             return;
         }
 
-        var code = NormalizeLineEndings(text!);
-        List<CodeSpan>? spans;
-        try
+        var code = NormalizeLineEndings(text);
+        if (!DeferHighlighting)
         {
-            spans = Highlight(code, language, isDark);
-        }
-        catch (Exception error)
-        {
-            Trace.TraceWarning($"[StrataCodeBlock] Syntax highlighting failed; rendering plain text: {error}");
-            spans = null;
+            _presenter.SetCode(code, TryHighlight(code, language, isDark, deferred: false, CancellationToken.None));
+            return;
         }
 
-        _presenter.SetCode(code, spans);
+        // Copy, selection, search and line geometry are available on the first layout.
+        if (_presenter.Text != code || _presenter.Spans is not null)
+            _presenter.SetCode(code, null);
+        if (string.IsNullOrWhiteSpace(language)) return;
+        if (!this.IsAttachedToVisualTree())
+        {
+            _highlightOnAttach = true;
+            return;
+        }
+
+        _highlightRequest = new CancellationTokenSource();
+        _ = HighlightLaterAsync(new(this), code, language, isDark, _highlightRequest.Token);
+    }
+
+    private static async Task HighlightLaterAsync(WeakReference<StrataCodeBlock> owner,
+        string code, string language, bool isDark, CancellationToken token)
+    {
+        try
+        {
+            await HighlightGate.WaitAsync(token).ConfigureAwait(false);
+            List<CodeSpan>? spans;
+            try
+            {
+                spans = await Task.Run(() => TryHighlight(code, language, isDark, deferred: true, token), token)
+                    .ConfigureAwait(false);
+            }
+            finally { HighlightGate.Release(); }
+
+            if (token.IsCancellationRequested) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (token.IsCancellationRequested || !owner.TryGetTarget(out var block)) return;
+                block._highlightRequest?.Dispose();
+                block._highlightRequest = null;
+                if (spans is { Count: > 0 }) block._presenter.SetCode(code, spans);
+            }, DispatcherPriority.Loaded);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private static List<CodeSpan>? TryHighlight(string code, string? language, bool isDark,
+        bool deferred, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(language)) return null;
+        try
+        {
+            return Highlight(code, language, isDark, deferred, token);
+        }
+        catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
+        {
+            Trace.TraceWarning($"[StrataCodeBlock] Syntax highlighting failed; rendering plain text: {error}");
+            return null;
+        }
     }
 
     /// <summary>The code as presented: line breaks are '\n' only, as the highlighter tokenizes it.</summary>
@@ -190,18 +287,10 @@ public class StrataCodeBlock : Control
         var hex = theme.GetColor(colorId);
         var color = ParseColor(hex);
         brush = color.HasValue
-            ? new SolidColorBrush(color.Value).ToImmutable()
+            ? new ImmutableSolidColorBrush(color.Value)
             : Brushes.Transparent;
         brushMap[colorId] = brush;
         return brush;
-    }
-
-    private static Dictionary<int, IBrush> GetBrushMap(bool isDark)
-    {
-        if (isDark)
-            return s_darkBrushMap ??= new Dictionary<int, IBrush>();
-        else
-            return s_lightBrushMap ??= new Dictionary<int, IBrush>();
     }
 
     /// <summary>
@@ -210,18 +299,16 @@ public class StrataCodeBlock : Control
     /// </summary>
     // JIT dependency resolution must happen inside the caller's exception guard.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static List<CodeSpan>? Highlight(string code, string? language, bool isDark)
+    private static List<CodeSpan>? Highlight(string code, string language, bool isDark,
+        bool deferred, CancellationToken cancellation)
     {
-        if (string.IsNullOrWhiteSpace(language))
-            return null;
-
-        var (options, registry) = GetRegistryPair(isDark);
-        var grammar = ResolveGrammar(options, registry, language!);
+        var palette = (deferred ? HighlightingState.Worker : HighlightingState.Immediate).ForTheme(isDark);
+        var grammar = ResolveGrammar(palette.Options, palette.Registry, language);
         if (grammar is null)
             return null;
 
-        var theme = registry.GetTheme();
-        var brushMap = GetBrushMap(isDark);
+        var theme = palette.Registry.GetTheme();
+        var brushMap = palette.Brushes;
         var spans = new List<CodeSpan>();
 
         IStateStack? ruleStack = null;
@@ -229,6 +316,7 @@ public class StrataCodeBlock : Control
 
         while (lineStart <= code.Length)
         {
+            cancellation.ThrowIfCancellationRequested();
             int lineEnd = code.IndexOf('\n', lineStart);
             if (lineEnd < 0) lineEnd = code.Length;
             int lineLen = lineEnd - lineStart;
@@ -334,28 +422,8 @@ public class StrataCodeBlock : Control
 
     // ── Registry / grammar helpers ───────────────────────────────────────────
 
-    private static (RegistryOptions options, Registry registry) GetRegistryPair(bool isDark)
-    {
-        if (isDark)
-        {
-            HighlightingState.DarkOptions ??= new RegistryOptions(ThemeName.DarkPlus);
-            HighlightingState.DarkRegistry ??= new Registry(HighlightingState.DarkOptions);
-            return (HighlightingState.DarkOptions, HighlightingState.DarkRegistry);
-        }
-        else
-        {
-            HighlightingState.LightOptions ??= new RegistryOptions(ThemeName.LightPlus);
-            HighlightingState.LightRegistry ??= new Registry(HighlightingState.LightOptions);
-            return (HighlightingState.LightOptions, HighlightingState.LightRegistry);
-        }
-    }
-
     public static IGrammar? ResolveGrammar(RegistryOptions options, Registry registry, string language)
     {
-        // Check cache first — avoids repeated extension/scope lookups.
-        if (HighlightingState.GrammarCache.TryGetValue(language, out var cached))
-            return cached;
-
         var lang = options.GetLanguageByExtension("." + language);
 
         if (lang is null)
@@ -372,10 +440,9 @@ public class StrataCodeBlock : Control
         if (scope is null)
             return null;
 
-        var grammar = registry.LoadGrammar(scope);
-        if (grammar is not null)
-            HighlightingState.GrammarCache[language] = grammar;
-        return grammar;
+        // Registry already caches by scope. A language-only cache would share mutable
+        // grammars across different themes, the diff renderer and the worker.
+        return registry.LoadGrammar(scope);
     }
 
     public static string? MapLanguageAlias(string language) =>
@@ -537,11 +604,17 @@ public class StrataCodeBlock : Control
                 return;
             }
 
-            var y = origin.Y;
-            foreach (var line in TextLayout.TextLines)
+            var layout = TextLayout;
+            var lines = layout.TextLines;
+            var first = LineHeight == CodeLineHeight && Math.Abs(layout.Height - lines.Count * CodeLineHeight) < 0.001
+                ? Math.Clamp((int)((viewport.Top - origin.Y) / CodeLineHeight) - 1, 0, lines.Count)
+                : 0;
+            var y = origin.Y + first * CodeLineHeight;
+            for (var i = first; i < lines.Count; i++)
             {
                 if (y > viewport.Bottom)
                     break;
+                var line = lines[i];
                 if (y + line.Height >= viewport.Top)
                     line.Draw(context, new Point(origin.X, y));
                 y += line.Height;
@@ -551,6 +624,11 @@ public class StrataCodeBlock : Control
         internal void SetCode(string text, IReadOnlyList<CodeSpan>? spans)
         {
             _spans = spans is { Count: > 0 } ? spans : null;
+            if (_spans is null && _shapingKey.Spans is not null)
+            {
+                _runCache.Invalidate();
+                _shapingKey = default;
+            }
             if (string.Equals(Text, text, StringComparison.Ordinal))
                 InvalidateTextLayout();
             else

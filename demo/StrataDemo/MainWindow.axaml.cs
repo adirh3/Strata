@@ -453,7 +453,7 @@ public partial class MainWindow : Window
         AddUserMessage(prompt);
         _liveComposer.PromptText = string.Empty;
         _liveComposer.IsBusy = true;
-        _mainChatShell?.ResetAutoScroll();
+        _mainChatShell?.EnterFollowTailMode();
 
         _generationCts = new CancellationTokenSource();
         var token = _generationCts.Token;
@@ -572,7 +572,7 @@ public partial class MainWindow : Window
 
         _liveTranscript.Items.Add(think);
         _liveTranscript.Items.Add(typing);
-        _mainChatShell?.ScrollToEnd();
+        _mainChatShell?.NotifyTranscriptContentChanged();
 
         // Clear suggestions after first use
         if (_liveComposer is not null)
@@ -603,7 +603,7 @@ public partial class MainWindow : Window
         _liveTranscript.Items.Add(assistantMessage);
         if (_mainChatShell is not null)
             _mainChatShell.IsStreaming = true;
-        _mainChatShell?.ScrollToEnd();
+        _mainChatShell?.NotifyTranscriptContentChanged();
 
         // Stream markdown token-by-token. Split on spaces but also break on
         // embedded newlines so table rows / headings arrive as distinct tokens
@@ -630,7 +630,7 @@ public partial class MainWindow : Window
             if (i % batchSize == batchSize - 1 || i == tokens.Count - 1)
             {
                 streamingMd.Markdown = accumulated.ToString();
-                _mainChatShell?.ScrollToEnd();
+                _mainChatShell?.NotifyTranscriptContentChanged();
             }
 
             if (i % 6 == 0 && _livePulse is not null)
@@ -660,7 +660,7 @@ public partial class MainWindow : Window
         if (toolBatch.Message is not null)
             toolBatch.Message.StatusText = "4 calls · completed";
 
-        _mainChatShell?.ScrollToEnd();
+        _mainChatShell?.NotifyTranscriptContentChanged();
         // Open canvas for relevant prompts
         var pl = prompt.ToLowerInvariant();
         if (pl.Contains("checklist") || pl.Contains("rollout") || pl.Contains("plan"))
@@ -748,7 +748,7 @@ public partial class MainWindow : Window
         };
 
         _liveTranscript.Items.Add(toolsMessage);
-        _mainChatShell?.ScrollToEnd();
+        _mainChatShell?.NotifyTranscriptContentChanged();
 
         if (_livePulse is not null)
             _livePulse.Rate = 14 + rng.NextDouble() * 14;
@@ -912,7 +912,7 @@ public partial class MainWindow : Window
         };
 
         _liveTranscript.Items.Add(user);
-        _mainChatShell?.ScrollToEnd();
+        _mainChatShell?.NotifyTranscriptContentChanged();
     }
 
     private void AddSystemNote(string text)
@@ -935,7 +935,7 @@ public partial class MainWindow : Window
         };
 
         _liveTranscript.Items.Add(note);
-        _mainChatShell?.ScrollToEnd();
+        _mainChatShell?.NotifyTranscriptContentChanged();
     }
 
     private void PopulateChatWithSampleConversation()
@@ -3216,7 +3216,7 @@ public partial class MainWindow : Window
             "and have a status report ready when you're back. Sleep well — the checkout service is in good hands. 🛡️",
             "");
 
-        _mainChatShell?.ScrollToEnd();
+        _mainChatShell?.NotifyTranscriptContentChanged();
     }
 
     private void OnPerfSeedRequested(object? sender, RoutedEventArgs e)

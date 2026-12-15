@@ -103,8 +103,25 @@
                                   HorizontalScrollBarVisibility="Disabled"
                                   IsScrollChainingEnabled="False"
                                   BringIntoViewOnFocusChange="False">
+                      <ScrollViewer.Styles>
+                        <!-- Covers controls arriving during motion too, without walking the item tree. -->
+                        <Style Selector="controls|StrataChatShell:scrolling controls|StrataChatMessage">
+                          <Setter Property="IsHostScrolling" Value="True" />
+                        </Style>
+                      </ScrollViewer.Styles>
                       <Border Name="PART_ScrollContent" controls:StrataTextSelection.IsSelectionScope="True">
-                        <ContentPresenter Content="{TemplateBinding Transcript}" />
+                        <Border.Styles>
+                          <Style Selector="controls|StrataChatMessage">
+                            <Setter Property="HorizontalAlignment" Value="Left" />
+                            <Setter Property="MaxWidth" Value="760" />
+                          </Style>
+                          <Style Selector="controls|StrataChatMessage:user">
+                            <Setter Property="HorizontalAlignment" Value="Right" />
+                            <Setter Property="MaxWidth" Value="560" />
+                          </Style>
+                        </Border.Styles>
+                        <!-- The shell puts ordinary content here, but logical viewports directly in the viewer. -->
+                        <ContentPresenter Name="PART_TranscriptPresenter" />
                       </Border>
                     </ScrollViewer>
                   </Grid>

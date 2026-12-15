@@ -66,6 +66,9 @@ public sealed class StrataTranscriptMarksRequestedEventArgs : EventArgs
 {
     /// <summary>The marks to show, in any order.</summary>
     public IList<StrataTranscriptMark> Marks { get; } = new List<StrataTranscriptMark>();
+
+    // A dense document can draw coalesced ticks but must still pick the exact neighbor.
+    internal Action<double, List<StrataTranscriptMark>>? CollectNeighbors { get; set; }
 }
 
 /// <summary>Raised when the reader picks a mark on the rail.</summary>
@@ -117,6 +120,19 @@ internal readonly record struct TranscriptRailLayout(
         var offset = Math.Clamp(position - ReadingInset, 0, MaxOffset);
         var withinViewport = Math.Clamp((position - offset) / Viewport, 0, 1);
         return TrackTop + (TrackLength - thumb) * offset / MaxOffset + thumb * withinViewport;
+    }
+
+    /// <summary>Inverse of MarkY, including the two end regions inside the thumb.</summary>
+    internal double PositionAt(double y)
+    {
+        if (!CanScroll) return 0;
+        var thumb = ThumbLength;
+        var at = Math.Clamp(y - TrackTop, 0, TrackLength);
+        var first = thumb * Math.Clamp(ReadingInset / Viewport, 0, 1);
+        var travel = TrackLength - thumb;
+        if (at <= first) return at * Viewport / thumb;
+        if (at >= travel + first) return MaxOffset + (at - travel) * Viewport / thumb;
+        return ReadingInset + MaxOffset * (at - first) / travel;
     }
 
     /// <summary>The scroll offset that puts the thumb's top at <paramref name="thumbTop"/>.</summary>
@@ -262,14 +278,17 @@ public class StrataTranscriptRail : TemplatedControl
     private bool _isPointerOnStrip;
     private bool _isPointerOnPreview;
     private double _pointerY;
-    private int _focusIndex = -1;
+    private Action<double, List<StrataTranscriptMark>>? _collectNeighbors;
+    private readonly List<StrataTranscriptMark> _neighbors = new();
     private bool _isPreviewing;
     private bool _isPressed;
     private bool _isDragging;
     private bool _pressedOnThumb;
-    private bool _pressedWithPreview;
+    private StrataTranscriptMark? _pressedMark;
     private double _pressY;
     private double _grabOffset;
+    private TranscriptRailLayout? _grabbedThumb;
+    private int _thumbVersion;
     private double _readingInset;
 
     static StrataTranscriptRail()
@@ -297,6 +316,7 @@ public class StrataTranscriptRail : TemplatedControl
         SizeChanged += (_, _) =>
         {
             UpdateMarkPositions();
+            InvalidateMarks();
             if (_isPreviewing)
                 PositionPreview(animate: false);
             _surface?.InvalidateVisual();
@@ -318,7 +338,7 @@ public class StrataTranscriptRail : TemplatedControl
     public IReadOnlyList<StrataTranscriptMark> Marks => _marks;
 
     /// <summary>The mark being previewed, if any.</summary>
-    public StrataTranscriptMark? FocusedMark => _focusIndex >= 0 && _focusIndex < _marks.Count ? _marks[_focusIndex] : null;
+    public StrataTranscriptMark? FocusedMark { get; private set; }
 
     /// <summary>Where the reading line is below the top of the transcript's viewport (just below a floating header).</summary>
     internal double ReadingInset
@@ -330,16 +350,18 @@ public class StrataTranscriptRail : TemplatedControl
                 return;
             _readingInset = value;
             UpdateMarkPositions();
+            InvalidateMarks();
             _surface?.InvalidateVisual();
         }
     }
 
     /// <summary>Where a mark sits on the rail, in the rail's coordinates (for tests and automation).</summary>
-    internal double GetMarkY(StrataTranscriptMark mark) => CurrentLayout().MarkY(mark.Position);
+    internal double GetMarkY(StrataTranscriptMark mark) => DocumentLayout.MarkY(mark.Position);
 
-    internal TranscriptRailLayout CurrentLayout() => CurrentLayout(Bounds.Height);
+    internal TranscriptRailLayout DocumentLayout => LiveLayout(Bounds.Height);
+    internal TranscriptRailLayout CurrentLayout() => _grabbedThumb ?? DocumentLayout;
 
-    private TranscriptRailLayout CurrentLayout(double height)
+    private TranscriptRailLayout LiveLayout(double height)
     {
         var viewer = _scrollViewer;
         return new TranscriptRailLayout(
@@ -399,6 +421,7 @@ public class StrataTranscriptRail : TemplatedControl
     {
         Unsubscribe();
         EndPress();
+        ClearGrabbedThumb();
         _isPointerOnStrip = false;
         _isPointerOnPreview = false;
         Close();
@@ -411,6 +434,8 @@ public class StrataTranscriptRail : TemplatedControl
         base.OnPropertyChanged(change);
         if (change.Property == IsVisibleProperty && !IsVisible)
         {
+            EndPress();
+            ClearGrabbedThumb();
             Close();
             ReleaseClosedMarks();
         }
@@ -483,7 +508,7 @@ public class StrataTranscriptRail : TemplatedControl
 
         _isOpen = false;
         PseudoClasses.Set(":open", false);
-        SetFocus(-1);
+        SetFocus(null);
         // The marks fold away with the rail; they are let go once it has closed (see ReleaseClosedMarks).
         _marksStale = true;
         if (Openness <= 0.001)
@@ -494,10 +519,11 @@ public class StrataTranscriptRail : TemplatedControl
     /// <summary>The marks hold the host's handles (its turns): a closed rail lets go of them until it opens again.</summary>
     private void ReleaseClosedMarks()
     {
-        if (_isOpen || _isDragging || _marks.Count == 0)
+        if (_isOpen || _isDragging)
             return;
 
         _marks = Array.Empty<StrataTranscriptMark>();
+        _collectNeighbors = null;
         _markYs = Array.Empty<double>();
         _surface?.InvalidateVisual();
     }
@@ -519,24 +545,14 @@ public class StrataTranscriptRail : TemplatedControl
 
     private void RefreshMarks()
     {
-        var focused = FocusedMark?.Tag;
-        _marks = _host?.CollectTranscriptMarks() ?? Array.Empty<StrataTranscriptMark>();
+        var args = new StrataTranscriptMarksRequestedEventArgs();
+        _marks = _host?.CollectTranscriptMarks(args) ?? Array.Empty<StrataTranscriptMark>();
+        _collectNeighbors = args.CollectNeighbors;
         _marksStale = false;
         UpdateMarkPositions();
 
-        // Keep previewing the same place when it is still there, wherever it moved.
-        if (focused is not null && !_isDragging && !_isPointerOnStrip)
-        {
-            _focusIndex = -1;
-            for (var i = 0; i < _marks.Count; i++)
-            {
-                if (Equals(_marks[i].Tag, focused))
-                {
-                    _focusIndex = i;
-                    break;
-                }
-            }
-        }
+        if (_isPointerOnPreview && FocusedMark is { Tag: { } tag } && _collectNeighbors is null)
+            FocusedMark = _marks.FirstOrDefault(mark => Equals(mark.Tag, tag));
 
         UpdateFocus(force: true);
         _surface?.InvalidateVisual();
@@ -550,7 +566,7 @@ public class StrataTranscriptRail : TemplatedControl
             return;
         }
 
-        var layout = CurrentLayout();
+        var layout = DocumentLayout;
         if (_markYs.Length != _marks.Count)
             _markYs = new double[_marks.Count];
         for (var i = 0; i < _marks.Count; i++)
@@ -561,25 +577,51 @@ public class StrataTranscriptRail : TemplatedControl
 
     private void UpdateFocus(bool force = false)
     {
-        int index;
-        if (_isDragging)
-            index = _scrollViewer is { } viewer ? TranscriptRailLayout.IndexAtReadingLine(_marks, viewer.Offset.Y, _readingInset) : -1;
-        else if (_isOpen && _isPointerOnStrip)
-            index = TranscriptRailLayout.NearestIndex(_markYs, _pointerY, SnapReach);
-        else if (_isOpen && _isPointerOnPreview)
-            index = _focusIndex < _marks.Count ? _focusIndex : -1;
-        else
-            index = -1;
-
-        SetFocus(index, force);
+        StrataTranscriptMark? mark = null;
+        if (_isDragging || _isOpen && _isPointerOnStrip)
+        {
+            if (_collectNeighbors is not null)
+                mark = PickNeighbor();
+            else
+            {
+                var index = _isDragging && _scrollViewer is { } viewer
+                    ? TranscriptRailLayout.IndexAtReadingLine(_marks, viewer.Offset.Y, _readingInset)
+                    : TranscriptRailLayout.NearestIndex(_markYs, _pointerY, SnapReach);
+                if (index >= 0) mark = _marks[index];
+            }
+        }
+        else if (_isOpen && _isPointerOnPreview) mark = FocusedMark;
+        SetFocus(mark, force);
     }
 
-    private void SetFocus(int index, bool force = false)
+    private StrataTranscriptMark? PickNeighbor()
     {
-        if (index == _focusIndex && !force)
-            return;
+        var layout = DocumentLayout;
+        var at = _isDragging ? layout.Offset + _readingInset + TranscriptRailLayout.ReadingSlack : layout.PositionAt(_pointerY);
+        _collectNeighbors!(at, _neighbors);
+        StrataTranscriptMark? best = null;
+        var distance = SnapReach;
+        foreach (var mark in _neighbors)
+        {
+            if (_isDragging)
+            {
+                if (mark.Position <= at && (best is null || mark.Position >= best.Position)) best = mark;
+                continue;
+            }
+            var delta = Math.Abs(layout.MarkY(mark.Position) - _pointerY);
+            if (delta > distance || delta == distance && best is not null) continue;
+            best = mark;
+            distance = delta;
+        }
+        _neighbors.Clear();
+        return best;
+    }
 
-        _focusIndex = index;
+    private void SetFocus(StrataTranscriptMark? mark, bool force = false)
+    {
+        if (!force && (ReferenceEquals(mark, FocusedMark) || mark is { Tag: not null }
+            && mark.Position == FocusedMark?.Position && Equals(mark.Tag, FocusedMark.Tag))) return;
+        FocusedMark = mark;
         UpdatePreview();
         _surface?.InvalidateVisual();
     }
@@ -589,7 +631,7 @@ public class StrataTranscriptRail : TemplatedControl
         if (_preview is null || _previewText is null)
             return;
 
-        if (_focusIndex < 0 || _focusIndex >= _marks.Count)
+        if (FocusedMark is not { } mark)
         {
             if (_isPreviewing)
             {
@@ -602,7 +644,6 @@ public class StrataTranscriptRail : TemplatedControl
             return;
         }
 
-        var mark = _marks[_focusIndex];
         PseudoClasses.Set(":card", mark.Kind == StrataTranscriptMarkKind.Card);
         if (_previewLabel is not null)
         {
@@ -626,10 +667,10 @@ public class StrataTranscriptRail : TemplatedControl
 
     private void PositionPreview(bool animate)
     {
-        if (_previewLayer is null || _focusIndex < 0 || _focusIndex >= _markYs.Length)
+        if (_previewLayer is null || FocusedMark is not { } mark)
             return;
 
-        var anchor = _markYs[_focusIndex];
+        var anchor = GetMarkY(mark);
         if (animate)
         {
             _previewLayer.AnchorY = anchor;
@@ -647,13 +688,6 @@ public class StrataTranscriptRail : TemplatedControl
         => _preview is not null && source is Visual visual
            && (ReferenceEquals(visual, _preview) || _preview.IsVisualAncestorOf(visual));
 
-    private void InvokeMark(int index)
-    {
-        if (index < 0 || index >= _marks.Count || _host is null)
-            return;
-
-        _host.InvokeTranscriptMark(_marks[index]);
-    }
 
     // ── Pointer ─────────────────────────────────────────────────────────────
 
@@ -720,7 +754,7 @@ public class StrataTranscriptRail : TemplatedControl
         if (IsWithinPreview(e.Source))
         {
             e.Handled = true;
-            InvokeMark(_focusIndex);
+            if (FocusedMark is { } mark) _host?.InvokeTranscriptMark(mark);
             return;
         }
 
@@ -728,14 +762,18 @@ public class StrataTranscriptRail : TemplatedControl
         if (!layout.CanScroll || !IsOnStrip(point.Position))
             return;
 
+        ClearGrabbedThumb();
+        if (_scrollViewer?.Content is IStrataTranscriptViewport) _host?.BeginRailScroll();
         var y = point.Position.Y;
         _isPressed = true;
         _isDragging = false;
         _pressY = y;
         // Only a click on a mark already previewed lands it; a click that opens the rail is the track's.
-        _pressedWithPreview = _isPreviewing;
+        _pressedMark = _isPreviewing ? FocusedMark : null;
         _pressedOnThumb = y >= layout.ThumbTop - 3 && y <= layout.ThumbTop + layout.ThumbLength + 3;
         _grabOffset = _pressedOnThumb ? y - layout.ThumbTop : layout.ThumbLength / 2;
+        if (_pressedOnThumb && _scrollViewer?.Content is IStrataTranscriptViewport)
+            _grabbedThumb = layout;
         e.Pointer.Capture(this);
         PseudoClasses.Set(":pressed", true);
         if (!_isOpen)
@@ -758,13 +796,29 @@ public class StrataTranscriptRail : TemplatedControl
 
             _isDragging = true;
             PseudoClasses.Set(":dragging", true);
-            _host?.BeginRailScroll();
+            if (_scrollViewer?.Content is not IStrataTranscriptViewport) _host?.BeginRailScroll();
             if (_preview is not null)
                 _preview.IsHitTestVisible = false;
         }
 
         _pointerY = y;
-        ScrollTo(CurrentLayout().OffsetForThumbTop(y - _grabOffset));
+        var next = CurrentLayout().OffsetForThumbTop(y - _grabOffset);
+        if (_grabbedThumb is { } held)
+        {
+            // Measurement can change both the extent and the reader's compensated offset during
+            // capture. Move the same fraction of the remaining distance to the chosen end.
+            var live = DocumentLayout;
+            _grabbedThumb = held with { Offset = next };
+            if (next == held.MaxOffset)
+                ScrollTo(live.MaxOffset);
+            else if (next < held.Offset)
+                ScrollTo(live.Offset * next / held.Offset);
+            else if (next > held.Offset)
+                ScrollTo(live.Offset + (live.MaxOffset - live.Offset) * (next - held.Offset) / (held.MaxOffset - held.Offset));
+            _surface?.InvalidateVisual();
+        }
+        else
+            ScrollTo(next);
         UpdateFocus();
     }
 
@@ -777,22 +831,24 @@ public class StrataTranscriptRail : TemplatedControl
         var point = e.GetPosition(this);
         var wasDragging = _isDragging;
         var pressedOnThumb = _pressedOnThumb;
-        var landsMark = _pressedWithPreview && _focusIndex >= 0;
+        var pressedMark = _pressedMark;
+        var held = _grabbedThumb;
         EndPress();
+        if (wasDragging && held.HasValue) ReturnThumbToDocument(held.Value);
         e.Pointer.Capture(null);
         e.Handled = true;
 
         if (!wasDragging)
         {
-            if (landsMark)
+            if (pressedMark is not null)
             {
-                InvokeMark(_focusIndex);
+                _host?.InvokeTranscriptMark(pressedMark);
             }
             else if (!pressedOnThumb)
             {
                 // Away from a previewed mark, the track jumps: the thumb centers where it was clicked.
                 var layout = CurrentLayout();
-                _host?.BeginRailScroll();
+                if (_scrollViewer?.Content is not IStrataTranscriptViewport) _host?.BeginRailScroll();
                 ScrollTo(layout.OffsetForThumbTop(point.Y - layout.ThumbLength / 2));
             }
         }
@@ -829,12 +885,65 @@ public class StrataTranscriptRail : TemplatedControl
 
         _isPressed = false;
         _isDragging = false;
+        ClearGrabbedThumb();
+        _pressedMark = null;
         PseudoClasses.Set(":pressed", false);
         PseudoClasses.Set(":dragging", false);
         // A drag left the preview untouchable; a card still showing can be clicked again.
         if (_preview is not null)
             _preview.IsHitTestVisible = _isPreviewing;
         _surface?.InvalidateVisual();
+    }
+
+    private void ClearGrabbedThumb()
+    {
+        _thumbVersion++;
+        _grabbedThumb = null;
+    }
+
+    // Compensation during capture can put the real thumb far from the pointer. Ease
+    // only the drawn geometry back, never the reader's offset. A new input takes over.
+    private void ReturnThumbToDocument(TranscriptRailLayout held)
+    {
+        var live = DocumentLayout;
+        if (_scrollViewer?.Content is not IStrataTranscriptViewport || !live.CanScroll
+            || _host is not { } host || host.Classes.Contains("motion-disabled")
+            || TopLevel.GetTopLevel(this) is not { } top
+            || Math.Abs(held.ThumbTop - live.ThumbTop) < 0.5 && Math.Abs(held.ThumbLength - live.ThumbLength) < 0.5)
+            return;
+
+        var version = _thumbVersion;
+        var generation = host.ScrollGeneration;
+        TimeSpan? start = null;
+        _grabbedThumb = held;
+        top.RequestAnimationFrame(Step);
+
+        void Step(TimeSpan now)
+        {
+            if (version != _thumbVersion) return;
+            start ??= now;
+            var remaining = 1 - Math.Clamp((now - start.Value).TotalMilliseconds / 130, 0, 1);
+            live = DocumentLayout;
+            if (remaining <= 0 || !live.CanScroll || generation != host.ScrollGeneration)
+                ClearGrabbedThumb();
+            else
+            {
+                // Start at rest under the pointer, as well as ending at rest. An
+                // ease-out alone lurches on release when the extent changed a lot.
+                var weight = remaining * remaining * (3 - 2 * remaining);
+                var next = live with
+                {
+                    Extent = live.Extent + (held.Extent - live.Extent) * weight,
+                    Viewport = live.Viewport + (held.Viewport - live.Viewport) * weight,
+                };
+                // Interpolate in track DIPs, not content offsets (the mapping is
+                // non-linear as the measured document replaces the estimate).
+                var topY = live.ThumbTop + (held.ThumbTop - live.ThumbTop) * weight;
+                _grabbedThumb = next with { Offset = next.OffsetForThumbTop(topY) };
+                top.RequestAnimationFrame(Step);
+            }
+            _surface?.InvalidateVisual();
+        }
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -847,7 +956,13 @@ public class StrataTranscriptRail : TemplatedControl
 
     private void ScrollTo(double offset)
     {
-        if (_scrollViewer is { } viewer && Math.Abs(viewer.Offset.Y - offset) > 0.01)
+        if (_scrollViewer is not { } viewer) return;
+        if (viewer.Content is IStrataTranscriptViewport && offset == viewer.Offset.Y)
+        {
+            if (offset == DocumentLayout.MaxOffset && _host is { IsFollowingTail: false })
+                _host.OnBoundaryInput(1);
+        }
+        else if (viewer.Content is IStrataTranscriptViewport || Math.Abs(viewer.Offset.Y - offset) > 0.01)
             viewer.Offset = viewer.Offset.WithY(offset);
     }
 
@@ -855,7 +970,7 @@ public class StrataTranscriptRail : TemplatedControl
 
     internal void RenderSurface(DrawingContext context, Size size)
     {
-        var layout = CurrentLayout(size.Height);
+        var layout = _grabbedThumb ?? LiveLayout(size.Height);
         if (!layout.CanScroll)
             return;
 
@@ -887,16 +1002,17 @@ public class StrataTranscriptRail : TemplatedControl
             return;
 
         var tickRight = width - TickEnd;
-        var focus = _focusIndex >= 0 && _focusIndex < ys.Length ? _focusIndex : -1;
+        var focus = FocusedMark;
         // Marks swell around the pointer, or around the message being passed while the thumb is dragged.
-        var hasCenter = _isDragging ? focus >= 0 : _isPointerOnStrip || focus >= 0;
-        var center = _isDragging || !_isPointerOnStrip ? (focus >= 0 ? ys[focus] : 0) : _pointerY;
+        var hasCenter = focus is not null || !_isDragging && _isPointerOnStrip;
+        var focusY = focus is null ? 0 : GetMarkY(focus);
+        var center = _isDragging || !_isPointerOnStrip ? focusY : _pointerY;
         // Opening, marks ripple out from where the reader is; closing, they fold back toward it.
         var origin = hasCenter ? center : thumbTop + thumbLength / 2;
         var thumbBottom = thumbTop + thumbLength;
         for (var i = 0; i < ys.Length; i++)
         {
-            if (i == focus)
+            if (ReferenceEquals(_marks[i], focus))
                 continue;
 
             var y = ys[i];
@@ -927,13 +1043,13 @@ public class StrataTranscriptRail : TemplatedControl
                 context.DrawRectangle(brush, null, tick);
         }
 
-        if (focus >= 0 && (FocusedMarkBrush ?? VisibleMarkBrush ?? MarkBrush) is { } focusedBrush)
+        if (focus is not null && (FocusedMarkBrush ?? VisibleMarkBrush ?? MarkBrush) is { } focusedBrush)
         {
-            var y = ys[focus];
+            var y = focusY;
             using (context.PushOpacity(openness))
             {
                 // A soft halo, then the mark.
-                if (_marks[focus].Kind == StrataTranscriptMarkKind.Card)
+                if (focus.Kind == StrataTranscriptMarkKind.Card)
                 {
                     var radius = FocusedDotRadius * (0.45 + 0.55 * openness);
                     var dot = new Point(tickRight - NearDotRadius, y);

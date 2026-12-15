@@ -119,6 +119,22 @@ public class StrataChatMessageTests
         });
 
     [Fact]
+    public Task PendingClipboardWrite_BelongsOnlyToTheBubbleThatStartedIt() =>
+        _fixture.Dispatch(async () =>
+        {
+            var (window, message, _) = ShowSelectableMessage("Copy this", canReply: true);
+            var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            message.CopyRequested += (_, args) => args.ClipboardWriteTask = writing.Task;
+            Assert.True(message.CanRebindTranscriptMessage);
+            Click(FindButton(message, "PART_CopyButton"));
+            Assert.False(message.CanRebindTranscriptMessage);
+            window.Close();
+            writing.SetResult();
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+            Assert.DoesNotContain(":copied", message.Classes);
+        });
+
+    [Fact]
     public Task CopyConfirmationKeepsItsSuccessColorUnderThePointer() =>
         _fixture.Dispatch(() =>
         {
@@ -651,6 +667,7 @@ public class StrataChatMessageTests
             Dispatcher.UIThread.RunJobs();
 
             var layer = Assert.Single(message.GetVisualChildren().OfType<StrataCommentHighlightLayer>());
+            Assert.False(message.CanRebindTranscriptMessage);
             var mark = Assert.Single(layer.Marks);
             Assert.Same(text, mark.Block);
             var words = text.TextLayout.HitTestTextRange(6, "brave new".Length).Single();
@@ -660,6 +677,7 @@ public class StrataChatMessageTests
             message.CommentHighlights = null;
             Dispatcher.UIThread.RunJobs();
             Assert.Empty(message.GetVisualChildren().OfType<StrataCommentHighlightLayer>());
+            Assert.True(message.CanRebindTranscriptMessage);
             window.Close();
         });
     }

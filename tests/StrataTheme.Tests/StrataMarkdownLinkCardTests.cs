@@ -62,6 +62,7 @@ public sealed class StrataMarkdownLinkCardTests(AvaloniaFixture fixture)
             await SettleAsync(700);
             var card = markdown.GetLogicalChildren().OfType<Popup>().Single();
             Assert.True(card.IsOpen);
+            Assert.Equal(new CornerRadius(12), Assert.IsType<Border>(card.Child).CornerRadius);
             var shown = card.Child!.GetLogicalDescendants().OfType<TextBlock>().Select(block => block.Text).ToList();
             Assert.Contains("Avalonia UI documentation", shown);
             Assert.Contains("Avalonia Docs", shown);
