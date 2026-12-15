@@ -509,6 +509,7 @@ public partial class StrataChatMessage : TemplatedControl
         ReplyLabelProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.InvalidateContextMenu());
         ReplySelectionLabelProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.InvalidateContextMenu());
         CanCommentProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.OnCanCommentChanged());
+        MessageActionsProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.InvalidateContextMenu());
         CommentSelectionLabelProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.InvalidateContextMenu());
         CommentHighlightsProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.OnCommentHighlightsChanged());
         ContentProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.OnContentChanged());
@@ -1199,8 +1200,11 @@ public partial class StrataChatMessage : TemplatedControl
             _lastMenuHasSelection == hasSelection &&
             _lastMenuCanReply == CanReply &&
             _lastMenuCanComment == CanComment &&
+            ReferenceEquals(_lastMenuMessageActions, MessageActions) &&
             string.Equals(_lastMenuLink, _contextMenuLink, StringComparison.Ordinal))
             return;
+
+        _lastMenuMessageActions = MessageActions;
 
         _lastMenuRole = Role;
         _lastMenuIsEditing = IsEditing;
@@ -1300,6 +1304,8 @@ public partial class StrataChatMessage : TemplatedControl
             shareItem.Click += OnShareButtonClick;
             items.Add(shareItem);
         }
+
+        AddMessageActionMenuItems(items);
 
         if (!IsEditing && CanFork)
         {

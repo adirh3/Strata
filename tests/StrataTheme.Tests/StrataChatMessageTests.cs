@@ -648,6 +648,73 @@ public class StrataChatMessageTests
     }
 
     [Fact]
+    public async Task RebuildContextMenuItems_MessageActions_SitBeforeFork_AndRunWithTheirParameter()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var menu = new ContextMenu();
+            var pin = new RecordingCommand();
+            var parameter = new object();
+            var message = new StrataChatMessage
+            {
+                Role = StrataChatRole.Assistant,
+                CanFork = true,
+                ForkMenuHeader = "Fork",
+                MessageActions = [new StrataChatMessageAction("Pin message", StrataIcons.Pin, pin, parameter)],
+                Content = new SelectableTextBlock { Text = "Whole message text" }
+            };
+            SetPrivateField(message, "_contextMenu", menu);
+
+            InvokePrivate(message, "RebuildContextMenuItems");
+
+            var headers = MenuHeaders(menu);
+            Assert.True(Array.IndexOf(headers, "Pin message") < Array.IndexOf(headers, "Fork"));
+            var item = MenuItemNamed(menu, "Pin message");
+            Assert.Same(pin, item.Command);
+            Assert.Same(parameter, item.CommandParameter);
+
+            // While editing, the host's whole-message actions are not offered.
+            message.IsEditing = true;
+            InvokePrivate(message, "RebuildContextMenuItems");
+            Assert.DoesNotContain("Pin message", MenuHeaders(menu));
+        });
+    }
+
+    [Fact]
+    public async Task RebuildContextMenuItems_ANewMessageActionsList_RebuildsTheMenu()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var menu = new ContextMenu();
+            var command = new RecordingCommand();
+            var message = new StrataChatMessage
+            {
+                Role = StrataChatRole.User,
+                MessageActions = [new StrataChatMessageAction("Pin message", null, command)],
+                Content = new SelectableTextBlock { Text = "Hello" }
+            };
+            SetPrivateField(message, "_contextMenu", menu);
+            InvokePrivate(message, "RebuildContextMenuItems");
+            Assert.Contains("Pin message", MenuHeaders(menu));
+
+            message.MessageActions = [new StrataChatMessageAction("Unpin message", null, command)];
+            InvokePrivate(message, "RebuildContextMenuItems");
+
+            var headers = MenuHeaders(menu);
+            Assert.Contains("Unpin message", headers);
+            Assert.DoesNotContain("Pin message", headers);
+        });
+    }
+
+    private static string?[] MenuHeaders(ContextMenu menu)
+        => Assert.IsAssignableFrom<IEnumerable<object>>(menu.ItemsSource).OfType<MenuItem>()
+            .Select(static item => item.Header?.ToString()).ToArray();
+
+    private static MenuItem MenuItemNamed(ContextMenu menu, string header)
+        => Assert.IsAssignableFrom<IEnumerable<object>>(menu.ItemsSource).OfType<MenuItem>()
+            .Single(item => item.Header?.ToString() == header);
+
+    [Fact]
     public async Task ExcerptLocator_FindsAnExcerptWithinABlock_AndAcrossBlocks()
     {
         await _fixture.Dispatch(() =>
