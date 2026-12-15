@@ -17,7 +17,6 @@
                   CornerRadius="{DynamicResource Radius.Interactive}"
                   ClipToBounds="True">
             <Border.Styles>
-              <!-- Generated form fields and explorer rows stay in this template's logical subtree. -->
               <StyleInclude Source="avares://StrataTheme/Controls/StrataInteractiveBlock.Content.axaml" />
             </Border.Styles>
             <Panel>
@@ -34,7 +33,18 @@
                   </StackPanel>
                   <ContentControl Grid.Column="2" Name="PART_Meta" VerticalAlignment="Top" Margin="0,5,0,0" />
                 </Grid>
-                <StackPanel Name="PART_Body" Spacing="12" />
+                <StackPanel Name="PART_Body" Spacing="12">
+                  <StackPanel.Resources>
+                    <!-- A form or checklist should not instantiate the explorer's card, filter and comparison styles. -->
+                    <ControlTemplate x:Key="ExplorerStageTemplate">
+                      <Panel Name="ExplorerStage">
+                        <Panel.Styles>
+                          <StyleInclude Source="avares://StrataTheme/Controls/StrataInteractiveBlock.Explorer.axaml" />
+                        </Panel.Styles>
+                      </Panel>
+                    </ControlTemplate>
+                  </StackPanel.Resources>
+                </StackPanel>
                 <Grid Name="PART_ErrorRow" ColumnDefinitions="Auto,*" ColumnSpacing="6" IsVisible="False">
                   <PathIcon FlowDirection="LeftToRight" Width="13" Height="13" Margin="0,1,0,0" VerticalAlignment="Top"
                             Foreground="{DynamicResource Brush.DangerDefault}"

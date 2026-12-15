@@ -135,8 +135,9 @@ public sealed class StrataTextSelectionScopeTests(AvaloniaFixture fixture)
                 if (transcript)
                     Assert.Null(ExistingScope(message));
                 Assert.Equal("Lazy selection", StrataTextSelection.GetSelectedText(message));
-                Assert.Null(scope.GetType().GetField("_scrollTimer",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(scope));
+                // A keyboard selection never requests a drag-scroll frame.
+                Assert.False(Assert.IsType<bool>(scope.GetType().GetField("_frameQueued",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(scope)));
             }
             finally { window.Close(); }
         });

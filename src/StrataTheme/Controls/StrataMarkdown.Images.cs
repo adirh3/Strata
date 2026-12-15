@@ -106,6 +106,7 @@ public partial class StrataMarkdown
 
         var fallback = new MarkdownBorder
         {
+            Name = "MarkdownImage",
             Child = placeholder,
             MinWidth = 80,
             MinHeight = 56,
@@ -228,6 +229,7 @@ public partial class StrataMarkdown
 
         var frame = new MarkdownBorder
         {
+            Name = "MarkdownImage",
             Child = content,
             MinWidth = 80,
             MinHeight = 56,

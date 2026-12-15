@@ -214,7 +214,7 @@ public partial class StrataMarkdown
         if (PopulateFootnoteInlines(textBlock, blocks, start, count))
             AttachLinkHandlers(textBlock);
 
-        var section = new MarkdownBorder { Child = WrapWithCodeLayer(textBlock) };
+        var section = new MarkdownBorder { Name = "MarkdownFootnotes", Child = WrapWithCodeLayer(textBlock) };
         section.Classes.Add("strata-md-footnotes-section");
         return section;
     }

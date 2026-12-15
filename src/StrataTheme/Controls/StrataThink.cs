@@ -41,6 +41,7 @@ public class StrataThink : TemplatedControl
     private Border? _header;
     private Border? _contentHost;
     private Control? _headerRow;
+    private Control? _sizeParent;
     private Transitions? _savedPillTransitions;
     private CancellationTokenSource? _expandedRevealCts;
     private bool _initialWidthTransitionSuppressed;
@@ -243,8 +244,9 @@ public class StrataThink : TemplatedControl
     {
         base.OnAttachedToVisualTree(e);
 
-        if (Parent is Control parent)
-            parent.SizeChanged += OnParentSizeChanged;
+        _sizeParent = Parent as Control;
+        if (_sizeParent is not null)
+            _sizeParent.SizeChanged += OnParentSizeChanged;
 
         LayoutUpdated += OnLayoutUpdated;
 
@@ -264,8 +266,13 @@ public class StrataThink : TemplatedControl
         // permanently unclickable after the first detach/reattach. The handlers live on this
         // control's own template parts, so keeping them subscribed for the control's lifetime is
         // leak-safe (the cycle is self-contained) and matches the sibling collapsible controls.
-        if (Parent is Control parent)
-            parent.SizeChanged -= OnParentSizeChanged;
+        // Removing a row can clear Parent before visual detachment. Its panel may
+        // continue to host other rows, so unsubscribe from the original instance.
+        if (_sizeParent is not null)
+        {
+            _sizeParent.SizeChanged -= OnParentSizeChanged;
+            _sizeParent = null;
+        }
 
         LayoutUpdated -= OnLayoutUpdated;
 

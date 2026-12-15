@@ -94,9 +94,8 @@ public partial class StrataMarkdown : ContentControl
     private static readonly Thickness ZeroThickness = new(0);
     private static readonly Thickness HrMargin = new(0, 4, 0, 4);
 
-    private readonly StackPanel _root;
-    private readonly Border _surface;
-    private readonly TextBlock _title;
+    private Border? _surface;
+    private TextBlock? _title;
     private readonly StackPanel _contentHost;
     private IBrush? _inlineCodeBrush;
     private IBrush? _linkBrush;
@@ -240,9 +239,9 @@ public partial class StrataMarkdown : ContentControl
     {
         StrataTextSelection.IsSelectionScopeProperty.OverrideDefaultValue<StrataMarkdown>(true);
         MarkdownProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.ScheduleRebuild());
-        TitleProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.UpdateTitle());
-        ShowTitleProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.UpdateTitle());
-        IsInlineProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.UpdateSurfaceMode());
+        TitleProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.UpdateFrame());
+        ShowTitleProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.UpdateFrame());
+        IsInlineProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.UpdateFrame());
         FlowDirectionProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.ScheduleRebuild());
         EnableAppendTailParsingProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.ScheduleRebuild());
         StreamingRebuildThrottleMsProperty.Changed.AddClassHandler<StrataMarkdown>((control, _) => control.ScheduleRebuild());
@@ -296,6 +295,7 @@ public partial class StrataMarkdown : ContentControl
         _rebuildDelayCts = null;
         _rebuildQueued = false;
         _rebuildDeferredWhileHidden = false;
+        _lastRebuildAtUtc = default;
 
         DetachLinkHandlers();
         _linkRuns.Clear();
@@ -326,7 +326,10 @@ public partial class StrataMarkdown : ContentControl
         _imageKeysUsed.Clear();
 
         _contentHost.Children.Clear();
-        _previousBlocks.Clear();
+        _blockListA.Clear();
+        _blockListB.Clear();
+        _groupListA.Clear();
+        _groupListB.Clear();
         _previousMarkdownNormalized = null;
         _previousMarkdownLength = 0;
         _renderedFlowDirection = null;
@@ -411,9 +414,28 @@ public partial class StrataMarkdown : ContentControl
         }
     }
 
+    private bool IsVirtualizedTranscript { get; }
+    private bool NeedsVisibleHost => IsVirtualizedTranscript || RetainContentOnDetach;
+
+    // An opening transcript can spend its existing layout slices on the blocks
+    // of a long answer. The parsed groups are the work list; no second parse,
+    // scheduler or cache. Ordinary and streaming updates always run to completion.
+    internal bool PrepareFirstGroupOnly { get; set; }
+    internal bool HasUnbuiltGroups => _contentHost.Children.Count < _previousGroups.Count;
+
+    internal void PrepareNextGroup()
+    {
+        AppendGroup(_previousBlocks, _previousGroups, _contentHost.Children.Count);
+        Presenter?.InvalidateMeasure();
+        InvalidateMeasure();
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
-        if (_rebuildDeferredWhileHidden && _isAttachedToVisualTree && IsEffectivelyVisible)
+        // A virtualized row must not publish the height of an empty presenter first.
+        // Only the first attached layout consumes a pending rebuild; appends stay throttled.
+        if ((_rebuildDeferredWhileHidden || IsVirtualizedTranscript && _rebuildQueued && _lastRebuildAtUtc == default)
+            && _isAttachedToVisualTree && IsEffectivelyVisible)
             FlushQueuedRebuild();
         return base.MeasureOverride(availableSize);
     }
@@ -478,6 +500,15 @@ public partial class StrataMarkdown : ContentControl
         if (_rebuildQueued)
             return;
 
+        // Initial virtualized content is measured by the viewport. A Loaded job for
+        // each block would both duplicate that work and outlive superseded screens.
+        _rebuildQueued = true;
+        if (IsVirtualizedTranscript && _lastRebuildAtUtc == default)
+        {
+            InvalidateMeasure();
+            return;
+        }
+
         var throttleMs = Math.Max(0, StreamingRebuildThrottleMs);
         var elapsedSinceLastRebuildMs = _lastRebuildAtUtc == default
             ? int.MaxValue
@@ -485,8 +516,6 @@ public partial class StrataMarkdown : ContentControl
         var delayMs = throttleMs <= 0
             ? 0
             : Math.Max(0, throttleMs - elapsedSinceLastRebuildMs);
-
-        _rebuildQueued = true;
 
         _rebuildDelayCts?.Cancel();
         _rebuildDelayCts?.Dispose();
@@ -520,23 +549,29 @@ public partial class StrataMarkdown : ContentControl
         }, DispatcherPriority.Background);
     }
 
+    // A jump can arrive between attachment and the queued Loaded rebuild. Only
+    // its target needs current text and block positions before we can hit-test it.
+    internal void PrepareForNavigation()
+    {
+        if (!_isAttachedToVisualTree || !IsEffectivelyVisible) return;
+        if (_rebuildQueued)
+        {
+            _rebuildDelayCts?.Cancel();
+            FlushQueuedRebuild();
+        }
+        if (!_contentHost.IsArrangeValid) UpdateLayout();
+    }
+
     private void FlushQueuedRebuild()
     {
         if (!_rebuildQueued)
             return;
 
-        // Defer the actual parse/build while detached when retaining content. A retained markdown
-        // (a transcript bubble of a backgrounded chat) stays alive and bound after the user switches
-        // to another chat, so a background streaming update -- or the heavy final parse when that
-        // chat finishes writing -- would otherwise parse and syntax-highlight on the UI thread and
-        // freeze the foreground chat. Keep _rebuildQueued set (and the Markdown property holds the
-        // latest text) so OnAttachedToVisualTree re-posts a single coalesced rebuild when the control
-        // is shown again. Non-retained controls clear their content on detach and rebuild from the
-        // Children.Count == 0 path on reattach, so they are intentionally left unaffected here.
-        if (RetainContentOnDetach && !_isAttachedToVisualTree)
+        // Hidden cards and offscreen updates must not parse on the foreground chat's UI thread.
+        if (NeedsVisibleHost && !_isAttachedToVisualTree)
             return;
 
-        if (RetainContentOnDetach && !IsEffectivelyVisible)
+        if (NeedsVisibleHost && !IsEffectivelyVisible)
         {
             _rebuildDeferredWhileHidden = true;
             InvalidateMeasure();
@@ -599,36 +634,23 @@ public partial class StrataMarkdown : ContentControl
         set => SetValue(StreamingRebuildThrottleMsProperty, value);
     }
 
-    public StrataMarkdown()
+    public StrataMarkdown() : this(virtualizedTranscript: false) { }
+
+    internal StrataMarkdown(bool virtualizedTranscript)
     {
         AddHandler(StrataInteractiveBlock.RequestedEvent, OnInteractiveRequest);
         System.Threading.Interlocked.Increment(ref _diagnosticInstanceCount);
-
-        _title = new TextBlock();
-        _title.Classes.Add("strata-md-title");
-
+        IsVirtualizedTranscript = virtualizedTranscript;
         _contentHost = new StackPanel
         {
             Spacing = BlockSpacing,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
-
-        _surface = new MarkdownBorder { Child = _contentHost };
-        _surface.Classes.Add("strata-md-surface");
-
-        _root = new StackPanel { Spacing = 6 };
-        _root.Children.Add(_title);
-        _root.Children.Add(_surface);
-
-        Content = _root;
         _previousBlocks = _blockListA;
         _previousGroups = _groupListA;
         _lastThemeVariant = GetCurrentThemeVariantName();
-        // Skip Rebuild() — Markdown is null at construction time, so Rebuild()
-        // just hits the IsNullOrWhiteSpace fast path.  The property-changed handler
-        // will trigger a rebuild when Markdown is actually set.
-        UpdateTitle();
-        UpdateSurfaceMode();
+        if (virtualizedTranscript) IsInline = true;
+        else UpdateFrame();
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -687,24 +709,30 @@ public partial class StrataMarkdown : ContentControl
         Rebuild();
     }
 
-    private void UpdateTitle()
+    private void UpdateFrame()
     {
+        // A transcript has a bubble already. Don't build or style a second surface
+        // and a hidden title for each answer. Keep the inline hit area between blocks.
+        if (_surface is null && IsInline && !ShowTitle)
+        {
+            _contentHost.Background = Brushes.Transparent;
+            Content = _contentHost;
+            return;
+        }
+
+        if (_surface is null || _title is null)
+        {
+            Content = null;
+            _contentHost.ClearValue(Panel.BackgroundProperty);
+            _title = new TextBlock { Name = "MarkdownTitle" };
+            _title.Classes.Add("strata-md-title");
+            _surface = new MarkdownBorder { Name = "MarkdownSurface", Child = _contentHost };
+            Content = new StackPanel { Spacing = 6, Children = { _title, _surface } };
+        }
         _title.Text = Title;
         _title.IsVisible = ShowTitle && !string.IsNullOrWhiteSpace(Title);
-    }
-
-    private void UpdateSurfaceMode()
-    {
-        if (IsInline)
-        {
-            _surface.Classes.Remove("strata-md-surface");
-            _surface.Classes.Add("strata-md-surface-inline");
-        }
-        else
-        {
-            _surface.Classes.Remove("strata-md-surface-inline");
-            _surface.Classes.Add("strata-md-surface");
-        }
+        _surface.Classes.Set("strata-md-surface", !IsInline);
+        _surface.Classes.Set("strata-md-surface-inline", IsInline);
     }
 
     private double _cachedBodyFontSize;
@@ -729,7 +757,7 @@ public partial class StrataMarkdown : ContentControl
 
     private void Rebuild()
     {
-        if (RetainContentOnDetach && (!_isAttachedToVisualTree || !IsEffectivelyVisible))
+        if (NeedsVisibleHost && (!_isAttachedToVisualTree || !IsEffectivelyVisible))
         {
             ScheduleRebuild();
             return;
@@ -1109,16 +1137,8 @@ public partial class StrataMarkdown : ContentControl
         // Append new groups
         for (int g = minGroupCount; g < newGroupCount; g++)
         {
-            var grp = newGroups[g];
-            var control = grp.Count > 1
-                ? CreateMergedTextControl(newBlocks, grp)
-                : CreateControlForBlock(newBlocks[grp.StartIndex]);
-            if (ReferenceEquals(control.Parent, _contentHost))
-            {
-                RebuildChildrenFromGroups(newBlocks, newGroups);
-                return;
-            }
-            _contentHost.Children.Add(control);
+            if (!AppendGroup(newBlocks, newGroups, g)) return;
+            if (PrepareFirstGroupOnly && oldGroupCount == 0) break;
         }
 
         // Remove trailing stale groups
@@ -1127,6 +1147,21 @@ public partial class StrataMarkdown : ContentControl
             RemoveLinkRunsForControl(_contentHost.Children[g]);
             _contentHost.Children.RemoveAt(g);
         }
+    }
+
+    private bool AppendGroup(IReadOnlyList<MdBlock> blocks, IReadOnlyList<MdBlockGroup> groups, int index)
+    {
+        var group = groups[index];
+        var control = group.Count > 1
+            ? CreateMergedTextControl(blocks, group)
+            : CreateControlForBlock(blocks[group.StartIndex]);
+        if (ReferenceEquals(control.Parent, _contentHost))
+        {
+            RebuildChildrenFromGroups(blocks, groups);
+            return false;
+        }
+        _contentHost.Children.Add(control);
+        return true;
     }
 
     private void RebuildChildrenFromGroups(IReadOnlyList<MdBlock> blocks, IReadOnlyList<MdBlockGroup> groups)
@@ -1356,6 +1391,7 @@ public partial class StrataMarkdown : ContentControl
 
         var border = new MarkdownQuoteBorder(textBlock)
         {
+            Name = "MarkdownQuote",
             Child = new StackPanel { Spacing = 4, Children = { copy, WrapWithCodeLayer(textBlock) } },
             FlowDirection = textBlock.FlowDirection,
         };
@@ -2587,7 +2623,7 @@ public partial class StrataMarkdown : ContentControl
         var displayCode = string.IsNullOrWhiteSpace(normalizedCode) ? " " : normalizedCode;
         var lineCount = CountLines(displayCode);
 
-        var shell = new MarkdownBorder();
+        var shell = new MarkdownBorder { Name = "MarkdownCode" };
         shell.Classes.Add("strata-md-code-block");
 
         var langText = language?.Trim().ToLowerInvariant() ?? string.Empty;
@@ -2641,8 +2677,9 @@ public partial class StrataMarkdown : ContentControl
         // the last ~20 px of long lines would be unreachable.
         var codeBlock = new StrataCodeBlock
         {
-            Text = displayCode,
+            DeferHighlighting = IsVirtualizedTranscript,
             Language = langText,
+            Text = displayCode,
             TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
             MinHeight = lineCount * StrataCodeBlock.CodeLineHeight,
             Margin = new Thickness(10, 0, 10, 0),
@@ -3156,6 +3193,7 @@ public partial class StrataMarkdown : ContentControl
         {
             _chartPlaceholder = new MarkdownBorder
             {
+                Name = "MarkdownCode",
                 Height = 100,
                 CornerRadius = new CornerRadius(8),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -3188,6 +3226,7 @@ public partial class StrataMarkdown : ContentControl
             {
                 var dot = new MarkdownBorder
                 {
+                    Name = "MarkdownPlaceholderDot",
                     Width = 5,
                     Height = 5,
                     CornerRadius = new CornerRadius(2.5),
@@ -3271,6 +3310,7 @@ public partial class StrataMarkdown : ContentControl
         {
             _blockPlaceholder = new MarkdownBorder
             {
+                Name = "MarkdownCode",
                 Height = 60,
                 CornerRadius = new CornerRadius(8),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -3304,6 +3344,7 @@ public partial class StrataMarkdown : ContentControl
             {
                 var dot = new MarkdownBorder
                 {
+                    Name = "MarkdownPlaceholderDot",
                     Width = 5,
                     Height = 5,
                     CornerRadius = new CornerRadius(2.5),
@@ -3838,6 +3879,7 @@ public partial class StrataMarkdown : ContentControl
     {
         var rule = new MarkdownBorder
         {
+            Name = "MarkdownRule",
             Height = 1,
             Margin = HrMargin,
             HorizontalAlignment = HorizontalAlignment.Stretch
@@ -4032,6 +4074,7 @@ public partial class StrataMarkdown : ContentControl
 
             if (presentation == TablePresentation.Pointer)
             {
+                Name = "MarkdownTable";
                 _scrollViewer.MaxHeight = 400;
 
                 var copyButton = new Button
@@ -4059,6 +4102,7 @@ public partial class StrataMarkdown : ContentControl
                 // the table's edge, instead of meeting its icon.
                 _copyScrim = new MarkdownBorder
                 {
+                    Name = "MarkdownTableCopyScrim",
                     Width = 48,
                     Height = 26,
                     HorizontalAlignment = HorizontalAlignment.Right,
@@ -4087,6 +4131,7 @@ public partial class StrataMarkdown : ContentControl
             else
             {
                 // A finger's drag is the table's only along a way it can scroll; see the recognizer.
+                Name = "MarkdownTouchTable";
                 _scrollViewer.TemplateApplied += (_, e) =>
                 {
                     if (e.NameScope.Find<Avalonia.Controls.Presenters.ScrollContentPresenter>("PART_ContentPresenter")
@@ -4109,7 +4154,7 @@ public partial class StrataMarkdown : ContentControl
                     layout.Children.Add(_headerEdge);
                 }
 
-                _frame = new MarkdownBorder { Child = layout };
+                _frame = new MarkdownBorder { Name = "MarkdownTable", Child = layout };
                 _frame.Classes.Add("strata-md-table");
 
                 var copyTool = CreateTool("PART_TableCopyTool", _labels["copyTable"]);
@@ -4126,7 +4171,7 @@ public partial class StrataMarkdown : ContentControl
 
                 var toolRow = new StackPanel { Orientation = Orientation.Horizontal, Children = { copyTool, screenTool } };
                 toolRow.Classes.Add("strata-md-table-tool-row");
-                var tools = new MarkdownBorder { Child = toolRow, HorizontalAlignment = HorizontalAlignment.Right };
+                var tools = new MarkdownBorder { Name = "MarkdownTableTools", Child = toolRow, HorizontalAlignment = HorizontalAlignment.Right };
                 tools.Classes.Add("strata-md-table-tools");
 
                 if (fullScreen)
@@ -4177,6 +4222,7 @@ public partial class StrataMarkdown : ContentControl
         {
             var edge = new MarkdownBorder
             {
+                Name = "MarkdownTableEdge",
                 HorizontalAlignment = horizontal,
                 VerticalAlignment = vertical,
                 Width = horizontal == HorizontalAlignment.Stretch ? double.NaN : 14,
@@ -4423,7 +4469,7 @@ public partial class StrataMarkdown : ContentControl
             var wordWidths = new double[_columnCount];
             foreach (var child in _grid.Children)
             {
-                if (child is not Border { Child: Decorator { Child: SelectableTextBlock text } } cell)
+                if (child is not Border cell || FindSelectableTextBlock(cell) is not { } text)
                     continue;
                 var column = Grid.GetColumn(cell);
                 if (column >= _columnCount)
@@ -4736,7 +4782,10 @@ public partial class StrataMarkdown : ContentControl
 
             var border = new MarkdownBorder
             {
-                Child = WrapWithCodeLayer(content),
+                Name = isHeader ? "MarkdownTableHeaderCell" : "MarkdownTableCell",
+                // Cells are replaced, not edited in place like streaming paragraphs.
+                // Plain cells can never acquire a link or an inline-code background.
+                Child = content.Inlines is { Count: > 0 } ? WrapWithCodeLayer(content) : content,
                 BorderThickness = borderThickness,
                 CornerRadius = cornerRadius,
                 ClipToBounds = cornerRadius != default,

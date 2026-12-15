@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Linq;
@@ -7,14 +6,29 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 namespace StrataTheme.Controls;
+
+/// <summary>
+/// A transcript control that scrolls directly in the shell's <see cref="ScrollViewer"/>. The control
+/// owns its realized messages, content padding and scroll offset compensation.
+/// </summary>
+public interface IStrataTranscriptViewport : ILogicalScrollable
+{
+    /// <summary>
+    /// The space covered by floating header and composer chrome, in device-independent pixels.
+    /// Docked edges are zero. This excludes the ordinary transcript's 16 by 12 padding.
+    /// </summary>
+    Thickness ChromeInsets { get; set; }
+
+    /// <summary>Apply following during the next measure against the actual tail geometry.</summary>
+    void RequestFollow();
+}
 
 public sealed class StrataTranscriptViewportChangedEventArgs : EventArgs
 {
@@ -62,12 +76,13 @@ public sealed class StrataTranscriptViewportChangedEventArgs : EventArgs
 ///     &lt;/controls:StrataChatShell.Composer&gt;
 /// &lt;/controls:StrataChatShell&gt;
 /// </code>
-/// <para>Call <see cref="ScrollToEnd"/> during streaming to follow the tail while the
+/// <para>Call <see cref="NotifyTranscriptContentChanged"/> during streaming to follow the tail while the
 /// shell is in follow mode. Call <see cref="JumpToLatest"/> when the user explicitly
 /// wants to return to the newest content.</para>
 /// <para><b>Template parts:</b> PART_Root (Border), PART_LayoutRoot (Grid), PART_HeaderChrome (Border),
 /// PART_TranscriptHost (Border), PART_ComposerHost (Border), PART_TranscriptScroll (ScrollViewer),
-/// PART_ScrollContent (Border), PART_HeaderPresenter (ContentPresenter), PART_PresenceDot (Border),
+/// PART_ScrollContent (Border) and PART_TranscriptPresenter (ContentPresenter) for ordinary transcripts,
+/// PART_HeaderPresenter (ContentPresenter), PART_PresenceDot (Border),
 /// PART_PresencePill (Border), PART_ScrollToBottomHost (Panel),
 /// PART_ScrollToBottomButton (Button – scroll-to-bottom action),
 /// PART_ScrollToBottomBackdrop (StrataBackdropBlur – optional frost, hidden by default),
@@ -84,20 +99,15 @@ public class StrataChatShell : TemplatedControl
     private const double LayoutShiftDeltaTolerance = 0.2;
 
     private ScrollViewer? _scrollViewer;
-    private Panel? _transcriptPanel;
-    private ItemsControl? _transcriptItemsControl;
     private INotifyCollectionChanged? _transcriptCollection;
     private readonly ChatScrollPolicy _scrollPolicy = new();
     private bool _isProgrammaticScroll;
-    private bool _alignmentQueued;
     private bool _scrollQueued;
     private long _queuedScrollGeneration;
     private bool _viewportCompensationQueued;
     private long _viewportCompensationGeneration;
     private double _pendingViewportCompensation;
     private int _programmaticScrollReleaseVersion;
-    private bool _forceFullAlignment = true;
-    private int _lastAlignedMessageCount;
     private readonly DispatcherTimer _scrollingStateTimer;
     private DateTime _lastScrollActivityUtc;
     private bool _isTranscriptScrolling;
@@ -107,6 +117,8 @@ public class StrataChatShell : TemplatedControl
     private Control? _headerChrome;
     private Control? _composerHost;
     private Control? _scrollContent;
+    private ContentPresenter? _transcriptPresenter;
+    private IDisposable? _viewportSelectionScope;
     private Control? _scrollToBottomHost;
     private ScrollBar? _verticalScrollBar;
     private ScrollContentPresenter? _scrollContentPresenter;
@@ -119,7 +131,10 @@ public class StrataChatShell : TemplatedControl
     public static readonly StyledProperty<object?> HeaderProperty =
         AvaloniaProperty.Register<StrataChatShell, object?>(nameof(Header));
 
-    /// <summary>Scrollable transcript content hosted inside the shell's ScrollViewer.</summary>
+    /// <summary>
+    /// Scrollable transcript content. A control implementing <see cref="IStrataTranscriptViewport"/>
+    /// is hosted directly instead of inside the padded transcript presenter.
+    /// </summary>
     public static readonly StyledProperty<object?> TranscriptProperty =
         AvaloniaProperty.Register<StrataChatShell, object?>(nameof(Transcript));
 
@@ -216,9 +231,8 @@ public class StrataChatShell : TemplatedControl
         IsStreamingProperty.Changed.AddClassHandler<StrataChatShell>((c, _) => c.UpdateHasNewContent());
         TranscriptProperty.Changed.AddClassHandler<StrataChatShell>((c, _) =>
         {
-            c._lastAlignedMessageCount = 0;
-            c.ConfigureAlignmentSubscription();
-            c.ScheduleApplyTranscriptAlignment(forceFull: true);
+            c.ObserveTranscript();
+            c.UpdateTranscriptHost();
         });
     }
 
@@ -266,6 +280,7 @@ public class StrataChatShell : TemplatedControl
     public double ReadingLineInset => _topChromeInset + Math.Max(0, ReadingLineGap);
 
     private bool OverlaysHeader => ExtendsTranscriptBehindChrome || ExtendsTranscriptBehindHeader;
+    private Control? LogicalTranscript => Transcript is Control control and IStrataTranscriptViewport ? control : null;
     public event EventHandler<StrataTranscriptViewportChangedEventArgs>? TranscriptViewportChanged;
     public event Action? JumpToLatestRequested;
 
@@ -343,12 +358,18 @@ public class StrataChatShell : TemplatedControl
         base.OnApplyTemplate(e);
 
         DetachTemplatePartHandlers();
+        // The old template still owns its content until explicitly released.
+        if (_transcriptPresenter is not null)
+            _transcriptPresenter.Content = null;
+        if (_scrollViewer?.Content is IStrataTranscriptViewport)
+            _scrollViewer.Content = null;
 
         _scrollViewer = e.NameScope.Find<ScrollViewer>("PART_TranscriptScroll");
         _scrollToBottomButton = e.NameScope.Find<Button>("PART_ScrollToBottomButton");
         _headerChrome = e.NameScope.Find<Control>("PART_HeaderChrome");
         _composerHost = e.NameScope.Find<Control>("PART_ComposerHost");
         _scrollContent = e.NameScope.Find<Control>("PART_ScrollContent");
+        _transcriptPresenter = e.NameScope.Find<ContentPresenter>("PART_TranscriptPresenter");
         _scrollToBottomHost = e.NameScope.Find<Control>("PART_ScrollToBottomHost");
         _verticalScrollBar = null;
         _scrollContentPresenter = null;
@@ -357,12 +378,13 @@ public class StrataChatShell : TemplatedControl
         _topChromeInset = 0;
         _bottomChromeInset = 0;
 
+        UpdateTranscriptHost();
         AttachTemplatePartHandlers();
 
         _scrollingStateTimer.Stop();
         SetTranscriptScrollingState(false);
 
-        ConfigureAlignmentSubscription();
+        ObserveTranscript();
 
         // Apply all pseudo-classes once; targeted handlers maintain them afterwards.
         var online = IsOnline;
@@ -378,7 +400,6 @@ public class StrataChatShell : TemplatedControl
         ApplyRailInsets();
 
         UpdateHasNewContent();
-        ScheduleApplyTranscriptAlignment(forceFull: true);
         NotifyTranscriptLayoutChanged();
     }
 
@@ -388,12 +409,11 @@ public class StrataChatShell : TemplatedControl
         _scrollingStateTimer.Tick -= OnScrollingStateTimerTick;
         _scrollingStateTimer.Tick += OnScrollingStateTimerTick;
         AttachTemplatePartHandlers();
-        ConfigureAlignmentSubscription();
+        ObserveTranscript();
         Dispatcher.UIThread.Post(() =>
         {
             UpdateScrollToBottomButtonVisibility();
             UpdateHasNewContent();
-            ApplyTranscriptAlignment(forceFull: true);
         }, DispatcherPriority.Loaded);
     }
 
@@ -404,8 +424,63 @@ public class StrataChatShell : TemplatedControl
         _scrollingStateTimer.Tick -= OnScrollingStateTimerTick;
         _scrollingStateTimer.Stop();
         SetTranscriptScrollingState(false);
-        UnsubscribeTranscriptPanel();
+        StopObservingTranscript();
         base.OnDetachedFromVisualTree(e);
+    }
+
+    private void UpdateTranscriptHost()
+    {
+        if (_scrollViewer is not { } viewer)
+            return;
+
+        // Avalonia only negotiates logical scrolling with the presenter's immediate child.
+        // Never bind the same control into the ordinary presenter as well.
+        var viewport = LogicalTranscript;
+        if (_transcriptPresenter is not null)
+            _transcriptPresenter.Content = viewport is null ? Transcript : null;
+        if (viewport is null && viewer.Content is not IStrataTranscriptViewport)
+            return;
+
+        DetachTranscriptInput();
+        _pendingViewportCompensation = 0;
+        viewer.Content = viewport ?? _scrollContent;
+        ApplyTranscriptInsets();
+        if (this.IsAttachedToVisualTree())
+            AttachTranscriptInput();
+    }
+
+    private void AttachTranscriptInput()
+    {
+        if (_scrollViewer?.Content is not Control root)
+            return;
+
+        if (root is IStrataTranscriptViewport)
+        {
+            _viewportSelectionScope ??= root.SetValue(StrataTextSelection.IsSelectionScopeProperty, true, BindingPriority.Template);
+            // Observe unconsumed pushes after the inner scrollers but before our presenter.
+            // The latter disables chaining, so even a hard stop is handled by the time it bubbles out.
+            root.RemoveHandler(InputElement.PointerWheelChangedEvent, OnUserWheelScroll);
+            root.AddHandler(InputElement.PointerWheelChangedEvent, OnUserWheelScroll, RoutingStrategies.Bubble);
+            root.RemoveHandler(InputElement.ScrollGestureEvent, OnTranscriptScrollGesture);
+            root.AddHandler(InputElement.ScrollGestureEvent, OnTranscriptScrollGesture, RoutingStrategies.Bubble);
+        }
+        root.RemoveHandler(RequestBringIntoViewEvent, OnTranscriptBringIntoView);
+        root.AddHandler(RequestBringIntoViewEvent, OnTranscriptBringIntoView);
+        root.RemoveHandler(InputElement.KeyDownEvent, OnTranscriptPageKeyDown);
+        root.AddHandler(InputElement.KeyDownEvent, OnTranscriptPageKeyDown);
+    }
+
+    private void DetachTranscriptInput()
+    {
+        _viewportSelectionScope?.Dispose();
+        _viewportSelectionScope = null;
+        if (_scrollViewer?.Content is not Control root)
+            return;
+
+        root.RemoveHandler(InputElement.PointerWheelChangedEvent, OnUserWheelScroll);
+        root.RemoveHandler(InputElement.ScrollGestureEvent, OnTranscriptScrollGesture);
+        root.RemoveHandler(RequestBringIntoViewEvent, OnTranscriptBringIntoView);
+        root.RemoveHandler(InputElement.KeyDownEvent, OnTranscriptPageKeyDown);
     }
 
     private void AttachTemplatePartHandlers()
@@ -426,13 +501,7 @@ public class StrataChatShell : TemplatedControl
             _scrollViewer.TemplateApplied += OnTranscriptScrollTemplateApplied;
         }
 
-        if (_scrollContent is not null)
-        {
-            _scrollContent.RemoveHandler(RequestBringIntoViewEvent, OnTranscriptBringIntoView);
-            _scrollContent.AddHandler(RequestBringIntoViewEvent, OnTranscriptBringIntoView);
-            _scrollContent.RemoveHandler(InputElement.KeyDownEvent, OnTranscriptPageKeyDown);
-            _scrollContent.AddHandler(InputElement.KeyDownEvent, OnTranscriptPageKeyDown);
-        }
+        AttachTranscriptInput();
 
         if (_scrollToBottomButton is not null)
         {
@@ -469,11 +538,7 @@ public class StrataChatShell : TemplatedControl
             _scrollViewer.TemplateApplied -= OnTranscriptScrollTemplateApplied;
         }
 
-        if (_scrollContent is not null)
-        {
-            _scrollContent.RemoveHandler(RequestBringIntoViewEvent, OnTranscriptBringIntoView);
-            _scrollContent.RemoveHandler(InputElement.KeyDownEvent, OnTranscriptPageKeyDown);
-        }
+        DetachTranscriptInput();
 
         if (_scrollToBottomButton is not null)
             _scrollToBottomButton.Click -= OnScrollToBottomButtonClick;
@@ -520,7 +585,7 @@ public class StrataChatShell : TemplatedControl
             {
                 _topChromeInset = 0;
                 _bottomChromeInset = 0;
-                _scrollContent?.ClearValue(MarginProperty);
+                ApplyTranscriptInsets();
                 _scrollToBottomHost?.ClearValue(MarginProperty);
                 ApplyScrollBarInsets();
             }
@@ -534,13 +599,12 @@ public class StrataChatShell : TemplatedControl
             ? composer.Bounds.Height
             : 0d;
         var topDelta = top - _topChromeInset;
-        if (Math.Abs(topDelta) > ChatScrollPolicy.FractionalEpsilon
-            || Math.Abs(bottom - _bottomChromeInset) > ChatScrollPolicy.FractionalEpsilon)
+        var tolerance = LogicalTranscript is null ? ChatScrollPolicy.FractionalEpsilon : 0;
+        if (Math.Abs(topDelta) > tolerance || Math.Abs(bottom - _bottomChromeInset) > tolerance)
         {
             _topChromeInset = top;
             _bottomChromeInset = bottom;
-            if (_scrollContent is not null)
-                _scrollContent.Margin = new Thickness(0, top, 0, bottom);
+            ApplyTranscriptInsets();
             if (_scrollToBottomHost is not null)
             {
                 _scrollToBottomHost.ClearValue(MarginProperty);
@@ -555,6 +619,17 @@ public class StrataChatShell : TemplatedControl
         }
 
         UpdateChromeContentState();
+    }
+
+    private void ApplyTranscriptInsets()
+    {
+        var insets = new Thickness(0, _topChromeInset, 0, _bottomChromeInset);
+        if (_scrollViewer?.Content is IStrataTranscriptViewport viewport)
+            viewport.ChromeInsets = insets;
+        else if (!OverlaysHeader)
+            _scrollContent?.ClearValue(MarginProperty);
+        else if (_scrollContent is not null)
+            _scrollContent.Margin = insets;
     }
 
     /// <summary>
@@ -597,12 +672,12 @@ public class StrataChatShell : TemplatedControl
     }
 
     /// <summary>The marks the rail maps, in transcript order (see <see cref="TranscriptMarksRequested"/>).</summary>
-    internal IReadOnlyList<StrataTranscriptMark> CollectTranscriptMarks()
+    internal IReadOnlyList<StrataTranscriptMark> CollectTranscriptMarks() => CollectTranscriptMarks(new());
+
+    internal IReadOnlyList<StrataTranscriptMark> CollectTranscriptMarks(StrataTranscriptMarksRequestedEventArgs args)
     {
         if (TranscriptMarksRequested is not { } handler)
             return Array.Empty<StrataTranscriptMark>();
-
-        var args = new StrataTranscriptMarksRequestedEventArgs();
         handler(this, args);
         if (args.Marks.Count == 0)
             return Array.Empty<StrataTranscriptMark>();
@@ -618,8 +693,13 @@ public class StrataChatShell : TemplatedControl
         return marks.OrderBy(static mark => mark.Position).ToArray();
     }
 
-    /// <summary>The reader scrolls with the rail: like a scrollbar press, it leaves the tail.</summary>
-    internal void BeginRailScroll() => BeginUserScrollInput(leavesTail: true);
+    // Native Offset reports actual movement, including the return to latest. Pressing
+    // without moving must only cancel an outstanding jump, not leave a following tail.
+    internal void BeginRailScroll()
+    {
+        if (Transcript is not IStrataTranscriptViewport) BeginUserScrollInput(leavesTail: true);
+        else if (!IsFollowingTail) PreserveViewport();
+    }
 
     /// <summary>Lands the place the reader picked on the rail: the host's way, or by its position.</summary>
     internal void InvokeTranscriptMark(StrataTranscriptMark mark)
@@ -707,13 +787,6 @@ public class StrataChatShell : TemplatedControl
         IsContentUnderComposer = underComposer;
     }
 
-    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
-    {
-        base.OnPropertyChanged(change);
-        if (change.Property == FlowDirectionProperty)
-            ScheduleApplyTranscriptAlignment(forceFull: true);
-    }
-
     private void OnIsOnlineChanged()
     {
         var online = IsOnline;
@@ -726,233 +799,41 @@ public class StrataChatShell : TemplatedControl
         PseudoClasses.Set(":has-presence", !string.IsNullOrWhiteSpace(PresenceText));
     }
 
-    private void ConfigureAlignmentSubscription()
+    private void ObserveTranscript()
     {
-        UnsubscribeTranscriptPanel();
-
-        _transcriptPanel = Transcript as Panel;
-
-        if (_transcriptPanel?.Children is INotifyCollectionChanged panelChildren)
+        StopObservingTranscript();
+        // Changes in a logical panel are realization, not new messages. Ordinary hosts
+        // can still append messages directly, without notifying the shell themselves.
+        if (!this.IsAttachedToVisualTree() || LogicalTranscript is not null) return;
+        _transcriptCollection = Transcript switch
         {
-            _transcriptCollection = panelChildren;
+            Panel panel => panel.Children,
+            ItemsControl items => items.Items,
+            _ => null,
+        };
+        if (_transcriptCollection is not null)
             _transcriptCollection.CollectionChanged += OnTranscriptChildrenChanged;
-            return;
-        }
-
-        _transcriptItemsControl = Transcript as ItemsControl;
-        if (_transcriptItemsControl?.Items is INotifyCollectionChanged itemCollection)
-        {
-            _transcriptCollection = itemCollection;
-            _transcriptCollection.CollectionChanged += OnTranscriptChildrenChanged;
-        }
     }
 
-    private void UnsubscribeTranscriptPanel()
+    private void StopObservingTranscript()
     {
         if (_transcriptCollection is not null)
             _transcriptCollection.CollectionChanged -= OnTranscriptChildrenChanged;
-
         _transcriptCollection = null;
-        _transcriptPanel = null;
-        _transcriptItemsControl = null;
     }
 
     private void OnTranscriptChildrenChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        var currentCount = _transcriptPanel?.Children.Count
-            ?? _transcriptItemsControl?.Items.Count
-            ?? 0;
-
-        // Only incremental alignment when items are appended at the end.
-        var forceFull = e.Action != NotifyCollectionChangedAction.Add
-            || e.NewStartingIndex < 0
-            || e.NewStartingIndex < _lastAlignedMessageCount
-            || currentCount < _lastAlignedMessageCount;
-        var isEndAppend = e.Action == NotifyCollectionChangedAction.Add
-            && e.NewItems is { Count: > 0 }
-            && e.NewStartingIndex >= 0
-            && e.NewStartingIndex + e.NewItems.Count == currentCount;
-
-        ScheduleApplyTranscriptAlignment(forceFull);
-
-        if (_isTranscriptScrolling)
+        var count = Transcript switch
         {
-            if (e.Action == NotifyCollectionChangedAction.Add && AreAllControls(e.NewItems))
-                ApplyScrollingStateToItems(e.NewItems, isScrolling: true);
-        }
-
-        if (isEndAppend)
+            Panel panel => panel.Children.Count,
+            ItemsControl items => items.ItemCount,
+            _ => 0,
+        };
+        if (e.Action == NotifyCollectionChangedAction.Add && e.NewItems is { Count: > 0 }
+            && e.NewStartingIndex >= 0 && e.NewStartingIndex + e.NewItems.Count == count)
             NotifyTranscriptContentChanged();
-
-        Dispatcher.UIThread.Post(UpdateScrollToBottomButtonVisibility, DispatcherPriority.Loaded);
     }
-
-    private void ScheduleApplyTranscriptAlignment(bool forceFull = false)
-    {
-        if (forceFull)
-            _forceFullAlignment = true;
-
-        if (_alignmentQueued) return;
-        _alignmentQueued = true;
-        Dispatcher.UIThread.Post(() =>
-        {
-            _alignmentQueued = false;
-            ApplyTranscriptAlignment(_forceFullAlignment);
-            _forceFullAlignment = false;
-        }, DispatcherPriority.Loaded);
-    }
-
-    private void ApplyTranscriptAlignment(bool forceFull)
-    {
-        var panel = Transcript as Panel;
-
-        if (panel is not null)
-        {
-            var childCount = panel.Children.Count;
-            if (forceFull || _lastAlignedMessageCount > childCount)
-            {
-                foreach (var child in panel.Children)
-                    AlignMessagesInNode(child);
-            }
-            else
-            {
-                for (var i = _lastAlignedMessageCount; i < childCount; i++)
-                    AlignMessagesInNode(panel.Children[i]);
-            }
-
-            _lastAlignedMessageCount = childCount;
-            return;
-        }
-
-        var itemsControl = Transcript as ItemsControl;
-        if (itemsControl is not null)
-        {
-            var itemCount = itemsControl.Items.Count;
-            if (forceFull || _lastAlignedMessageCount > itemCount)
-            {
-                for (var i = 0; i < itemCount; i++)
-                    AlignMessagesInNode(itemsControl.ContainerFromIndex(i) ?? itemsControl.Items[i]);
-            }
-            else
-            {
-                for (var i = _lastAlignedMessageCount; i < itemCount; i++)
-                    AlignMessagesInNode(itemsControl.ContainerFromIndex(i) ?? itemsControl.Items[i]);
-            }
-
-            _lastAlignedMessageCount = itemCount;
-            return;
-        }
-
-        ApplyAlignmentRecursive(Transcript);
-        _lastAlignedMessageCount = 0;
-    }
-
-    private void AlignMessagesInNode(object? node)
-    {
-        if (node is null)
-            return;
-
-        if (node is StrataChatMessage message)
-        {
-            ApplyAlignment(message);
-            return;
-        }
-
-        if (node is ContentControl contentControl)
-        {
-            AlignMessagesInNode(contentControl.Content);
-            return;
-        }
-
-        if (node is Decorator decorator)
-        {
-            AlignMessagesInNode(decorator.Child);
-            return;
-        }
-
-        if (node is Panel panel)
-        {
-            foreach (var child in panel.Children)
-                AlignMessagesInNode(child);
-        }
-    }
-
-    private static void ApplyAlignment(StrataChatMessage message)
-    {
-        var alignment = message.Role switch
-        {
-            StrataChatRole.User => HorizontalAlignment.Right,
-            StrataChatRole.Assistant => HorizontalAlignment.Left,
-            StrataChatRole.System => HorizontalAlignment.Left,
-            StrataChatRole.Tool => HorizontalAlignment.Left,
-            _ => HorizontalAlignment.Stretch
-        };
-
-        var maxWidth = message.Role switch
-        {
-            StrataChatRole.User => 560d,
-            StrataChatRole.Assistant => 760d,
-            StrataChatRole.System => 760d,
-            StrataChatRole.Tool => 760d,
-            _ => double.PositiveInfinity
-        };
-
-        if (message.HorizontalAlignment != alignment)
-            message.HorizontalAlignment = alignment;
-
-        if (message.MaxWidth != maxWidth)
-            message.MaxWidth = maxWidth;
-    }
-
-    /// <summary>
-    /// Walks the transcript tree and applies alignment directly, avoiding
-    /// the intermediate list allocation that CollectTranscriptMessages used.
-    /// </summary>
-    private static void ApplyAlignmentRecursive(object? node)
-    {
-        if (node is null)
-            return;
-
-        if (node is StrataChatMessage message)
-        {
-            ApplyAlignment(message);
-            return;
-        }
-
-        if (node is ContentControl contentControl)
-        {
-            ApplyAlignmentRecursive(contentControl.Content);
-            return;
-        }
-
-        if (node is Decorator decorator)
-        {
-            ApplyAlignmentRecursive(decorator.Child);
-            return;
-        }
-
-        if (node is Panel panel)
-        {
-            foreach (var child in panel.Children)
-                ApplyAlignmentRecursive(child);
-
-            return;
-        }
-
-        if (node is ItemsControl itemsControl)
-        {
-            for (var i = 0; i < itemsControl.Items.Count; i++)
-                ApplyAlignmentRecursive(itemsControl.ContainerFromIndex(i) ?? itemsControl.Items[i]);
-        }
-    }
-
-    /// <summary>
-    /// Scrolls transcript to the bottom. Call this during streaming/generation.
-    /// Respects user scroll-away: if the user scrolled up, this is a no-op
-    /// until <see cref="ResetAutoScroll"/> is called.
-    /// Coalesced: multiple calls within the same frame produce one scroll.
-    /// </summary>
-    public void ScrollToEnd() => NotifyTranscriptContentChanged();
 
     /// <summary>
     /// Re-enters follow-tail mode and jumps to the newest visible content.
@@ -997,7 +878,7 @@ public class StrataChatShell : TemplatedControl
     /// </summary>
     public void NotifyTranscriptContentChanged()
     {
-        ExecuteScrollDecision(_scrollPolicy.OnContentChanged(CaptureMetrics(), markAsUnseen: true));
+        ExecuteScrollDecision(_scrollPolicy.OnContentChanged(markAsUnseen: true));
         RefreshScrollPolicyState();
     }
 
@@ -1006,16 +887,18 @@ public class StrataChatShell : TemplatedControl
     /// </summary>
     public void NotifyTranscriptLayoutChanged()
     {
-        ExecuteScrollDecision(_scrollPolicy.OnContentChanged(CaptureMetrics(), markAsUnseen: false));
+        ExecuteScrollDecision(_scrollPolicy.OnContentChanged(markAsUnseen: false));
         RefreshScrollPolicyState();
     }
 
     /// <summary>
     /// Preserves the reader's visual position when content strictly above the viewport changes height.
+    /// An <see cref="IStrataTranscriptViewport"/> handles this itself, including changes to the header.
     /// </summary>
     public void CompensateForContentAbove(double delta)
     {
-        ExecuteScrollDecision(_scrollPolicy.OnContentAboveViewportResized(delta));
+        if (LogicalTranscript is null)
+            ExecuteScrollDecision(_scrollPolicy.OnContentAboveViewportResized(delta));
     }
 
     private void ExecuteScrollDecision(ChatScrollDecision decision)
@@ -1023,7 +906,10 @@ public class StrataChatShell : TemplatedControl
         switch (decision.Action)
         {
             case ChatScrollAction.ScrollToBottom:
-                QueueScrollToEnd(decision.Generation);
+                if (Transcript is IStrataTranscriptViewport viewport)
+                    viewport.RequestFollow();
+                else
+                    QueueScrollToEnd(decision.Generation);
                 break;
             case ChatScrollAction.CompensateViewport:
                 QueueViewportCompensation(decision);
@@ -1102,6 +988,8 @@ public class StrataChatShell : TemplatedControl
 
     private bool CanApplyFollowDecision(long generation) =>
         _scrollViewer is not null
+        && LogicalTranscript is null
+        && this.IsAttachedToVisualTree()
         && generation == _scrollPolicy.Generation
         && IsFollowingTail;
 
@@ -1109,6 +997,17 @@ public class StrataChatShell : TemplatedControl
     {
         if (_scrollViewer is null)
             return;
+
+        if (Transcript is IStrataTranscriptViewport)
+        {
+            // The native presenter forwards Offset on this stack. Never mask input through
+            // Loaded: a wheel tick or gesture can arrive before the next layout.
+            var previous = _isProgrammaticScroll;
+            _isProgrammaticScroll = true;
+            try { apply(_scrollViewer); }
+            finally { _isProgrammaticScroll = previous; }
+            return;
+        }
 
         _isProgrammaticScroll = true;
         var releaseVersion = ++_programmaticScrollReleaseVersion;
@@ -1122,12 +1021,6 @@ public class StrataChatShell : TemplatedControl
                 _isProgrammaticScroll = false;
         }, DispatcherPriority.Loaded);
     }
-
-    /// <summary>
-    /// Resets the user-scrolled-away flag so auto-scroll resumes.
-    /// Call this when the user sends a new message.
-    /// </summary>
-    public void ResetAutoScroll() => EnterFollowTailMode();
 
     public void ScrollToVerticalOffset(double verticalOffset)
     {
@@ -1147,6 +1040,16 @@ public class StrataChatShell : TemplatedControl
         return true;
     }
 
+    internal void OnViewportInput(bool reachedEnd)
+    {
+        if (_isProgrammaticScroll) return;
+        MarkTranscriptScrollingActive();
+        _scrollPolicy.OnViewportInput(reachedEnd);
+        RefreshScrollPolicyState();
+    }
+
+    internal void OnViewportFollowed() => _scrollPolicy.OnBottomLanded(CaptureMetrics());
+
     private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
         if (_scrollViewer is null)
@@ -1154,6 +1057,12 @@ public class StrataChatShell : TemplatedControl
 
         UpdateScrollToBottomButtonVisibility();
         UpdateChromeContentState();
+        if (Transcript is IStrataTranscriptViewport)
+        {
+            RaiseTranscriptViewportChanged();
+            return;
+        }
+
         // The initial Render/Loaded landing can precede markdown measurement or a composer's
         // height transition. Follow the resulting geometry even if Offset did not change, and
         // do not mistake a viewport expansion's upward clamp for the reader leaving the tail.
@@ -1190,6 +1099,12 @@ public class StrataChatShell : TemplatedControl
 
     private void OnUserWheelScroll(object? sender, PointerWheelEventArgs e)
     {
+        if (Transcript is IStrataTranscriptViewport)
+        {
+            if (sender == Transcript || e.Source == _scrollContentPresenter || e.Source == _scrollViewer)
+                OnBoundaryInput(-e.Delta.Y);
+            return;
+        }
         BeginUserScrollInput(leavesTail: e.Delta.Y > 0);
     }
 
@@ -1197,12 +1112,16 @@ public class StrataChatShell : TemplatedControl
     {
         if (!IsScrollbarInteraction(e.Source))
             return;
+        if (Transcript is IStrataTranscriptViewport && e.Source is Visual source
+            && source.FindAncestorOfType<ScrollViewer>() != _scrollViewer)
+            return;
 
         BeginUserScrollInput(leavesTail: true);
     }
 
     private void OnTranscriptKeyDown(object? sender, KeyEventArgs e)
     {
+        if (Transcript is IStrataTranscriptViewport) return;
         var isPageScroll = e.Key is Key.PageUp or Key.PageDown;
         var isScrollbarScroll = IsScrollbarInteraction(e.Source)
             && e.Key is Key.Up or Key.Down or Key.Home or Key.End;
@@ -1214,7 +1133,22 @@ public class StrataChatShell : TemplatedControl
 
     private void OnTranscriptScrollGesture(object? sender, ScrollGestureEventArgs e)
     {
+        if (Transcript is IStrataTranscriptViewport)
+        {
+            if (sender == Transcript || e.Source == _scrollContentPresenter || e.Source == _scrollViewer)
+                OnBoundaryInput(e.Delta.Y);
+            return;
+        }
         BeginUserScrollInput(leavesTail: e.Delta.Y < -ChatScrollPolicy.FractionalEpsilon);
+    }
+
+    // The presenter does not set Offset at a hard stop. A deliberate push there still
+    // supersedes a pending jump, unlike a wheel event consumed by a nested scroller.
+    internal void OnBoundaryInput(double delta)
+    {
+        if (ExtentHeight <= ViewportHeight || delta == 0) return;
+        if (delta < 0 && VerticalOffset == 0 || delta > 0 && CurrentDistanceFromBottom == 0)
+            OnViewportInput(reachedEnd: delta > 0);
     }
 
     private void BeginUserScrollInput(bool leavesTail)
@@ -1259,160 +1193,6 @@ public class StrataChatShell : TemplatedControl
 
         _isTranscriptScrolling = isScrolling;
         PseudoClasses.Set(":scrolling", isScrolling);
-        ApplyTranscriptScrollingState(isScrolling);
-    }
-
-    private void ApplyTranscriptScrollingState(bool isScrolling)
-    {
-        // Walk children and set IsHostScrolling on each StrataChatMessage.
-        // The handler avoids pseudo-class changes (which trigger InvalidateMeasure)
-        // and only toggles IsHitTestVisible on the message bubble.
-        var itemsControl = Transcript as ItemsControl;
-        if (itemsControl is not null)
-        {
-            if (itemsControl.ItemsPanelRoot is Panel itemsHostPanel)
-            {
-                foreach (var child in itemsHostPanel.Children)
-                {
-                    ReleaseScrollingRenderHint(child);
-                    if (!TryApplyScrollingStateFlatScan(child, isScrolling))
-                        ApplyScrollingStateRecursive(child, isScrolling);
-                }
-                return;
-            }
-            return;
-        }
-
-        if (Transcript is Panel panel)
-        {
-            foreach (var child in panel.Children)
-            {
-                ReleaseScrollingRenderHint(child);
-                if (!TryApplyScrollingStateFlatScan(child, isScrolling))
-                    ApplyScrollingStateRecursive(child, isScrolling);
-            }
-            return;
-        }
-
-        ApplyScrollingStateRecursive(Transcript, isScrolling);
-    }
-
-    // NOTE: transcript containers must never be given a BitmapCache.
-    //
-    // Rasterizing each visible container into a cached bitmap while the transcript scrolls looks like
-    // a win, but on Windows every cached visual becomes a composition-level offscreen render target
-    // (Avalonia's ServerCompositionVisualCache -> CreateOffscreenRenderTarget). With the Skia OpenGL
-    // backend (ANGLE by default, and WGL) that lands in GlSkiaGpu.TryCreateSurface -> FboSkiaSurface,
-    // which allocates raw GL objects (texture + stencil renderbuffer) that are unbudgeted — invisible
-    // to SkiaOptions.MaxGpuResourceSizeBytes — and have no finalizer. The transcript re-sizes and
-    // re-hints its containers continuously while scrolling, so those surfaces churned faster than they
-    // were reclaimed and leaked GPU/committed memory at roughly 20 MB/s: a 3-minute scroll took the
-    // process from 14 MB to 3.8 GB of GPU memory with the managed heap completely flat. That is what
-    // eventually killed the app, either as an OutOfMemoryException on the compositor thread or as an
-    // access violation inside gr_direct_context_flush_and_submit once a GPU allocation failed.
-    //
-    // Measurement also showed the cache was never actually buying responsiveness: with it removed the
-    // transcript-scroll UI latency improved across the board (p95 44.0 -> 37.4 ms, p99 86.3 -> 68.2 ms,
-    // worst stall 785.8 -> 332.4 ms, jank frames 34 -> 14, freezes 9 -> 4). Scroll simplification is
-    // handled by StrataChatMessage.IsHostScrolling instead, which costs no GPU memory.
-    private static void ReleaseScrollingRenderHint(Control container)
-    {
-        if (container.CacheMode is not null)
-            container.CacheMode = null;
-    }
-
-    /// <summary>
-    /// Fast non-recursive scan for StrataChatMessage inside a single container.
-    /// Handles the common case of ContentPresenter wrapping a message control
-    /// without the overhead of a full recursive tree walk.
-    /// </summary>
-    private static bool TryApplyScrollingStateFlatScan(Control container, bool isScrolling)
-    {
-        // Direct message
-        if (container is StrataChatMessage message)
-        {
-            if (message.IsHostScrolling != isScrolling)
-                message.IsHostScrolling = isScrolling;
-            return true;
-        }
-
-        // ContentPresenter wrapping a message (ItemsControl container)
-        if (container is ContentPresenter cp)
-        {
-            if (cp.Content is StrataChatMessage cpMsg)
-            {
-                if (cpMsg.IsHostScrolling != isScrolling)
-                    cpMsg.IsHostScrolling = isScrolling;
-                return true;
-            }
-            // Content might be a non-message control (StrataThink, etc.) — skip
-            return false;
-        }
-
-        return false;
-    }
-
-    private static void ApplyScrollingStateToItems(IList? items, bool isScrolling)
-    {
-        if (items is null || items.Count == 0)
-            return;
-
-        for (var i = 0; i < items.Count; i++)
-        {
-            if (items[i] is Control control)
-            {
-                ReleaseScrollingRenderHint(control);
-                if (TryApplyScrollingStateFlatScan(control, isScrolling))
-                    continue;
-            }
-
-            ApplyScrollingStateRecursive(items[i], isScrolling);
-        }
-    }
-
-    private static bool AreAllControls(IList? items)
-    {
-        if (items is null || items.Count == 0)
-            return false;
-
-        for (var i = 0; i < items.Count; i++)
-        {
-            if (items[i] is not Control)
-                return false;
-        }
-
-        return true;
-    }
-
-    private static void ApplyScrollingStateRecursive(object? node, bool isScrolling)
-    {
-        if (node is null)
-            return;
-
-        if (node is StrataChatMessage message)
-        {
-            if (message.IsHostScrolling != isScrolling)
-                message.IsHostScrolling = isScrolling;
-            return;
-        }
-
-        if (node is ContentControl contentControl)
-        {
-            ApplyScrollingStateRecursive(contentControl.Content, isScrolling);
-            return;
-        }
-
-        if (node is Decorator decorator)
-        {
-            ApplyScrollingStateRecursive(decorator.Child, isScrolling);
-            return;
-        }
-
-        if (node is Panel panel)
-        {
-            foreach (var child in panel.Children)
-                ApplyScrollingStateRecursive(child, isScrolling);
-        }
     }
 
     private static bool IsLikelyLayoutDrivenOffsetChange(ScrollChangedEventArgs e, double absoluteOffsetDeltaY)
@@ -1436,7 +1216,9 @@ public class StrataChatShell : TemplatedControl
     private void UpdateScrollToBottomButtonVisibility()
     {
         var shouldShow = _scrollViewer is not null
-            && DistanceFromBottom(_scrollViewer) > ChatScrollPolicy.DefaultBottomTolerance;
+            && (Transcript is IStrataTranscriptViewport
+                ? !IsFollowingTail && (HasNewContent || DistanceFromBottom(_scrollViewer) > 0)
+                : DistanceFromBottom(_scrollViewer) > ChatScrollPolicy.DefaultBottomTolerance);
 
         PseudoClasses.Set(":show-scroll-to-bottom", shouldShow);
     }
@@ -1498,6 +1280,8 @@ public class StrataChatShell : TemplatedControl
         PseudoClasses.Set(":pulse-new-content", hasNew && IsStreaming);
 
         HasNewContent = hasNew;
+        if (Transcript is IStrataTranscriptViewport)
+            UpdateScrollToBottomButtonVisibility();
     }
 
     private void OnScrollToBottomButtonClick(object? sender, RoutedEventArgs e)

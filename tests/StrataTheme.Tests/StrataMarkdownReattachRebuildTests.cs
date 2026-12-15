@@ -19,6 +19,34 @@ public class StrataMarkdownReattachRebuildTests
         _fixture = fixture;
     }
 
+    [Fact]
+    public async Task Navigation_PreparesOnlyTheAttachedTargetBeforeItsScheduledRebuild()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var target = new StrataMarkdown { Markdown = "Before", FontSize = 14, StreamingRebuildThrottleMs = 100_000 };
+            var other = new StrataMarkdown { Markdown = "Other", FontSize = 14, StreamingRebuildThrottleMs = 100_000 };
+            var window = new Window { Width = 400, Height = 300, Content = new StackPanel { Children = { target, other } } };
+            window.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                target.Markdown = "Updated target";
+                other.Markdown = "Still pending";
+                var before = StrataMarkdown.CaptureDiagnostics().RebuildCount;
+                target.PrepareForNavigation();
+                var text = Assert.Single(target.GetLogicalDescendants().OfType<SelectableTextBlock>());
+                Assert.Equal("Updated target", text.Text);
+                Assert.True(text.Bounds.Height > 0);
+                target.PrepareForNavigation();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(before + 1, StrataMarkdown.CaptureDiagnostics().RebuildCount);
+                Assert.Equal("Other", Assert.Single(other.GetLogicalDescendants().OfType<SelectableTextBlock>()).Text);
+            }
+            finally { window.Close(); }
+        });
+    }
+
     // Regression guard for a retain-detach blank-content bug found in multi-model code review.
     //
     // When RetainContentOnDetach is true, OnDetachedFromVisualTree cancels the pending delayed

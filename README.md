@@ -349,6 +349,13 @@ User-message side actions retain their labelled hover, keyboard-focus, and touch
 The overflow menu reuses the message context menu, including formatted copy and optional
 branching (`CanFork`). Copy briefly shows a confirmation checkmark.
 
+For a fixed-role desktop transcript that edits in its composer, use the
+`StrataChatMessage.Prompt` (compact user metadata) and `StrataChatMessage.Answer` themes.
+They inherit the same bubble and action states, without creating the inline editor or
+both label and icon variants in every row. Use the default theme for changing roles,
+inline editing or status footers. `StrataChatMessage.Hosted` is for hosts that supply
+their own actions as well as their own editor.
+
 The floating Reply pill over selected text fades out in place when the selection is dismissed.
 Its placement anchor is released only after the popup host closes; selecting another excerpt
 during the exit keeps the new selection's position and quote.
@@ -769,6 +776,25 @@ Avalonia editor instead; restore the property when native input can be presented
 The transcript in `StrataChatShell` respects the standard attached
 `ScrollViewer.VerticalScrollBarVisibility` property. It defaults to `Auto`; use `Hidden`
 for a touch canvas without rails while keeping scrolling enabled.
+
+For a virtualized transcript, an `IStrataTranscriptViewport` becomes the scroll presenter's
+direct child. Report offsets, extent and the full viewport in DIPs; apply `ChromeInsets`
+inside the viewport rather than wrapping the panel in another presenter. The panel owns
+compensation when content above the reader changes. Implement `RequestFollow` by invalidating
+layout and consulting `IsFollowingTail` at measure time, not by capturing an offset. Lumi
+reports actual movement via the internal `OnViewportInput` hook, never compensated offsets.
+Use `ScrollGeneration` to abandon stale asynchronous navigation. A physical transcript still
+uses the shell's padding and role alignment. During mouse selection, a held pointer scrolls
+at the edge of the visible area, past any inner scroller that has reached its boundary.
+
+Both transcript paths use the shell's `:scrolling` state to suppress message hover
+effects and tooltip service, including for newly attached rows. The assistant footer remains
+interactive and the side tools reserve the same width throughout. Virtualized Markdown
+doesn't publish an empty initial presenter. Behind the initial reveal or off screen, the
+host may prepare its parsed groups in slices before publishing the row's height. No
+additional Markdown dispatcher runs that work. Source text, line height, copying and selection
+don't wait for syntax colors; changing the text, language or theme, or detaching the block,
+invalidates pending highlighting. Standalone `StrataCodeBlock` remains synchronous.
 
 Set `ExtendsTranscriptBehindChrome` to run the transcript edge to edge underneath the header
 and composer, which then float above it. The scroll content keeps measured margins so it rests

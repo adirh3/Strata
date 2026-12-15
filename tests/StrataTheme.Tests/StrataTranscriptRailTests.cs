@@ -41,6 +41,14 @@ public sealed class StrataTranscriptRailTests
     }
 
     [Fact]
+    public void DenseRailPointerMapsBackToExactDocumentPositionEvenInsideEitherEndOfTheThumb()
+    {
+        var layout = Long with { Extent = 4_000_000, ReadingInset = 96 };
+        foreach (var position in new[] { 0d, 45, 96, 98, 134567.125, layout.MaxOffset + 96, layout.Extent - 24, layout.Extent })
+            Assert.Equal(position, layout.PositionAt(layout.MarkY(position)), 6);
+    }
+
+    [Fact]
     public void ThumbKeepsAGraspableLengthAndDraggingItMapsBackToTheOffset()
     {
         var huge = Long with { Extent = 400_000 };
