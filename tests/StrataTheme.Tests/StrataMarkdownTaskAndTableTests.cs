@@ -171,8 +171,25 @@ public sealed class StrataMarkdownTaskAndTableTests(AvaloniaFixture fixture)
             Assert.Equal(2, CopyButtons().Length);
 
             var labels = InteractiveLabels.ForLanguage(language);
-            var label = copy.GetVisualDescendants().OfType<TextBlock>().Single();
-            Assert.Equal(labels["copy"], label.Text);
+            var chip = copy.GetVisualDescendants().OfType<Panel>().Single(panel => panel.Name == "PART_Chip");
+            Assert.Equal(24, chip.Bounds.Width, precision: 1);
+            Assert.Equal(24, chip.Bounds.Height, precision: 1);
+            Assert.Equal(labels["copy"], Avalonia.Automation.AutomationProperties.GetName(copy));
+            Assert.Equal(labels["copy"], ToolTip.GetTip(copy));
+            var icon = Assert.Single(copy.GetVisualDescendants().OfType<StrataLineIcon>());
+            Assert.Equal(StrataIcons.Copy.Bounds, icon.Data!.Bounds);
+
+            var quote = copy.GetVisualAncestors().OfType<Border>()
+                .First(border => border.Classes.Contains("strata-md-blockquote"));
+            var quoteText = quote.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
+            var textRect = new Rect(quoteText.Bounds.Size).TransformToAABB(quoteText.TransformToVisual(window)!.Value);
+            var chipRect = new Rect(chip.Bounds.Size).TransformToAABB(chip.TransformToVisual(window)!.Value);
+            Assert.False(textRect.Intersects(chipRect),
+                $"Quote text {textRect} overlaps the copy chip {chipRect}.");
+            if (language == "he")
+                Assert.True(chipRect.Right <= textRect.Left - 2, $"RTL copy chip {chipRect} should sit left of {textRect}.");
+            else
+                Assert.True(textRect.Right <= chipRect.Left - 2, $"LTR copy chip {chipRect} should sit right of {textRect}.");
 
             var center = copy.TranslatePoint(new Point(copy.Bounds.Width / 2, copy.Bounds.Height / 2), window)!.Value;
             if (touch)
@@ -186,7 +203,9 @@ public sealed class StrataMarkdownTaskAndTableTests(AvaloniaFixture fixture)
 
             Assert.Equal($"{plainGreeting}\n\n{body}\nThe preview is ready.",
                 (await window.Clipboard!.TryGetTextAsync())?.Replace("\r\n", "\n"));
-            Assert.Equal(labels["copied"], label.Text);
+            Assert.Contains("copied", copy.Classes);
+            Assert.Equal(StrataIcons.Check.Bounds, icon.Data!.Bounds);
+            Assert.Equal(labels["copied"], Avalonia.Automation.AutomationProperties.GetName(copy));
         }
         finally
         {

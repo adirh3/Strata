@@ -1335,64 +1335,62 @@ public partial class StrataMarkdown : ContentControl
         var textBlock = CreateRichText(text, _bodyFontSize, _bodyFontSize * TextLineHeightRatio, TextWrapping.Wrap);
         textBlock.Classes.Add("strata-md-paragraph");
         var labels = InteractiveLabels.Current;
-        var icon = new StrataLineIcon
-        {
-            Data = StrataIcons.Copy,
-            Width = 14,
-            Height = 14,
-            StrokeThickness = 1.7,
-        };
-        var label = new TextBlock { Text = labels["copy"], VerticalAlignment = VerticalAlignment.Center };
+        var copyLabel = labels["copy"];
+        var copiedLabel = labels["copied"];
         var copy = new Button
         {
             Name = "PART_CopyQuoteButton",
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { icon, label } },
             HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
             Cursor = HandCursorLazy.Value,
         };
-        copy.Classes.Add("subtle");
         copy.Classes.Add("strata-md-quote-copy");
-        AutomationProperties.SetName(copy, labels["copy"]);
-        var statusVersion = 0;
+        var feedback = new CopyFeedback(copy, new StrataLineIcon
+        {
+            Width = 14,
+            Height = 14,
+            StrokeThickness = 1.7,
+        }, copyLabel, copiedLabel);
+        ToolTip.SetTip(copy, copyLabel);
+        AutomationProperties.SetName(copy, copyLabel);
         copy.Click += async (_, _) =>
         {
-            var version = ++statusVersion;
             var clipboard = TopLevel.GetTopLevel(copy)?.Clipboard;
-            var status = labels["clipboardUnavailable"];
-            var copied = false;
-            if (clipboard is not null)
+            string? failure = null;
+            if (clipboard is null)
+            {
+                failure = labels["clipboardUnavailable"];
+            }
+            else
             {
                 var content = StrataTextSelection.CleanSelectionText(StrataTextSelection.GetSelectableText(textBlock));
                 using var data = ChatClipboardData.CreateText(content);
                 try
                 {
                     await clipboard.SetDataAsync(data);
-                    status = labels["copied"];
-                    copied = true;
                 }
                 catch (Exception ex)
                 {
                     Debug.WriteLine($"Failed to copy markdown quote to clipboard: {ex}");
-                    status = labels["copyFailed"];
+                    failure = labels["copyFailed"];
                 }
             }
 
-            if (version != statusVersion)
-                return;
-            label.Text = status;
-            icon.Data = copied ? StrataIcons.Check : StrataIcons.Copy;
-            await Task.Delay(1200);
-            if (version == statusVersion)
-            {
-                label.Text = labels["copy"];
-                icon.Data = StrataIcons.Copy;
-            }
+            await feedback.ShowAsync(failure);
         };
+
+        var textHost = WrapWithCodeLayer(textBlock);
+        textHost.Margin = new Thickness(0, 0, 28, 0);
+        textHost.VerticalAlignment = VerticalAlignment.Center;
+
+        var layout = new Grid();
+        layout.Children.Add(textHost);
+        layout.Children.Add(copy);
 
         var border = new MarkdownQuoteBorder(textBlock)
         {
             Name = "MarkdownQuote",
-            Child = new StackPanel { Spacing = 4, Children = { copy, WrapWithCodeLayer(textBlock) } },
+            Child = layout,
             FlowDirection = textBlock.FlowDirection,
         };
         border.Classes.Add("strata-md-blockquote");
@@ -3990,6 +3988,61 @@ public partial class StrataMarkdown : ContentControl
         public SelectableTextBlock TextBlock { get; } = textBlock;
     }
 
+    private sealed class CopyFeedback
+    {
+        private readonly Button _button;
+        private readonly StrataLineIcon _icon;
+        private readonly TextBlock _status;
+        private readonly string? _copyLabel;
+        private readonly string? _copiedLabel;
+        private int _version;
+
+        public CopyFeedback(Button button, StrataLineIcon icon, string? copyLabel = null, string? copiedLabel = null)
+        {
+            _button = button;
+            _icon = icon;
+            _copyLabel = copyLabel;
+            _copiedLabel = copiedLabel;
+            _icon.Data = StrataIcons.Copy;
+            _status = new TextBlock
+            {
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsVisible = false,
+            };
+            button.Content = new Panel { Children = { _icon, _status } };
+        }
+
+        public async Task ShowAsync(string? failure)
+        {
+            var version = ++_version;
+            _icon.Data = failure is null ? StrataIcons.Check : StrataIcons.Copy;
+            _icon.IsVisible = failure is null;
+            _status.Text = failure;
+            _status.IsVisible = failure is not null;
+            _button.Classes.Set("copied", failure is null);
+            var activeLabel = failure ?? _copiedLabel;
+            if (activeLabel is not null)
+            {
+                AutomationProperties.SetName(_button, activeLabel);
+                ToolTip.SetTip(_button, activeLabel);
+            }
+            await Task.Delay(1200);
+            if (version == _version)
+            {
+                _icon.Data = StrataIcons.Copy;
+                _icon.IsVisible = true;
+                _status.IsVisible = false;
+                _button.Classes.Remove("copied");
+                if (_copyLabel is not null)
+                {
+                    AutomationProperties.SetName(_button, _copyLabel);
+                    ToolTip.SetTip(_button, _copyLabel);
+                }
+            }
+        }
+    }
+
     /// <summary>How a table is laid out: for a pointer, or for touch, in a message or on a screen of its own.</summary>
     private enum TablePresentation
     {
@@ -4645,46 +4698,6 @@ public partial class StrataMarkdown : ContentControl
         /// What a copy button says once used: a tick in the success colour once copied; a failure says so in words,
         /// in place of the icon.
         /// </summary>
-        private sealed class CopyFeedback
-        {
-            private readonly Button _button;
-            private readonly StrataLineIcon _icon;
-            private readonly TextBlock _status;
-            private int _version;
-
-            public CopyFeedback(Button button, StrataLineIcon icon)
-            {
-                _button = button;
-                _icon = icon;
-                _icon.Data = StrataIcons.Copy;
-                _status = new TextBlock
-                {
-                    FontSize = 11.5,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    IsVisible = false,
-                };
-                button.Content = new Panel { Children = { _icon, _status } };
-            }
-
-            public async Task ShowAsync(string? failure)
-            {
-                var version = ++_version;
-                _icon.Data = failure is null ? StrataIcons.Check : StrataIcons.Copy;
-                _icon.IsVisible = failure is null;
-                _status.Text = failure;
-                _status.IsVisible = failure is not null;
-                _button.Classes.Set("copied", failure is null);
-                await Task.Delay(1200);
-                if (version == _version)
-                {
-                    _icon.Data = StrataIcons.Copy;
-                    _icon.IsVisible = true;
-                    _status.IsVisible = false;
-                    _button.Classes.Remove("copied");
-                }
-            }
-        }
-
         public string MarkdownText => BuildTableMarkdownForClipboard(_headers, _rows);
 
         private static string BuildTableMarkdownForClipboard(string[] headers, IReadOnlyList<string[]> rows)

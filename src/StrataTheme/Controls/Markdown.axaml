@@ -31,16 +31,82 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
     <Setter Property="BorderThickness" Value="3,0,0,0" />
     <Setter Property="Background" Value="{DynamicResource Brush.Surface1}" />
-    <Setter Property="CornerRadius" Value="2" />
-    <Setter Property="Padding" Value="12,6,8,6" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="12,7,8,7" />
     <Setter Property="Margin" Value="0,2,0,2" />
   </Style>
 
+  <!-- Quiet icon-only copy chip tucked into the blockquote's top-trailing corner.
+       The visual chip stays compact even when a touch host expands the button's hit target. -->
   <Style Selector=":is(controls|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy">
-    <Setter Property="MinHeight" Value="{DynamicResource Size.ControlHeightS}" />
-    <Setter Property="Padding" Value="{DynamicResource Padding.ControlH}" />
-    <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+    <Setter Property="MinWidth" Value="24" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Margin" Value="0,-3,-4,-3" />
+    <Setter Property="Padding" Value="5,0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="Opacity" Value="0.55" />
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Panel Background="Transparent">
+          <Panel Name="PART_Chip"
+                 MinWidth="24"
+                 Height="24"
+                 HorizontalAlignment="Right"
+                 VerticalAlignment="Top">
+            <Border Background="{TemplateBinding Background}" CornerRadius="6" />
+            <Border Name="PART_Tint" CornerRadius="6" Background="Transparent" />
+            <Border Name="PART_FocusRing"
+                    CornerRadius="6"
+                    BorderThickness="{DynamicResource Stroke.FocusRing}"
+                    BorderBrush="Transparent"
+                    IsHitTestVisible="False" />
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              Padding="{TemplateBinding Padding}"
+                              HorizontalContentAlignment="Center"
+                              VerticalContentAlignment="Center" />
+          </Panel>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" Easing="CubicEaseOut" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.12" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+  <Style Selector=":is(controls|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+
+  <Style Selector=":is(controls|StrataMarkdown) :is(Border)#MarkdownQuote.strata-md-blockquote:pointerover Button#PART_CopyQuoteButton.strata-md-quote-copy,
+                   :is(controls|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy:focus-visible,
+                   :is(controls|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy.copied">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+
+  <Style Selector=":is(controls|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy:pointerover,
+                   :is(controls|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy:focus-visible">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <Style Selector=":is(controls|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy:pointerover /template/ Border#PART_Tint">
+    <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+  </Style>
+
+  <Style Selector=":is(controls|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy:pressed /template/ Border#PART_Tint">
+    <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+  </Style>
+
+  <Style Selector=":is(controls|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy:focus-visible /template/ Border#PART_FocusRing">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentGradient}" />
+  </Style>
+
+  <Style Selector=":is(controls|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy.copied">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
   </Style>
 
   <Style Selector=":is(controls|StrataMarkdown) Button.strata-md-link">
