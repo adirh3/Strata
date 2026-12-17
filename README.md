@@ -16,7 +16,7 @@ Strata UI prioritizes readability, consistency, and accessible contrast across L
 Or, if published as a NuGet package:
 
 ```xml
-<PackageReference Include="StrataUI.Theme" Version="0.3.85" />
+<PackageReference Include="StrataUI.Theme" Version="0.3.86" />
 ```
 
 ### 2. Apply the theme in `App.axaml`
@@ -541,9 +541,15 @@ the web themselves (a phone showing a computer's answers) also sets
 `StrataInteractiveBlock.ExplorerPictureLoader`: the control then asks it for each option's picture
 bytes instead of loading them (the host finds the option's own image, else its link's preview while
 `ShowsLinkPreviews` is on) and decodes them as it decodes any picture, reading no pages or pictures
-itself. View, sort, search, filters, and
-picks are saved state; the open
-detail page or comparison is not. Actions are `use` (the picked options), `compare` (from the
+itself. View, sort, search, filters,
+picks (`SelectedIds`, any number) and decisions (`ItemActions`) are saved state; the open
+detail page or comparison is not. An explorer may offer per-option decisions: `actions` (up to 8,
+each an `id` and short `label`) apply to every option unless an item carries its own `actions`
+(an empty list offers none). They show as chips on cards, rows, the detail page and the
+comparison; choosing one also picks its option, and unpicking an option drops its decision. The
+comparison holds up to `InteractiveExplorerModel.MaxCompared` (4) picks; with more picked, its
+button stays visible but disabled and the status says why. Actions are `use` (the picked options,
+each with its chosen decision and a JSON map of option id to action id), `compare` (from the
 comparison), and `more` (offered when filters leave two or fewer options; it sends the filters).
 Model-facing text keeps invariant numbers with their units; receipts and copy use the culture.
 

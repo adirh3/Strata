@@ -22,6 +22,8 @@ public partial class StrataInteractiveBlock
 
     private sealed record ExplorerToggleEntry(string Id, ToggleButton Toggle, Control? Host, string Owner);
 
+    private sealed record ExplorerActionChip(string ItemId, string ActionId, ToggleButton Chip, string Owner);
+
     /// <summary>
     /// Whether an option without its own picture shows its link's preview: the picture its page
     /// shows when shared (its Open Graph or Twitter image), read from the page as messaging apps do.
@@ -50,7 +52,6 @@ public partial class StrataInteractiveBlock
     private string? _explorerFocus;
     private bool _explorerFiltersOpen;
     private bool _explorerDifferencesOnly;
-    private string? _explorerNotice;
     // A link preview arrived, so the options make room for pictures.
     private bool _explorerMediaFound;
     private readonly Dictionary<string, System.Threading.Tasks.Task<Avalonia.Media.Imaging.Bitmap?>> _explorerImages =
@@ -62,6 +63,9 @@ public partial class StrataInteractiveBlock
     private Control? _explorerBrowse;
     private TextBlock? _explorerCount;
     private readonly List<ExplorerToggleEntry> _explorerToggles = [];
+    private readonly List<ExplorerActionChip> _explorerActionChips = [];
+    // The detail page's running count of picked options.
+    private TextBlock? _explorerSelectedCount;
     private bool _explorerSyncing;
     private DispatcherTimer? _explorerCommitTimer;
     private double _explorerWidth = 720;
@@ -87,6 +91,8 @@ public partial class StrataInteractiveBlock
         if (!_explorer.HasMedia && !_explorerMediaFound && ShowsLinkPreviews)
             _explorerMediaFound = explorer.Items.Any(item => HasKnownLinkPicture(item.Url));
         _explorerToggles.Clear();
+        _explorerActionChips.Clear();
+        _explorerSelectedCount = null;
         _explorerCards.Clear();
         _explorerRows.Clear();
         _explorerRowsSignature = null;
@@ -116,7 +122,10 @@ public partial class StrataInteractiveBlock
             decide.IsVisible &= comparing;
             use.Classes.Set("accent", !comparing);
             compare.IsVisible = !comparing && count > 0;
-            compare.IsEnabled = count >= 2;
+            // Picking has no limit; only the side-by-side view holds a few.
+            compare.IsEnabled = count is >= 2 and <= InteractiveExplorerModel.MaxCompared;
+            ToolTip.SetTip(compare, count > InteractiveExplorerModel.MaxCompared
+                ? _labels.Format("compareTooMany", InteractiveExplorerModel.MaxCompared) : null);
             var label = count >= 2 ? _labels.Format("compareCount", count) : _labels["compare"];
             compare.Content = InteractiveIcons.Labeled(InteractiveIcons.Compare, label);
             AutomationProperties.SetName(compare, label);
@@ -162,6 +171,7 @@ public partial class StrataInteractiveBlock
         _explorerRows.Clear();
         _explorerRowsSignature = null;
         _explorerToggles.RemoveAll(entry => entry.Owner is "card" or "row");
+        _explorerActionChips.RemoveAll(entry => entry.Owner is "card" or "row");
         _explorerGrid?.Children.Clear();
         // The thumbnail column narrows the table.
         LayoutExplorer(_explorerWidth);
@@ -180,7 +190,7 @@ public partial class StrataInteractiveBlock
         if (_explorer is null || _explorerStage is null)
             return;
         CommitTypedEdit();
-        if (mode == ExplorerMode.Compare && _state.SelectedIds.Count < 2
+        if (mode == ExplorerMode.Compare && _state.SelectedIds.Count is < 2 or > InteractiveExplorerModel.MaxCompared
             || mode == ExplorerMode.Detail && FindExplorerItem(_explorerFocus) is null)
             mode = ExplorerMode.Browse;
         var previous = _explorerMode;
@@ -188,6 +198,8 @@ public partial class StrataInteractiveBlock
         var hadFocus = _explorerStage.IsKeyboardFocusWithin;
         _explorerMode = mode;
         _explorerToggles.RemoveAll(entry => entry.Owner == "view");
+        _explorerActionChips.RemoveAll(entry => entry.Owner is "detail" or "compare");
+        _explorerSelectedCount = null;
         _explorerStage.Children.Clear();
         _explorerBuiltWidth = _explorerWidth;
 
@@ -277,26 +289,15 @@ public partial class StrataInteractiveBlock
 
     private string? ExplorerStatus()
     {
-        if (_explorerNotice is { } notice)
-            return notice;
         if (_explorerMode == ExplorerMode.Compare || _explorer is null)
             return null;
         var count = _state.SelectedIds.Count;
-        return count > 0 ? _labels.Format("selected", count)
-            : _explorer.Definition.Items.Count >= 2 ? _labels.Format("compareHint", InteractiveExplorerModel.MaxSelected) : null;
-    }
-
-    private void ShowExplorerNotice(string notice)
-    {
-        _explorerNotice = notice;
-        UpdateActions();
-        DispatcherTimer.RunOnce(() =>
-        {
-            if (_explorerNotice != notice)
-                return;
-            _explorerNotice = null;
-            UpdateActions();
-        }, TimeSpan.FromSeconds(3), DispatcherPriority.Normal);
+        if (count == 0)
+            return _explorer.Definition.Items.Count >= 2 ? _labels.Format("compareHint", InteractiveExplorerModel.MaxCompared) : null;
+        var selected = _labels.Format("selected", count);
+        return count > InteractiveExplorerModel.MaxCompared
+            ? selected + " \u00b7 " + _labels.Format("compareTooMany", InteractiveExplorerModel.MaxCompared)
+            : selected;
     }
 
     // ── Selection ──
@@ -305,25 +306,44 @@ public partial class StrataInteractiveBlock
     {
         if (selected == _state.SelectedIds.Contains(id))
             return;
-        if (selected && _state.SelectedIds.Count >= InteractiveExplorerModel.MaxSelected)
-        {
-            ShowExplorerNotice(_labels.Format("compareLimit", InteractiveExplorerModel.MaxSelected));
-            SyncExplorerSelection();
-            return;
-        }
         if (selected)
             _state.SelectedIds.Add(id);
         else
+        {
             _state.SelectedIds.Remove(id);
+            // A decision belongs to a picked option.
+            _state.ItemActions.Remove(id);
+        }
         SyncExplorerSelection();
         CommitState();
         if (_explorerMode == ExplorerMode.Compare)
             ShowExplorer(ExplorerMode.Compare, animate: _state.SelectedIds.Count < 2);
     }
 
+    /// <summary>Chooses an option's decision, picking the option too, or clears it when <paramref name="actionId"/> is null.</summary>
+    private void SetExplorerAction(string id, string? actionId)
+    {
+        if (actionId is null)
+        {
+            if (!_state.ItemActions.Remove(id))
+                return;
+        }
+        else
+        {
+            if (_state.ItemActions.GetValueOrDefault(id) == actionId)
+                return;
+            _state.ItemActions[id] = actionId;
+            if (!_state.SelectedIds.Contains(id))
+                _state.SelectedIds.Add(id);
+        }
+        SyncExplorerSelection();
+        CommitState();
+    }
+
     private void ClearExplorerSelection()
     {
         _state.SelectedIds.Clear();
+        _state.ItemActions.Clear();
         SyncExplorerSelection();
         CommitState();
         if (_explorerMode == ExplorerMode.Compare)
@@ -343,8 +363,20 @@ public partial class StrataInteractiveBlock
                 if (entry.Toggle.Classes.Contains("explorer-compare-wide"))
                     SetWideToggleContent(entry.Toggle, on);
             }
+            foreach (var chip in _explorerActionChips)
+                chip.Chip.IsChecked = _state.ItemActions.GetValueOrDefault(chip.ItemId) == chip.ActionId;
+            UpdateExplorerSelectedCount();
         }
         finally { _explorerSyncing = false; }
+    }
+
+    private void UpdateExplorerSelectedCount()
+    {
+        if (_explorerSelectedCount is not { } text)
+            return;
+        var count = _state.SelectedIds.Count;
+        text.Text = count > 0 ? _labels.Format("selected", count) : null;
+        text.IsVisible = count > 0;
     }
 
     // ── Layout ──

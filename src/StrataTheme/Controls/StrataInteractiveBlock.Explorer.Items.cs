@@ -178,6 +178,8 @@ public partial class StrataInteractiveBlock
             footer.Children.Add(figures);
         if (ExplorerSpecs(item) is { } specs)
             footer.Children.Add(specs);
+        if (ExplorerActionChips(item, "card") is { } decisions)
+            footer.Children.Add(decisions);
         Grid.SetRow(footer, 2);
         info.Children.Add(footer);
         Grid.SetRow(info, 1);
@@ -231,6 +233,7 @@ public partial class StrataInteractiveBlock
         {
             _explorerRows.Clear();
             _explorerToggles.RemoveAll(entry => entry.Owner == "row");
+            _explorerActionChips.RemoveAll(entry => entry.Owner == "row");
             _explorerRowsSignature = signature;
             table.Children.Clear();
         }
@@ -354,6 +357,11 @@ public partial class StrataInteractiveBlock
         }
         if (second.Children.Count > 0)
             name.Children.Add(second);
+        if (ExplorerActionChips(item, "row") is { } decisions)
+        {
+            decisions.Margin = new Thickness(0, 4, 0, 0);
+            name.Children.Add(decisions);
+        }
         Grid.SetColumn(name, column++);
         grid.Children.Add(name);
 
@@ -535,7 +543,7 @@ public partial class StrataInteractiveBlock
             check.Classes.Add("explorer-compare-check");
             toggle.Content = new Panel { Children = { add, check } };
         }
-        AutomationProperties.SetName(toggle, _labels.Format("compareItem", item.Label));
+        AutomationProperties.SetName(toggle, _labels.Format("selectItem", item.Label));
         toggle.IsCheckedChanged += (_, _) =>
         {
             if (!_explorerSyncing)
@@ -549,7 +557,45 @@ public partial class StrataInteractiveBlock
 
     private void SetWideToggleContent(ToggleButton toggle, bool selected) =>
         toggle.Content = InteractiveIcons.Labeled(selected ? InteractiveIcons.Check : InteractiveIcons.Add,
-            _labels[selected ? "inComparison" : "addToCompare"]);
+            _labels[selected ? "optionSelected" : "selectOption"]);
+
+    /// <summary>
+    /// The option's decisions as chips, or null when it offers none. Choosing one also picks the option;
+    /// choosing it again clears the decision and leaves the option picked.
+    /// </summary>
+    private WrapPanel? ExplorerActionChips(InteractiveExplorerItem item, string owner)
+    {
+        var actions = _explorer!.ActionsFor(item);
+        if (actions.Count == 0)
+            return null;
+        var prefix = owner switch
+        {
+            "row" => "ExplorerRowAction_", "detail" => "ExplorerDetailAction_", "compare" => "ExplorerCompareAction_",
+            _ => "ExplorerAction_"
+        };
+        var chosen = _state.ItemActions.GetValueOrDefault(item.Id);
+        var chips = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Name = prefix + SafeName(item.Id) };
+        AutomationProperties.SetName(chips, _labels.Format("actionsFor", item.Label));
+        foreach (var action in actions)
+        {
+            var chip = new ToggleButton
+            {
+                Name = prefix + SafeName(item.Id) + "_" + SafeName(action.Id), Content = action.Label,
+                IsChecked = chosen == action.Id, Classes = { "interactive-chip", "explorer-action" }
+            };
+            AutomationProperties.SetName(chip, action.Label);
+            chip.IsCheckedChanged += (_, _) =>
+            {
+                if (!_explorerSyncing)
+                    SetExplorerAction(item.Id, chip.IsChecked == true ? action.Id : null);
+            };
+            // Like the pick toggle, a decision must not also open the card or row it sits on.
+            chip.Click += (_, args) => args.Handled = true;
+            _explorerActionChips.Add(new ExplorerActionChip(item.Id, action.Id, chip, owner));
+            chips.Children.Add(chip);
+        }
+        return chips;
+    }
 
     // ── Media ──
 

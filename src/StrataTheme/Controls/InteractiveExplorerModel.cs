@@ -88,13 +88,16 @@ public readonly record struct ExplorerSort(string AttributeId, bool Descending)
 /// <remarks>
 /// Saved state: <c>Values["view"]</c> (cards or table), <c>Values["sort"]</c>, <c>Values["query"]</c>,
 /// <c>Values["max:id"]</c>/<c>Values["min:id"]</c> bounds, <c>Choices[id]</c> chosen options
-/// (<c>["true"]</c> for a required feature) and <c>SelectedIds</c>, the options picked to compare.
+/// (<c>["true"]</c> for a required feature), <c>SelectedIds</c>, the options picked (any number; up to
+/// <see cref="MaxCompared"/> of them compare side by side), and <c>ItemActions</c>, a picked option's decision.
 /// </remarks>
 public sealed class InteractiveExplorerModel
 {
     public const int MaxItems = 40;
     public const int MaxAttributes = 12;
-    public const int MaxSelected = 4;
+    /// <summary>How many picked options the side-by-side comparison holds. Picking itself has no limit.</summary>
+    public const int MaxCompared = 4;
+    public const int MaxActions = 8;
     public const int MaxQueryLength = 200;
     private const int MaxChoiceOptions = 8;
     private const int MaxChoiceLength = 32;
@@ -235,7 +238,20 @@ public sealed class InteractiveExplorerModel
     public bool HasMedia { get; }
 
     /// <summary>Pictures make cards worth their room; many plain options read faster as a table.</summary>
-    public string DefaultView => !HasMedia && Attributes.Count >= 2 && Definition.Items.Count >= 7 ? "table" : "cards";
+    /// <remarks>Options with decisions open as cards, which have room for their actions.</remarks>
+    public string DefaultView => !HasMedia && !HasActions && Attributes.Count >= 2 && Definition.Items.Count >= 7 ? "table" : "cards";
+
+    /// <summary>Whether any option offers decisions.</summary>
+    public bool HasActions => Definition.Items.Any(item => ActionsFor(item).Count > 0);
+
+    /// <summary>The decisions an option offers: its own list, else the explorer's.</summary>
+    public IReadOnlyList<InteractiveExplorerAction> ActionsFor(InteractiveExplorerItem item) =>
+        item.Actions ?? Definition.Actions;
+
+    /// <summary>The option's chosen decision, or null when it has none.</summary>
+    public InteractiveExplorerAction? ChosenAction(InteractiveState state, InteractiveExplorerItem item) =>
+        state.ItemActions.TryGetValue(item.Id, out var id)
+            ? ActionsFor(item).FirstOrDefault(action => action.Id == id) : null;
 
     public string View(InteractiveState state) =>
         state.Values.GetValueOrDefault("view") is "cards" or "table" && Attributes.Count > 0
@@ -380,7 +396,12 @@ public sealed class InteractiveExplorerModel
 
     public void ValidateState(InteractiveState state)
     {
-        InteractiveDefinition.Require(state.SelectedIds.Count <= MaxSelected, "Compare up to four options at a time.");
+        foreach (var (id, actionId) in state.ItemActions)
+        {
+            var item = Definition.Items.FirstOrDefault(item => item.Id == id);
+            InteractiveDefinition.Require(item is not null && state.SelectedIds.Contains(id)
+                && ActionsFor(item).Any(action => action.Id == actionId), "Saved actions reference unknown options or actions.");
+        }
         foreach (var (key, value) in state.Values)
         {
             var valid = key switch

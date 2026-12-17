@@ -321,8 +321,12 @@ public sealed partial class InteractiveLabels
         ["searchChip"] = "\u201c{0}\u201d", ["noMatches"] = "No options match your filters.",
         ["fewMatches"] = "{0} of {1} options match your filters.", ["findMore"] = "Find more like these",
         ["explorerUse"] = "Continue with selected", ["decide"] = "Help me decide", ["compareCount"] = "Compare {0}",
-        ["compareHint"] = "Select up to {0} to compare", ["compareLimit"] = "You can compare up to {0} at a time.",
-        ["compareItem"] = "Compare {0}", ["addToCompare"] = "Add to compare", ["inComparison"] = "In comparison",
+        ["compareHint"] = "Select options to continue, or up to {0} to compare", ["compareTooMany"] = "Compare up to {0} at a time \u2014 deselect some to compare",
+
+        ["actionsFor"] = "Actions for {0}", ["action"] = "Action",
+
+        ["actionValue"] = "Action: {0}", ["itemAction"] = "{0}: {1}",
+        ["selectItem"] = "Select {0}", ["selectOption"] = "Select", ["optionSelected"] = "Selected",
         ["removeFromCompare"] = "Remove {0} from the comparison", ["comparingCount"] = "Comparing {0}",
         ["onlyDifferences"] = "Only differences", ["noDifferences"] = "These options match on every detail.",
         ["allOptions"] = "All options", ["openOption"] = "Open for details", ["itemPosition"] = "{0} of {1}",
@@ -592,8 +596,12 @@ public sealed partial class InteractiveLabels
         ["searchChip"] = "\"{0}\"", ["noMatches"] = "אין אפשרויות שתואמות למסננים שלך.",
         ["fewMatches"] = "{0} מתוך {1} אפשרויות תואמות למסננים שלך.", ["findMore"] = "חיפוש עוד אפשרויות כאלה",
         ["explorerUse"] = "המשך עם הנבחרים", ["decide"] = "עזרה בהחלטה", ["compareCount"] = "השוואת {0}",
-        ["compareHint"] = "אפשר לבחור עד {0} להשוואה", ["compareLimit"] = "אפשר להשוות עד {0} בכל פעם.",
-        ["compareItem"] = "השוואת {0}", ["addToCompare"] = "הוספה להשוואה", ["inComparison"] = "בהשוואה",
+        ["compareHint"] = "אפשר לבחור אפשרויות כדי להמשיך, או עד {0} להשוואה", ["compareTooMany"] = "אפשר להשוות עד {0} בכל פעם \u2014 יש לבטל חלק מהבחירות כדי להשוות",
+
+        ["actionsFor"] = "פעולות עבור {0}", ["action"] = "פעולה",
+
+        ["actionValue"] = "פעולה: {0}", ["itemAction"] = "{0}: {1}",
+        ["selectItem"] = "בחירת {0}", ["selectOption"] = "בחירה", ["optionSelected"] = "נבחר",
         ["removeFromCompare"] = "הסרת {0} מההשוואה", ["comparingCount"] = "משווים {0}",
         ["onlyDifferences"] = "רק הבדלים", ["noDifferences"] = "האפשרויות האלה זהות בכל פרט.",
         ["allOptions"] = "כל האפשרויות", ["openOption"] = "פתיחה לפרטים", ["itemPosition"] = "{0} מתוך {1}",

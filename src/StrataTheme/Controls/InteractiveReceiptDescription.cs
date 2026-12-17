@@ -97,8 +97,11 @@ public static class InteractiveReceiptFormatter
                 title = labels.Format(action == "compare" ? "receiptDecide" : "receiptUse", picked.Length);
                 foreach (var item in picked)
                 {
-                    summary.Add(item.Label);
+                    var chosen = model.ChosenAction(state, item);
+                    summary.Add(chosen is null ? item.Label : labels.Format("itemAction", item.Label, chosen.Label));
                     lines.AddRange(model.DescribeItem(item, labels));
+                    if (chosen is not null)
+                        lines.Add(labels.Format("actionValue", chosen.Label));
                     lines.Add("");
                 }
                 break;

@@ -259,8 +259,12 @@ public sealed partial class InteractiveLabels
         ["searchChip"] = "\u201c{0}\u201d", ["noMatches"] = "没有符合筛选条件的选项。",
         ["fewMatches"] = "{1} 个选项中有 {0} 个符合筛选条件。", ["findMore"] = "查找更多类似选项",
         ["explorerUse"] = "使用所选继续", ["decide"] = "帮我做决定", ["compareCount"] = "比较 {0} 项",
-        ["compareHint"] = "最多选择 {0} 项进行比较", ["compareLimit"] = "一次最多可比较 {0} 项。",
-        ["compareItem"] = "比较 {0}", ["addToCompare"] = "加入比较", ["inComparison"] = "已加入比较",
+        ["compareHint"] = "选择选项以继续，或最多选择 {0} 项进行比较", ["compareTooMany"] = "一次最多比较 {0} 项——取消部分选择即可比较",
+
+        ["actionsFor"] = "{0} 的操作", ["action"] = "操作",
+
+        ["actionValue"] = "操作：{0}", ["itemAction"] = "{0}：{1}",
+        ["selectItem"] = "选择 {0}", ["selectOption"] = "选择", ["optionSelected"] = "已选择",
         ["removeFromCompare"] = "将 {0} 移出比较", ["comparingCount"] = "正在比较 {0} 项",
         ["onlyDifferences"] = "仅显示差异", ["noDifferences"] = "这些选项在所有细节上都相同。",
         ["allOptions"] = "全部选项", ["openOption"] = "打开详情", ["itemPosition"] = "{0}/{1}",

@@ -115,8 +115,11 @@ public abstract record InteractiveDefinition
                 $"Unsupported attribute type '{attribute.Type}'.");
             Require(attribute.Better is null or "higher" or "lower", "better must be \"higher\" or \"lower\".");
         }
+        ValidateExplorerActions(explorer.Actions, "Explorer actions");
         foreach (var item in explorer.Items)
         {
+            if (item.Actions is not null)
+                ValidateExplorerActions(item.Actions, $"Actions for '{item.Id}'");
             Require(!string.IsNullOrWhiteSpace(item.Label), "Each item needs a label.");
             Require(item.Pros is not null && item.Cons is not null && item.Pros.Concat(item.Cons).All(text => text is not null),
                 "Pros and cons must be lists of text.");
@@ -128,6 +131,17 @@ public abstract record InteractiveDefinition
             Require(item.Image is null || IsWebAddress(item.Image) || IsLocalPath(item.Image),
                 "Item images must be absolute HTTP(S) URLs or absolute local file paths.");
         }
+    }
+
+    private static void ValidateExplorerActions(List<InteractiveExplorerAction> actions, string name)
+    {
+        Require(actions is not null && actions.Count <= InteractiveExplorerModel.MaxActions
+            && actions.All(action => action is not null), $"{name} must be a list of up to {InteractiveExplorerModel.MaxActions}.");
+        if (actions.Count == 0)
+            return;
+        RequireUnique(actions.Select(action => action.Id), name + " ids");
+        Require(actions.All(action => !string.IsNullOrWhiteSpace(action.Label) && action.Label.Length <= 40 && action.Id.Length <= 100),
+            $"{name} need labels of at most 40 characters.");
     }
 
     private static bool IsWebAddress(string value) =>
@@ -247,6 +261,15 @@ public sealed record InteractiveExplorer : InteractiveDefinition
     /// <summary>Declared attributes in order of importance. Undeclared value keys are inferred.</summary>
     public List<InteractiveExplorerAttribute> Attributes { get; set; } = [];
     public List<InteractiveExplorerItem> Items { get; set; } = [];
+    /// <summary>Decisions the user can make for each option, such as "Post drafts" or "Skip".</summary>
+    public List<InteractiveExplorerAction> Actions { get; set; } = [];
+}
+
+/// <summary>A decision offered for an option. Choosing it also selects the option.</summary>
+public sealed record InteractiveExplorerAction
+{
+    public required string Id { get; init; }
+    public required string Label { get; init; }
 }
 
 public sealed record InteractiveExplorerAttribute
@@ -273,6 +296,8 @@ public sealed record InteractiveExplorerItem
     public List<string> Pros { get; set; } = [];
     public List<string> Cons { get; set; } = [];
     public Dictionary<string, JsonElement> Values { get; set; } = [];
+    /// <summary>This option's own decisions, replacing the explorer's; an empty list offers none.</summary>
+    public List<InteractiveExplorerAction>? Actions { get; set; }
 }
 
 /// <summary>User-owned state, separate from the assistant's immutable response definition.</summary>
@@ -282,11 +307,24 @@ public sealed record InteractiveState
     public Dictionary<string, List<string>> Choices { get; set; } = [];
     public List<string> CheckedIds { get; set; } = [];
     public List<string> SelectedIds { get; set; } = [];
+    /// <summary>An explorer's chosen decision per option id; every key is also in <see cref="SelectedIds"/>.</summary>
+    [JsonIgnore] public Dictionary<string, string> ItemActions { get; set; } = [];
     public Dictionary<string, int> Answers { get; set; } = [];
     public List<string> CheckedAnswers { get; set; } = [];
     public List<string> RevealedHints { get; set; } = [];
     public int QuestionIndex { get; set; }
     public string? SubmittedFingerprint { get; set; }
+
+    // Written only when there is a decision, so states saved before explorers offered actions keep their
+    // exact JSON and the fingerprints that mark their actions as sent.
+    [JsonPropertyName("itemActions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public Dictionary<string, string>? SerializedItemActions
+    {
+        get => ItemActions.Count > 0 ? ItemActions : null;
+        set => ItemActions = value ?? [];
+    }
 
     public static InteractiveState Create(InteractiveDefinition definition)
     {
@@ -311,7 +349,8 @@ public sealed record InteractiveState
         InteractiveDefinition.Require(state.Values is not null && state.Values.Values.All(value => value is not null)
             && state.Choices is not null && state.Choices.Values.All(value => value is not null)
             && state.CheckedIds is not null && state.SelectedIds is not null && state.Answers is not null
-            && state.CheckedAnswers is not null && state.RevealedHints is not null,
+            && state.CheckedAnswers is not null && state.RevealedHints is not null
+            && state.ItemActions.Values.All(value => value is not null),
             "Saved interaction collections cannot be null.");
         return state;
     }
@@ -348,7 +387,7 @@ public sealed record InteractiveState
     public void Validate(InteractiveDefinition definition)
     {
         InteractiveDefinition.Require(Values.Count <= 16 && Choices.Count <= 16
-            && CheckedIds.Count <= 100 && SelectedIds.Count <= 40 && Answers.Count <= 20
+            && CheckedIds.Count <= 100 && SelectedIds.Count <= 40 && ItemActions.Count <= 40 && Answers.Count <= 20
             && CheckedAnswers.Count <= 20 && RevealedHints.Count <= 20, "Saved interaction state exceeds this control's limits.");
         InteractiveDefinition.Require(CheckedIds.Distinct().Count() == CheckedIds.Count
             && SelectedIds.Distinct().Count() == SelectedIds.Count
@@ -376,6 +415,7 @@ public sealed record InteractiveState
             }
             else
                 InteractiveDefinition.Require(Choices.Count == 0, "This interaction has no multi-select fields.");
+            InteractiveDefinition.Require(ItemActions.Count == 0, "This interaction has no option actions.");
         }
 
         var itemIds = definition switch

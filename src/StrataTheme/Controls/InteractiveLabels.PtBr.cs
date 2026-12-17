@@ -265,8 +265,12 @@ public sealed partial class InteractiveLabels
         ["searchChip"] = "\u201c{0}\u201d", ["noMatches"] = "Nenhuma opção corresponde aos seus filtros.",
         ["fewMatches"] = "{0} de {1} opções correspondem aos seus filtros.", ["findMore"] = "Encontrar mais parecidas",
         ["explorerUse"] = "Continuar com a seleção", ["decide"] = "Me ajude a decidir", ["compareCount"] = "Comparar {0}",
-        ["compareHint"] = "Selecione até {0} para comparar", ["compareLimit"] = "Você pode comparar até {0} por vez.",
-        ["compareItem"] = "Comparar {0}", ["addToCompare"] = "Adicionar à comparação", ["inComparison"] = "Na comparação",
+        ["compareHint"] = "Selecione opções para continuar, ou até {0} para comparar", ["compareTooMany"] = "Compare até {0} por vez — desmarque algumas para comparar",
+
+        ["actionsFor"] = "Ações para {0}", ["action"] = "Ação",
+
+        ["actionValue"] = "Ação: {0}", ["itemAction"] = "{0}: {1}",
+        ["selectItem"] = "Selecionar {0}", ["selectOption"] = "Selecionar", ["optionSelected"] = "Selecionada",
         ["removeFromCompare"] = "Remover {0} da comparação", ["comparingCount"] = "Comparando {0}",
         ["onlyDifferences"] = "Só diferenças", ["noDifferences"] = "Estas opções são iguais em todos os detalhes.",
         ["allOptions"] = "Todas as opções", ["openOption"] = "Abrir detalhes", ["itemPosition"] = "{0} de {1}",
