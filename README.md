@@ -16,7 +16,7 @@ Strata UI prioritizes readability, consistency, and accessible contrast across L
 Or, if published as a NuGet package:
 
 ```xml
-<PackageReference Include="StrataUI.Theme" Version="0.3.84" />
+<PackageReference Include="StrataUI.Theme" Version="0.3.85" />
 ```
 
 ### 2. Apply the theme in `App.axaml`
@@ -107,6 +107,12 @@ Selection respects clipped inset content, and edge scrolling uses its own scroll
 when selecting inside a table or reasoning panel. Edge scrolling starts when the pointer
 moves to drag a selection, not on a stationary click or Shift-click.
 Editable fields, buttons and touch scrolling keep their own interactions.
+
+`StrataChatMessage.PreparingContextMenu` bubbles before the message menu opens, whether
+from a right-click or the overflow button. A host can add to `Items` using `SelectedText`,
+the same selection that Copy uses, or `null` for an unselected message. Right-clicking an
+unselected table also raises it, with that table's copy formats. The copy button keeps
+its own format menu.
 
 ### Touch selection
 
@@ -356,11 +362,14 @@ both label and icon variants in every row. Use the default theme for changing ro
 inline editing or status footers. `StrataChatMessage.Hosted` is for hosts that supply
 their own actions as well as their own editor.
 
-The floating Reply pill over selected text fades out in place when the selection is dismissed.
+The floating selection pill fades out in place when the selection is dismissed.
 Its placement anchor is released only after the popup host closes; selecting another excerpt
 during the exit keeps the new selection's position and quote.
 
-With `CanComment`, the pill is a Reply | Comment capsule, and the message context menu offers
+`CanAsk` adds **Ask** (`AskLabel`) after the other enabled actions. It raises `AskRequested`
+with the selected text without starting a reply or a comment.
+
+With `CanComment`, the pill offers Comment, and the message context menu offers
 `CommentSelectionLabel` on a selection. Comment turns the pill into a frosted editor under the
 selection (Enter saves, Shift+Enter breaks the line, Esc cancels; a click elsewhere keeps what was
 written) and raises `CommentRequested` with the excerpt and the note. The excerpt stays marked while
@@ -767,7 +776,9 @@ remains the secondary tools area. Selected context and attachments stay visible 
 Mobile context chips use one horizontally scrollable row so extra skills do not crowd the editor.
 Keep multiline drafts expanded when focus leaves. Native hosts should release actual input
 focus on keyboard dismissal, not merely change this presentation property.
-`IsCompact` defaults to `false`; desktop layout remains expanded.
+`IsCompact` defaults to `false`. On desktop, only `IsMessaging="True"` composers opt into
+the single row with `IsCompact="True"`, retaining the desktop send and stop controls.
+The regular desktop composer keeps its expanded layout.
 
 When native editor content cannot sit underneath an overlay, set `IsEditorContentVisible`
 to `false`. The composer keeps the host instance and shows the bound draft in its read-only

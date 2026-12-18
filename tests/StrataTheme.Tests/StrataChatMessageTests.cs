@@ -474,6 +474,31 @@ public class StrataChatMessageTests
         });
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("first\n\nsecond")]
+    public async Task HostCanExtendTheMessageMenuWithTheCapturedSelection(string? selected)
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var menu = new ContextMenu();
+            var message = new StrataChatMessage { Content = new SelectableTextBlock { Text = "Whole message" } };
+            SetPrivateField(message, "_contextMenu", menu);
+            SetPrivateField(message, "_contextMenuSelectionText", selected);
+            var action = new MenuItem { Header = "Explain" };
+            message.PreparingContextMenu += (_, e) =>
+            {
+                Assert.Equal(selected, e.SelectedText);
+                e.Items.Insert(0, action);
+            };
+
+            InvokePrivate(message, "RebuildContextMenuItems");
+            var items = Assert.IsAssignableFrom<IEnumerable<object>>(menu.ItemsSource).OfType<MenuItem>().ToList();
+            Assert.Same(action, items[0]);
+            Assert.Contains(items, item => item.Name == "CopyAsMenuItem");
+        });
+    }
+
     [Fact]
     public void CopyRequestedEventArgs_ExposeTheChosenFormat()
     {

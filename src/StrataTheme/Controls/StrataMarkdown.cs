@@ -4647,21 +4647,22 @@ public partial class StrataMarkdown : ContentControl
             var htmlItem = new MenuItem { Header = _labels["richText"] };
             htmlItem.Click += async (_, _) => await CopyTableAsync(TableCopyFormat.Html);
 
-            var menu = new ContextMenu
-            {
-                Items =
-                {
-                    plainItem,
-                    markdownItem,
-                    htmlItem,
-                },
-            };
+            var formats = new[] { plainItem, markdownItem, htmlItem };
+            var menu = new ContextMenu { ItemsSource = formats };
             menu.Opening += (_, _) =>
             {
                 var message = this.FindAncestorOfType<StrataChatMessage>();
                 plainItem.Header = message?.CopyPlainTextLabel ?? _labels["plainText"];
                 markdownItem.Header = message?.CopyMarkdownLabel ?? _labels["markdown"];
                 htmlItem.Header = message?.CopyRichTextLabel ?? _labels["richText"];
+
+                // Right-clicking the table body is also a message action. Its copy button stays copy-only.
+                if (message is not null && ReferenceEquals(menu, ContextMenu))
+                {
+                    var items = new List<object>(formats);
+                    message.RaiseEvent(new StrataMessageMenuEventArgs(StrataChatMessage.PreparingContextMenuEvent, items, null));
+                    menu.ItemsSource = items;
+                }
             };
             return menu;
         }

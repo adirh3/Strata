@@ -154,6 +154,9 @@ public static class StrataIcons
     /// <summary>One chat: a speech bubble.</summary>
     public static Geometry Chat => Parse("M6 5h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6.5L7 20.5V17H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z");
 
+    /// <summary>A side conversation: a spark at the open corner of a speech bubble.</summary>
+    public static Geometry ChatSpark => Parse("M10.5 4.5H7a4 4 0 0 0-4 4v5a4 4 0 0 0 3.5 4V21l5-3.5H16a4 4 0 0 0 4-4V12 M17 2c.6 2.8 1.7 3.9 4.5 4.5C18.7 7.1 17.6 8.2 17 11c-.6-2.8-1.7-3.9-4.5-4.5C15.3 5.9 16.4 4.8 17 2z");
+
     /// <summary>One message: a speech bubble holding lines of text.</summary>
     public static Geometry ChatMessage => Parse("M6 5h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6.5L7 20.5V17H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M8 9.25h8 M8 12.75h5");
 

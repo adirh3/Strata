@@ -125,6 +125,23 @@ public class StrataReplyRequestedEventArgs : RoutedEventArgs
     }
 }
 
+/// <summary>The words the user chose to ask about in the selection pill.</summary>
+public sealed class StrataAskRequestedEventArgs(RoutedEvent routedEvent, string text) : RoutedEventArgs(routedEvent)
+{
+    public string Text { get; } = text;
+}
+
+/// <summary>The message menu and the selection captured before the menu takes focus.</summary>
+public sealed class StrataMessageMenuEventArgs(RoutedEvent routedEvent, IList<object> items, string? selectedText)
+    : RoutedEventArgs(routedEvent)
+{
+    /// <summary>The built-in menu items. Hosts can insert their own before the menu opens.</summary>
+    public IList<object> Items { get; } = items;
+
+    /// <summary>The selected words, including ranges across blocks, or null for a plain right-click.</summary>
+    public string? SelectedText { get; } = selectedText;
+}
+
 /// <summary>
 /// A chat message bubble with role-dependent styling, an assistant action footer and user hover toolbar,
 /// inline edit mode, and streaming indicator. Supports any content (text, markdown, controls).
@@ -158,6 +175,8 @@ public class StrataReplyRequestedEventArgs : RoutedEventArgs
 /// small editor at the selection, and the context menu offers it too. Each comment raises
 /// <see cref="CommentRequested"/>; excerpts the host sets in <see cref="CommentHighlights"/> are marked in the text,
 /// and a click on a mark opens that comment.</para>
+/// <para><b>Questions:</b> <see cref="CanAsk"/> adds Ask to the selection pill. It raises
+/// <see cref="AskRequested"/> with the selected words, independently of Reply and Comment.</para>
 /// </remarks>
 public partial class StrataChatMessage : TemplatedControl
 {
@@ -324,6 +343,14 @@ public partial class StrataChatMessage : TemplatedControl
     public static readonly StyledProperty<bool> CanReplyProperty =
         AvaloniaProperty.Register<StrataChatMessage, bool>(nameof(CanReply));
 
+    /// <summary>Whether the selection pill offers Ask. Off unless the host handles side questions.</summary>
+    public static readonly StyledProperty<bool> CanAskProperty =
+        AvaloniaProperty.Register<StrataChatMessage, bool>(nameof(CanAsk));
+
+    /// <summary>Short, host-localizable caption for the selection pill's Ask action.</summary>
+    public static readonly StyledProperty<string> AskLabelProperty =
+        AvaloniaProperty.Register<StrataChatMessage, string>(nameof(AskLabel), "Ask");
+
     /// <summary>Opt-in share action in the metadata row and context menu. Hidden while streaming or editing.</summary>
     public static readonly StyledProperty<bool> CanShareProperty =
         AvaloniaProperty.Register<StrataChatMessage, bool>(nameof(CanShare));
@@ -414,6 +441,14 @@ public partial class StrataChatMessage : TemplatedControl
     /// <summary>Raised when the user asks to reply to this message or to text selected inside it.</summary>
     public static readonly RoutedEvent<StrataReplyRequestedEventArgs> ReplyRequestedEvent =
         RoutedEvent.Register<StrataChatMessage, StrataReplyRequestedEventArgs>(nameof(ReplyRequested), RoutingStrategies.Bubble);
+
+    /// <summary>Raised when the user chooses Ask on a selection.</summary>
+    public static readonly RoutedEvent<StrataAskRequestedEventArgs> AskRequestedEvent =
+        RoutedEvent.Register<StrataChatMessage, StrataAskRequestedEventArgs>(nameof(AskRequested), RoutingStrategies.Bubble);
+
+    /// <summary>Raised when the context or overflow menu is built, before it is shown.</summary>
+    public static readonly RoutedEvent<StrataMessageMenuEventArgs> PreparingContextMenuEvent =
+        RoutedEvent.Register<StrataChatMessage, StrataMessageMenuEventArgs>(nameof(PreparingContextMenu), RoutingStrategies.Bubble);
 
     public static readonly RoutedEvent<RoutedEventArgs> RegenerateRequestedEvent =
         RoutedEvent.Register<StrataChatMessage, RoutedEventArgs>(nameof(RegenerateRequested), RoutingStrategies.Bubble);
@@ -517,6 +552,11 @@ public partial class StrataChatMessage : TemplatedControl
     { add => AddHandler(ShareRequestedEvent, value); remove => RemoveHandler(ShareRequestedEvent, value); }
     public event EventHandler<StrataReplyRequestedEventArgs>? ReplyRequested
     { add => AddHandler(ReplyRequestedEvent, value); remove => RemoveHandler(ReplyRequestedEvent, value); }
+    public event EventHandler<StrataAskRequestedEventArgs>? AskRequested
+    { add => AddHandler(AskRequestedEvent, value); remove => RemoveHandler(AskRequestedEvent, value); }
+    /// <summary>Lets the host add actions for this message or the current selection.</summary>
+    public event EventHandler<StrataMessageMenuEventArgs>? PreparingContextMenu
+    { add => AddHandler(PreparingContextMenuEvent, value); remove => RemoveHandler(PreparingContextMenuEvent, value); }
     public event EventHandler<RoutedEventArgs>? RegenerateRequested
     { add => AddHandler(RegenerateRequestedEvent, value); remove => RemoveHandler(RegenerateRequestedEvent, value); }
     public event EventHandler<RoutedEventArgs>? EditRequested
@@ -559,6 +599,8 @@ public partial class StrataChatMessage : TemplatedControl
     public bool CanFork { get => GetValue(CanForkProperty); set => SetValue(CanForkProperty, value); }
     public string ForkMenuHeader { get => GetValue(ForkMenuHeaderProperty); set => SetValue(ForkMenuHeaderProperty, value); }
     public bool CanReply { get => GetValue(CanReplyProperty); set => SetValue(CanReplyProperty, value); }
+    public bool CanAsk { get => GetValue(CanAskProperty); set => SetValue(CanAskProperty, value); }
+    public string AskLabel { get => GetValue(AskLabelProperty); set => SetValue(AskLabelProperty, value); }
     public bool IsReplySource { get => GetValue(IsReplySourceProperty); set => SetValue(IsReplySourceProperty, value); }
     public bool IsProgressUpdate { get => GetValue(IsProgressUpdateProperty); set => SetValue(IsProgressUpdateProperty, value); }
     public string ReplyLabel { get => GetValue(ReplyLabelProperty); set => SetValue(ReplyLabelProperty, value); }
@@ -1003,7 +1045,7 @@ public partial class StrataChatMessage : TemplatedControl
         {
             if (current is Control control && current is not TextBlock && current is not TextBox)
             {
-                if (control.Classes.Contains("strata-md-table") && HasSelectedText())
+                if (control.Classes.Contains("strata-md-table") && MenuSelection() is not null)
                 {
                     current = current.GetVisualParent();
                     continue;
@@ -1145,7 +1187,8 @@ public partial class StrataChatMessage : TemplatedControl
         if (_contextMenu is null)
             return;
 
-        var hasSelection = HasSelectedText();
+        var selection = MenuSelection();
+        var hasSelection = selection is not null;
 
         // Skip rebuild if state hasn't changed since last build.
         if (_contextMenuBuilt &&
@@ -1287,6 +1330,7 @@ public partial class StrataChatMessage : TemplatedControl
             }
         }
 
+        RaiseEvent(new StrataMessageMenuEventArgs(PreparingContextMenuEvent, items, selection));
         _contextMenu.ItemsSource = items;
     }
 
@@ -1401,19 +1445,20 @@ public partial class StrataChatMessage : TemplatedControl
         if (IsEditing && !string.IsNullOrWhiteSpace(EditText))
             return new MessageCopyResult(EditText!, false);
 
-        var selected = StrataTextSelection.GetSelectedText(this) ?? _contextMenuSelectionText;
-        if (string.IsNullOrEmpty(selected))
-            selected = ChatContentExtractor.ExtractSelectedText(Content);
-        if (!string.IsNullOrEmpty(selected))
+        if (MenuSelection() is { } selected)
             return new MessageCopyResult(selected, true);
 
         return new MessageCopyResult(ChatContentExtractor.ExtractCopyMarkdown(Content).Trim(), false);
     }
 
-    private bool HasSelectedText()
-        => !string.IsNullOrEmpty(StrataTextSelection.GetSelectedText(this))
-           || !string.IsNullOrEmpty(_contextMenuSelectionText)
-           || !string.IsNullOrEmpty(ChatContentExtractor.ExtractSelectedText(Content));
+    private string? MenuSelection()
+    {
+        if (StrataTextSelection.GetSelectedText(this) is { Length: > 0 } selection)
+            return selection;
+        if (_contextMenuSelectionText is { Length: > 0 })
+            return _contextMenuSelectionText;
+        return ChatContentExtractor.ExtractSelectedText(Content) is { Length: > 0 } text ? text : null;
+    }
 
     // ── Replies ─────────────────────────────────────────
 
@@ -1422,8 +1467,6 @@ public partial class StrataChatMessage : TemplatedControl
         PseudoClasses.Set(":can-reply", CanReply);
         PseudoClasses.Set(":can-share", CanShare);
         InvalidateContextMenu();
-        if (!CanReply && _commentDraft is null)
-            HideSelectionReply();
     }
 
     private void OnReplyButtonClick(object? sender, RoutedEventArgs e)
@@ -1456,12 +1499,14 @@ public partial class StrataChatMessage : TemplatedControl
             HideSelectionReply();
     }
 
+    private bool HasSelectionActions => CanReply || CanComment || CanAsk;
+
     private void OnSelectionPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         // Only the text the pointer just selected counts. Another block can still hold an older,
         // programmatic selection (a host highlight never takes focus, so it never clears), and the
         // pill must not reply to that.
-        if ((!CanReply && !CanComment) || IsEditing || e.InitialPressMouseButton != MouseButton.Left
+        if (!HasSelectionActions || IsEditing || e.InitialPressMouseButton != MouseButton.Left
             || e.Source is not SelectableTextBlock textBlock)
         {
             return;
@@ -1473,14 +1518,14 @@ public partial class StrataChatMessage : TemplatedControl
     }
 
     /// <summary>
-    /// Shows the floating pill (Reply, and Comment when the host takes comments) above the selection the pointer
+    /// Shows the floating actions above the selection the pointer
     /// just finished in <paramref name="textBlock"/>. A plain click selects nothing: on a comment's mark it opens
     /// that comment, elsewhere it shows nothing.
     /// </summary>
     internal void ShowSelectionReply(SelectableTextBlock textBlock, Point releasePoint)
     {
         HideSelectionReply();
-        if ((!CanReply && !CanComment) || IsEditing || !_isAttachedToVisualTree)
+        if (!HasSelectionActions || IsEditing || !_isAttachedToVisualTree)
             return;
 
         var selectedText = StrataTextSelection.GetActiveSelectedText(this) ?? textBlock.SelectedText;
@@ -1568,7 +1613,7 @@ public partial class StrataChatMessage : TemplatedControl
         return popup;
     }
 
-    /// <summary>The pill over a selection: Reply, and Comment when the host takes comments, as one accent capsule.</summary>
+    /// <summary>The pill over a selection: Reply, Comment and Ask share one accent capsule.</summary>
     private Border EnsureSelectionActions()
     {
         if (_selectionActions is not null)
@@ -1582,12 +1627,29 @@ public partial class StrataChatMessage : TemplatedControl
         comment.Click += OnSelectionCommentClick;
         comment[!IsVisibleProperty] = this[!CanCommentProperty];
 
-        // Divides the two actions only while both show.
-        var divider = new Border { IsVisible = CanReply && CanComment };
-        divider.Classes.Add("strata-selection-divider");
-        void UpdateDivider() => divider.IsVisible = reply.IsVisible && comment.IsVisible;
-        reply.PropertyChanged += (_, args) => { if (args.Property == IsVisibleProperty) UpdateDivider(); };
-        comment.PropertyChanged += (_, args) => { if (args.Property == IsVisibleProperty) UpdateDivider(); };
+        var ask = CreateSelectionAction("PART_SelectionAskButton", StrataIcons.ChatSpark, AskLabelProperty);
+        ask.Click += OnSelectionAskClick;
+        ask[!IsVisibleProperty] = this[!CanAskProperty];
+
+        // Comment can appear when streaming ends, while the selection is still open.
+        var beforeComment = new Border { Classes = { "strata-selection-divider" } };
+        var beforeAsk = new Border { Classes = { "strata-selection-divider" } };
+        void UpdateDividers()
+        {
+            beforeComment.IsVisible = reply.IsVisible && comment.IsVisible;
+            beforeAsk.IsVisible = ask.IsVisible && (reply.IsVisible || comment.IsVisible);
+            if (!HasSelectionActions && _commentDraft is null)
+                HideSelectionReply();
+        }
+        void OnActionChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
+        {
+            if (args.Property == IsVisibleProperty)
+                UpdateDividers();
+        }
+        reply.PropertyChanged += OnActionChanged;
+        comment.PropertyChanged += OnActionChanged;
+        ask.PropertyChanged += OnActionChanged;
+        UpdateDividers();
 
         var actions = new Border
         {
@@ -1595,7 +1657,7 @@ public partial class StrataChatMessage : TemplatedControl
             Child = new StackPanel
             {
                 Orientation = Avalonia.Layout.Orientation.Horizontal,
-                Children = { reply, divider, comment }
+                Children = { reply, beforeComment, comment, beforeAsk, ask }
             }
         };
         actions.Classes.Add("strata-selection-actions");
@@ -1645,6 +1707,15 @@ public partial class StrataChatMessage : TemplatedControl
         HideSelectionReply();
         if (!string.IsNullOrWhiteSpace(text))
             RaiseEvent(new StrataReplyRequestedEventArgs(ReplyRequestedEvent, text, isSelection: true));
+    }
+
+    private void OnSelectionAskClick(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        var text = _selectionReplyText;
+        HideSelectionReply();
+        if (CanAsk && !string.IsNullOrWhiteSpace(text))
+            RaiseEvent(new StrataAskRequestedEventArgs(AskRequestedEvent, text));
     }
 
     /// <summary>Closes the pill, or the comment editor, which keeps anything newly written as a comment.</summary>

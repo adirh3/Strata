@@ -559,9 +559,8 @@ public partial class StrataChatComposer : TemplatedControl
         AvaloniaProperty.Register<StrataChatComposer, bool>(nameof(IsEditorContentVisible), true);
 
     /// <summary>
-    /// Presents the mobile composer as a single input row, retaining context chips and Send/Stop.
-    /// Hosts control this presentation state from their editor's focus, including native input.
-    /// The default desktop presentation is unchanged.
+    /// Presents a mobile composer or a desktop messaging composer as one input row with Send/Stop.
+    /// The regular desktop composer keeps its full toolbar.
     /// </summary>
     public static readonly StyledProperty<bool> IsCompactProperty =
         AvaloniaProperty.Register<StrataChatComposer, bool>(nameof(IsCompact));
@@ -1450,14 +1449,12 @@ public partial class StrataChatComposer : TemplatedControl
     private void UpdateInputDirection(string? text)
     {
         if (_input is null) return;
-        var direction = StrataTextDirectionDetector.DetectLeading(text)
-                        ?? StrataTextDirectionDetector.Detect(text);
-        var targetFlow = direction == FlowDirection.RightToLeft
-            ? FlowDirection.RightToLeft
-            : FlowDirection.LeftToRight;
+        var targetFlow = string.IsNullOrEmpty(text) ? FlowDirection
+            : StrataTextDirectionDetector.DetectLeading(text)
+              ?? StrataTextDirectionDetector.Detect(text) ?? FlowDirection.LeftToRight;
         if (_input.FlowDirection != targetFlow)
             _input.FlowDirection = targetFlow;
-        var targetAlignment = direction == FlowDirection.RightToLeft
+        var targetAlignment = targetFlow == FlowDirection.RightToLeft
             ? TextAlignment.Right
             : TextAlignment.Left;
         if (_input.TextAlignment != targetAlignment)
@@ -1537,8 +1534,9 @@ public partial class StrataChatComposer : TemplatedControl
         menu.Opening += (_, _) =>
         {
             var hasSelection = !string.IsNullOrEmpty(textBox.SelectedText);
-            cut.IsEnabled = hasSelection;
+            cut.IsEnabled = hasSelection && !textBox.IsReadOnly;
             copy.IsEnabled = hasSelection;
+            paste.IsEnabled = pastePlain.IsEnabled = !textBox.IsReadOnly;
         };
 
         return menu;
@@ -1695,8 +1693,7 @@ public partial class StrataChatComposer : TemplatedControl
     private async Task HandlePasteFromKeyboardAsync(bool plainTextOnly = false)
     {
         var input = _input;
-        var clipboard = input is not null ? TopLevel.GetTopLevel(input)?.Clipboard : null;
-        if (input is null || clipboard is null)
+        if (input is null || input.IsReadOnly || TopLevel.GetTopLevel(input)?.Clipboard is not { } clipboard)
             return;
 
         try
@@ -1711,7 +1708,7 @@ public partial class StrataChatComposer : TemplatedControl
             var text = await ClipboardExtensions.TryGetTextAsync(clipboard).ConfigureAwait(true);
             if (!plainTextOnly && dataTransfer is not null)
                 text = await ChatClipboardText.ReadAsync(dataTransfer, text).ConfigureAwait(true);
-            if (string.IsNullOrEmpty(text))
+            if (input.IsReadOnly || string.IsNullOrEmpty(text))
                 return;
 
             InsertTextAtSelection(input, text);
@@ -1724,6 +1721,11 @@ public partial class StrataChatComposer : TemplatedControl
 
     private async Task<bool> TryRaiseClipboardPasteRequestedAsync(IAsyncDataTransfer dataTransfer)
     {
+        // An image preview alongside text must not swallow a paste in a text-only composer.
+        using var route = BuildEventRoute(ClipboardImagePasteRequestedEvent);
+        if (ClipboardPasteCommand is null && !route.HasHandlers)
+            return false;
+
         var shouldRaise = dataTransfer.Formats.Contains(DataFormat.File)
             || ContainsInterceptedClipboardFormat(dataTransfer)
             || ClipboardImage.HasImageFormat(dataTransfer);
@@ -1739,7 +1741,7 @@ public partial class StrataChatComposer : TemplatedControl
             bitmap.Dispose();
         }
 
-        RaiseEvent(new RoutedEventArgs(ClipboardImagePasteRequestedEvent));
+        route.RaiseEvent(this, new RoutedEventArgs(ClipboardImagePasteRequestedEvent));
         CommandHelper.Execute(ClipboardPasteCommand, ClipboardPasteCommandParameter);
         return true;
     }

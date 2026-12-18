@@ -824,7 +824,7 @@
     <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
   </Style>
 
-  <!-- Floating actions over a text selection: Reply, and Comment when the host takes comments. One accent
+  <!-- Floating actions over a text selection: Reply, Comment and Ask as enabled by the host. One accent
        capsule, so it reads as the invitation to act on the selection rather than as a passive tooltip; each
        action lights up on its own under the pointer. -->
   <Style Selector="Border#PART_SelectionActions.strata-selection-actions">

@@ -1,7 +1,6 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media;
 
 namespace StrataTheme.Controls;
 
@@ -67,13 +66,12 @@ internal sealed class ComposerLayoutPanel : Panel
         return finalSize;
     }
 
-    private Thickness CompactInsets(Grid toolbar, Control leading, Control primary)
+    private static Thickness CompactInsets(Grid toolbar, Control leading, Control primary)
     {
-        var left = leading.IsVisible ? leading.DesiredSize.Width + toolbar.Margin.Left : 0;
-        var right = primary.DesiredSize.Width + toolbar.Margin.Right;
-        return FlowDirection == FlowDirection.RightToLeft
-            ? new Thickness(right, 0, left, 0)
-            : new Thickness(left, 0, right, 0);
+        // Avalonia mirrors the whole panel in RTL, including both the toolbar and the editor.
+        var start = leading.IsVisible ? leading.DesiredSize.Width + toolbar.Margin.Left : 0;
+        var end = primary.DesiredSize.Width + toolbar.Margin.Right;
+        return new Thickness(start, 0, end, 0);
     }
 
     private (Control Editor, Grid Toolbar, Control Leading, Control Tools, Control Primary) GetParts()

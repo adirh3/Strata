@@ -98,6 +98,39 @@ public sealed class MobileSurfaceMotionTests(AvaloniaFixture fixture)
             finally { window.Close(); }
         });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task CompactRtlComposerWithoutLeadingToolsKeepsTheEditorClearOfSend(bool mobile) =>
+        fixture.Dispatch(() =>
+        {
+            var composer = new StrataChatComposer
+            {
+                IsCompact = true, IsMessaging = true, CanAttach = false, CanVoice = false,
+                FlowDirection = FlowDirection.RightToLeft, Placeholder = "שאל שאלת המשך…"
+            };
+            composer.Classes.Add(mobile ? "mobile" : "glass");
+            var window = CreateWindow(composer);
+            try
+            {
+                var input = composer.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PART_Input");
+                var send = composer.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PART_SendButton");
+                Rect InWindow(Control control) =>
+                    new Rect(control.Bounds.Size).TransformToAABB(control.TransformToVisual(window)!.Value);
+
+                composer.PromptText = "Which time?";
+                window.UpdateLayout();
+                Assert.Equal(FlowDirection.LeftToRight, input.FlowDirection);
+                Assert.InRange(Math.Abs(InWindow(input).Center.Y - InWindow(send).Center.Y), 0, 1);
+                Assert.True(InWindow(input).Left >= InWindow(send).Right - 0.1, $"{InWindow(input)} overlaps {InWindow(send)}");
+                composer.PromptText = "";
+                window.UpdateLayout();
+                Assert.Equal(FlowDirection.RightToLeft, input.FlowDirection);
+                Assert.True(InWindow(input).Left >= InWindow(send).Right - 0.1);
+            }
+            finally { window.Close(); }
+        });
+
     [Fact]
     public Task ExternalEditorCanShowAReadOnlyDraftWithoutReplacingItsHost() =>
         fixture.Dispatch(() =>

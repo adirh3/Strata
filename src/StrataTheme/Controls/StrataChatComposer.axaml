@@ -1459,6 +1459,25 @@
           <Setter Property="IsVisible" Value="False" />
         </Style>
 
+        <!-- An embedded desktop conversation keeps the desktop surface, send orb and stop state.
+             The editor shares their row and can grow above it without a second toolbar. -->
+        <Style Selector="^:messaging:compact:not(.mobile) /template/ controls|ComposerLayoutPanel">
+          <Setter Property="Expansion" Value="0" />
+        </Style>
+        <Style Selector="^:messaging:compact:not(.mobile) /template/ Grid#PART_Toolbar">
+          <Setter Property="Margin" Value="0,0,8,8" />
+        </Style>
+        <Style Selector="^:messaging:compact:not(.mobile) /template/ StackPanel#PART_PrimaryActions,
+                         ^:messaging:compact:not(.mobile) /template/ ContentPresenter#PART_AttachmentContent">
+          <Setter Property="Margin" Value="0" />
+        </Style>
+        <Style Selector="^:messaging:compact:not(.mobile) /template/ TextBox#PART_Input">
+          <Setter Property="MinHeight" Value="50" />
+          <Setter Property="MaxHeight" Value="128" />
+          <Setter Property="Padding" Value="15,10,10,10" />
+          <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+
         <!-- Hide chips row when there is nothing to carry -->
         <Style Selector="^:not(:has-chips) /template/ controls|ComposerChipsPanel#PART_ChipsRow">
           <Setter Property="IsVisible" Value="False" />
