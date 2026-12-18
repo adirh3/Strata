@@ -679,6 +679,18 @@ public partial class StrataMarkdown : ContentControl
             if (Math.Abs(effectiveFontSize - _bodyFontSize) < 0.5)
                 return;
 
+            if (RetainContentOnDetach)
+            {
+                // Avalonia clears the inheritance parent before the logical and visual detach, so
+                // FontSize also falls back to its default while this control is being removed (e.g. a
+                // transcript clearing its turns). Rebuilding synchronously here re-parsed every bubble
+                // of the closing chat just before it was discarded. Defer instead: a detached control
+                // keeps the request queued until it is shown again, and Rebuild() only discards the
+                // retained blocks if the effective size still differs at that point.
+                ScheduleRebuild();
+                return;
+            }
+
             _previousBlocks.Clear();
             _previousGroups.Clear();
             _previousMarkdownNormalized = null;
@@ -767,7 +779,17 @@ public partial class StrataMarkdown : ContentControl
 
         try
         {
-            _bodyFontSize = GetBodyFontSize();
+            var bodyFontSize = GetBodyFontSize();
+            if (Math.Abs(bodyFontSize - _bodyFontSize) >= 0.5)
+            {
+                // Rendered blocks bake in the body size, so they cannot be reused after it changed.
+                _previousBlocks.Clear();
+                _previousGroups.Clear();
+                _previousMarkdownNormalized = null;
+                _previousMarkdownLength = 0;
+            }
+
+            _bodyFontSize = bodyFontSize;
             // Long-press selection takes its text from other blocks, so turning it on or off builds the text anew.
             if (StrataTextSelection.GetIsLongPressSelectionEnabled(this) != _touchBlocks)
             {
