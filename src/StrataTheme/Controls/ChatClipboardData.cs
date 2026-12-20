@@ -202,6 +202,10 @@ internal static partial class MarkdownClipboardFormatter
                     AppendCodeBlockHtml(builder, block.Content, block.Language);
                     break;
 
+                case MdBlockKind.Math:
+                    AppendCodeBlockHtml(builder, block.Content, "math");
+                    break;
+
                 case MdBlockKind.Mermaid:
                     var diagram = renderedContent?.GetVisualDescendants().Prepend(renderedContent)
                         .OfType<StrataMermaid>().FirstOrDefault(control =>
@@ -353,6 +357,17 @@ internal static partial class MarkdownClipboardFormatter
                 continue;
             }
 
+            if (text[index] == '`' && TryAppendCode(builder, text, ref index))
+                continue;
+
+            if (text[index] is '$' or '\\'
+                && MathDelimiterParser.TryMatchInlineMath(text.AsSpan(), index, out var mathEnd, out _, out _, out _))
+            {
+                builder.Append(WebUtility.HtmlEncode(text[index..mathEnd]));
+                index = mathEnd;
+                continue;
+            }
+
             if (text[index] == '\\' && index + 1 < text.Length && "`*_[]<>#~".Contains(text[index + 1]))
             {
                 builder.Append(WebUtility.HtmlEncode(text[index + 1].ToString()));
@@ -360,8 +375,6 @@ internal static partial class MarkdownClipboardFormatter
                 continue;
             }
 
-            if (text[index] == '`' && TryAppendCode(builder, text, ref index))
-                continue;
             if (text[index] == '!' && TryAppendLink(builder, text, ref index, isImage: true))
                 continue;
             if (text[index] == '[' && TryAppendLink(builder, text, ref index, isImage: false))
@@ -519,7 +532,7 @@ internal static partial class MarkdownClipboardFormatter
     }
 
     private static bool IsInlineSpecial(char value)
-        => value is '\n' or '`' or '!' or '[' or '*' or '_' or '~' or '\\';
+        => value is '\n' or '`' or '$' or '!' or '[' or '*' or '_' or '~' or '\\';
 
     private enum HtmlListKind
     {

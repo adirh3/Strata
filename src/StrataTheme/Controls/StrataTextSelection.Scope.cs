@@ -79,6 +79,8 @@ public sealed partial class StrataTextSelection
                 var text = GetSelectableText(Block);
                 var start = Math.Clamp(Math.Min(Start, End), 0, text.Length);
                 var end = Math.Clamp(Math.Max(Start, End), start, text.Length);
+                if (Block.Inlines is { Count: > 0 } inlines && StrataMarkdown.HasInlineMath(inlines))
+                    return StrataMarkdown.GetSelectedInlineText(inlines, start, end);
                 return CleanSelectionText(text[start..end]);
             }
         }
@@ -92,6 +94,15 @@ public sealed partial class StrataTextSelection
         block.Inlines is { Count: > 0 } inlines
             ? StrataMarkdown.GetSelectionText(inlines)
             : block.Text ?? "";
+
+    /// <summary>
+    /// Full copyable text for <paramref name="block"/>, restoring inline LaTeX math markdown
+    /// where <see cref="GetSelectableText"/> has object replacement characters.
+    /// </summary>
+    internal static string GetCopyableText(SelectableTextBlock block) =>
+        block.Inlines is { Count: > 0 } inlines && StrataMarkdown.HasInlineMath(inlines)
+            ? StrataMarkdown.GetSelectedInlineText(inlines, 0, int.MaxValue)
+            : CleanSelectionText(GetSelectableText(block));
 
     internal static string CleanSelectionText(string text) => text
         .Replace("\u2005", "").Replace("\u2060", "").Replace("\uFFFC", "").Replace("\r", "")

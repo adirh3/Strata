@@ -93,6 +93,11 @@ internal static partial class ChatClipboardData
             offset += text.Length;
             if (to <= from)
                 continue;
+            if (inline is StrataMarkdown.InlineMathContainer math)
+            {
+                result.Append(math.SourceMarkdown);
+                continue;
+            }
             var selected = StrataTextSelection.CleanSelectionText(text[from..to]);
             if (selected.Length == 0)
                 continue;

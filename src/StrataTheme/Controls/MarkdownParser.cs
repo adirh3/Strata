@@ -26,6 +26,8 @@ public enum MdBlockKind
     Interactive,
     /// <summary>A footnote definition (<c>[^id]: text</c>): its id in <see cref="MdBlock.Language"/>, its text in <see cref="MdBlock.Content"/>.</summary>
     Footnote,
+    /// <summary>A display-mode LaTeX math block (<c>$$...$$</c>, <c>\[...\]</c>, or <c>```math</c>).</summary>
+    Math,
 }
 
 /// <summary>
@@ -66,6 +68,7 @@ public sealed class MarkdownParser
     private readonly StringBuilder _paragraphBuffer = new();
     private readonly StringBuilder _codeBuffer = new();
     private readonly StringBuilder _blockquoteBuffer = new();
+    private readonly StringBuilder _mathBuffer = new();
     private readonly List<string> _tableBuffer = new();
 
     // ── Static API ──────────────────────────────────────────────
@@ -74,7 +77,7 @@ public sealed class MarkdownParser
     public static List<MdBlock> Parse(string normalized)
     {
         var blocks = new List<MdBlock>();
-        ParseCore(normalized.AsSpan(), blocks, new StringBuilder(), new StringBuilder(), new StringBuilder(), new List<string>(), 0);
+        ParseCore(normalized.AsSpan(), blocks, new StringBuilder(), new StringBuilder(), new StringBuilder(), new StringBuilder(), new List<string>(), 0);
         return blocks;
     }
 
@@ -109,6 +112,7 @@ public sealed class MarkdownParser
             new StringBuilder(),
             new StringBuilder(),
             new StringBuilder(),
+            new StringBuilder(),
             new List<string>(),
             lastBlockStart);
 
@@ -124,8 +128,9 @@ public sealed class MarkdownParser
         _paragraphBuffer.Clear();
         _codeBuffer.Clear();
         _blockquoteBuffer.Clear();
+        _mathBuffer.Clear();
         _tableBuffer.Clear();
-        ParseCore(normalized.AsSpan(), target, _paragraphBuffer, _codeBuffer, _blockquoteBuffer, _tableBuffer, 0);
+        ParseCore(normalized.AsSpan(), target, _paragraphBuffer, _codeBuffer, _blockquoteBuffer, _mathBuffer, _tableBuffer, 0);
     }
 
     /// <summary>
@@ -163,6 +168,7 @@ public sealed class MarkdownParser
         _paragraphBuffer.Clear();
         _codeBuffer.Clear();
         _blockquoteBuffer.Clear();
+        _mathBuffer.Clear();
         _tableBuffer.Clear();
         ParseCore(
             nextNormalized.AsSpan(lastBlockStart),
@@ -170,6 +176,7 @@ public sealed class MarkdownParser
             _paragraphBuffer,
             _codeBuffer,
             _blockquoteBuffer,
+            _mathBuffer,
             _tableBuffer,
             lastBlockStart);
     }
@@ -182,18 +189,23 @@ public sealed class MarkdownParser
     /// </summary>
     internal static void ParseCore(
         ReadOnlySpan<char> source, List<MdBlock> blocks,
-        StringBuilder paragraphBuffer, StringBuilder codeBuffer, StringBuilder blockquoteBuffer, List<string> tableBuffer,
+        StringBuilder paragraphBuffer, StringBuilder codeBuffer, StringBuilder blockquoteBuffer, StringBuilder mathBuffer, List<string> tableBuffer,
         int baseOffset)
     {
         paragraphBuffer.Clear();
         codeBuffer.Clear();
         blockquoteBuffer.Clear();
+        mathBuffer.Clear();
         tableBuffer.Clear();
         var inCodeBlock = false;
         var codeLanguage = string.Empty;
+        var inMathBlock = false;
+        var mathBlockIsBracket = false;
+        var mathLookahead = default(MathDelimiterParser.BlockMathLookaheadState);
 
         var paragraphStart = -1;
         var codeStart = -1;
+        var mathStart = -1;
         var tableStart = -1;
         var blockquoteStart = -1;
 
@@ -218,6 +230,7 @@ public sealed class MarkdownParser
                 remaining = ReadOnlySpan<char>.Empty;
             }
 
+            var localLineStart = localOffset;
             var absoluteLineStart = baseOffset + localOffset;
             localOffset += consumedLength;
 
@@ -226,9 +239,10 @@ public sealed class MarkdownParser
                 lineSpan = lineSpan[..^1];
 
             // Check for fenced code blocks — trim leading whitespace so indented fences
-            // (e.g. inside list items) are recognized
+            // (e.g. inside list items) are recognized. Do not open a code fence while inside
+            // an open display math block.
             var trimmedSpan = lineSpan.TrimStart();
-            if (trimmedSpan.Length >= 3 && trimmedSpan[0] == '`' && trimmedSpan[1] == '`' && trimmedSpan[2] == '`')
+            if (!inMathBlock && trimmedSpan.Length >= 3 && trimmedSpan[0] == '`' && trimmedSpan[1] == '`' && trimmedSpan[2] == '`')
             {
                 FlushParagraphBlock(paragraphBuffer, blocks, paragraphStart, absoluteLineStart);
                 paragraphStart = -1;
@@ -269,6 +283,84 @@ public sealed class MarkdownParser
                 if (codeBuffer.Length > 0)
                     codeBuffer.Append('\n');
                 codeBuffer.Append(lineSpan);
+                continue;
+            }
+
+            if (inMathBlock)
+            {
+                var closed = mathBlockIsBracket
+                    ? MathDelimiterParser.EndsBlockBracketMath(lineSpan, out var beforeClose)
+                    : MathDelimiterParser.EndsBlockDollarMath(lineSpan, out beforeClose);
+
+                if (closed)
+                {
+                    if (!beforeClose.IsEmpty)
+                    {
+                        if (mathBuffer.Length > 0)
+                            mathBuffer.Append('\n');
+                        mathBuffer.Append(beforeClose);
+                    }
+
+                    blocks.Add(new MdBlock
+                    {
+                        Kind = MdBlockKind.Math,
+                        Content = mathBuffer.ToString().Trim(),
+                        Language = mathBlockIsBracket ? "\\[" : "$$",
+                        SourceStart = mathStart >= 0 ? mathStart : absoluteLineStart,
+                        IsClosed = true,
+                    });
+                    inMathBlock = false;
+                    mathBlockIsBracket = false;
+                    mathBuffer.Clear();
+                    mathStart = -1;
+                }
+                else
+                {
+                    if (mathBuffer.Length > 0)
+                        mathBuffer.Append('\n');
+                    mathBuffer.Append(lineSpan);
+                }
+                continue;
+            }
+
+            // Display math blocks: $$...$$ or \[...\] (single-line or multi-line)
+            if (MathDelimiterParser.TryStartBlockMath(
+                    source,
+                    lineSpan,
+                    localLineStart,
+                    localOffset,
+                    ref mathLookahead,
+                    out var isBracketMath,
+                    out var blockMathContent,
+                    out var blockMathClosed))
+            {
+                FlushParagraphBlock(paragraphBuffer, blocks, paragraphStart, absoluteLineStart);
+                paragraphStart = -1;
+                FlushBlockquoteBlock(blockquoteBuffer, blocks, blockquoteStart);
+                blockquoteStart = -1;
+                FlushTableBlock(tableBuffer, blocks, tableStart);
+                tableStart = -1;
+
+                if (blockMathClosed)
+                {
+                    blocks.Add(new MdBlock
+                    {
+                        Kind = MdBlockKind.Math,
+                        Content = blockMathContent.ToString(),
+                        Language = isBracketMath ? "\\[" : "$$",
+                        SourceStart = absoluteLineStart,
+                        IsClosed = true,
+                    });
+                }
+                else
+                {
+                    inMathBlock = true;
+                    mathBlockIsBracket = isBracketMath;
+                    mathBuffer.Clear();
+                    mathStart = absoluteLineStart;
+                    if (!blockMathContent.IsEmpty)
+                        mathBuffer.Append(blockMathContent);
+                }
                 continue;
             }
 
@@ -449,6 +541,17 @@ public sealed class MarkdownParser
             });
         }
 
+        if (inMathBlock)
+        {
+            blocks.Add(new MdBlock
+            {
+                Kind = MdBlockKind.Math,
+                Content = mathBuffer.ToString().Trim(),
+                Language = mathBlockIsBracket ? "\\[" : "$$",
+                SourceStart = mathStart >= 0 ? mathStart : endOffset,
+            });
+        }
+
         FlushTableBlock(tableBuffer, blocks, tableStart);
         FlushBlockquoteBlock(blockquoteBuffer, blocks, blockquoteStart);
         FlushParagraphBlock(paragraphBuffer, blocks, paragraphStart, endOffset);
@@ -492,6 +595,7 @@ public sealed class MarkdownParser
     {
         if (language.Equals("chart", StringComparison.OrdinalIgnoreCase)) return MdBlockKind.Chart;
         if (language.Equals("mermaid", StringComparison.OrdinalIgnoreCase)) return MdBlockKind.Mermaid;
+        if (language.Equals("math", StringComparison.OrdinalIgnoreCase)) return MdBlockKind.Math;
         if (language.Equals("confidence", StringComparison.OrdinalIgnoreCase)) return MdBlockKind.Confidence;
         if (language.Equals("comparison", StringComparison.OrdinalIgnoreCase)) return MdBlockKind.Comparison;
         if (language.Equals("card", StringComparison.OrdinalIgnoreCase)) return MdBlockKind.Card;

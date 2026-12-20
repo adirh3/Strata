@@ -47,6 +47,11 @@ public partial class StrataMarkdown
         };
         for (var index = start; index < inlines.Count; index++)
         {
+            if (inlines[index] is InlineMathContainer math)
+            {
+                math.SetForeground(done);
+                continue;
+            }
             if (inlines[index] is not Run run || run is TaskMarkerRun)
                 continue;
             // Text struck by its own ~~ keeps markdown's decoration, which copying reads back as ~~.
@@ -148,8 +153,14 @@ public partial class StrataMarkdown
 
         private sealed class TaskAwarePeer(MarkdownTextBlock owner) : TextBlockAutomationPeer(owner)
         {
-            protected override string? GetNameCore() =>
-                owner.Inlines is { } inlines && HasTaskMarker(inlines) ? GetSelectionText(inlines) : base.GetNameCore();
+            protected override string? GetNameCore()
+            {
+                if (owner.Inlines is not { } inlines)
+                    return base.GetNameCore();
+                if (HasInlineMath(inlines))
+                    return GetSelectedInlineText(inlines, 0, int.MaxValue);
+                return HasTaskMarker(inlines) ? GetSelectionText(inlines) : base.GetNameCore();
+            }
 
             private static bool HasTaskMarker(InlineCollection inlines)
             {

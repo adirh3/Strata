@@ -899,10 +899,13 @@ public partial class StrataMarkdown : ContentControl
         EvictStaleCaches();
     }
 
-    private static bool RequiresMarkdownRendering(string text)
+    internal static bool RequiresMarkdownRendering(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
             return false;
+
+        if (MathDelimiterParser.ContainsMath(text))
+            return true;
 
         if (!text.AsSpan().ContainsAny(MarkdownMarkers))
             return false;
@@ -1076,6 +1079,15 @@ public partial class StrataMarkdown : ContentControl
                     string.Equals(oldBlock.Language, newBlock.Language, StringComparison.Ordinal) &&
                     g < _contentHost.Children.Count &&
                     TryUpdateCodeBlockInPlace(_contentHost.Children[g], newBlock.Content))
+                {
+                    continue;
+                }
+
+                // Display math block in-place update (smooth streaming for $$...$$ / \[...\] / ```math)
+                if (oldBlock.Kind == MdBlockKind.Math &&
+                    newBlock.Kind == MdBlockKind.Math &&
+                    g < _contentHost.Children.Count &&
+                    TryUpdateMathBlockInPlace(_contentHost.Children[g], newBlock.Content))
                 {
                     continue;
                 }
@@ -1271,6 +1283,7 @@ public partial class StrataMarkdown : ContentControl
             MdBlockKind.Sources => CreateSourcesControl(block.Content, block.IsClosed),
             MdBlockKind.Interactive => CreateInteractiveControl(block),
             MdBlockKind.Footnote => CreateFootnotesControl([block], 0, 1),
+            MdBlockKind.Math => CreateMathBlockControl(block.Content),
             _ => new MarkdownBorder(),
         };
     }
@@ -1366,7 +1379,7 @@ public partial class StrataMarkdown : ContentControl
             }
             else
             {
-                var content = StrataTextSelection.CleanSelectionText(StrataTextSelection.GetSelectableText(textBlock));
+                var content = StrataTextSelection.GetCopyableText(textBlock);
                 using var data = ChatClipboardData.CreateText(content);
                 try
                 {
@@ -1461,6 +1474,7 @@ public partial class StrataMarkdown : ContentControl
             switch (inline)
             {
                 case InlineCodeRun:
+                case InlineMathContainer:
                     break;
                 case Run run when !string.IsNullOrEmpty(run.Text):
                     source.Append(run.Text);
@@ -1699,6 +1713,7 @@ public partial class StrataMarkdown : ContentControl
         // Skip when forceInlines is set (merged groups need Run objects to preserve
         // previously added LineBreak/Run inlines from earlier items in the group).
         if (!forceInlines && span.IndexOfAny('`', '*', '[') < 0 && span.IndexOfAny('~', '_', '!') < 0
+            && span.IndexOfAny('$', '\\') < 0
             && span.IndexOf("://", StringComparison.Ordinal) < 0)
         {
             target.Text = PrepareDirectionalText(
@@ -1735,6 +1750,18 @@ public partial class StrataMarkdown : ContentControl
                     textStart = pos;
                     continue;
                 }
+            }
+
+            // Inline LaTeX math: $...$, \(...\), inline $$...$$, inline \[...\]
+            if (c is '$' or '\\' && MathDelimiterParser.TryMatchInlineMath(span, pos, out var mathEnd, out var latex, out var sourceMarkdown, out var isDisplayMath))
+            {
+                if (pos > textStart)
+                    inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos])));
+
+                inlines?.Add(CreateInlineMath(latex, sourceMarkdown, isDisplayMath, target.FontSize, target.FontFamily));
+                pos = mathEnd;
+                textStart = pos;
+                continue;
             }
 
             // Bold/Italic with *
@@ -2004,6 +2031,23 @@ public partial class StrataMarkdown : ContentControl
                     textStart = pos;
                     continue;
                 }
+            }
+
+            // Inline LaTeX math inside styled spans (e.g., **$\alpha + \beta$**)
+            if (span[pos] is '$' or '\\' && MathDelimiterParser.TryMatchInlineMath(span, pos, out var nestedMathEnd, out var nestedLatex, out var nestedSource, out var nestedDisplay))
+            {
+                foundSpecial = true;
+                if (pos > textStart)
+                    inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos]))
+                    {
+                        FontWeight = weight,
+                        FontStyle = style
+                    });
+
+                inlines?.Add(CreateInlineMath(nestedLatex, nestedSource, nestedDisplay, target.FontSize, target.FontFamily));
+                pos = nestedMathEnd;
+                textStart = pos;
+                continue;
             }
 
             // Citation: [1](url), [^id] or ([Site](url)); an app's own link is its chip instead.
@@ -3848,6 +3892,10 @@ public partial class StrataMarkdown : ContentControl
                         run.FontSize = fontSize;
                         run.FontWeight = FontWeight.SemiBold;
                     }
+                    else if (inlines[j] is InlineMathContainer mathInline)
+                    {
+                        mathInline.SetFontSize(fontSize);
+                    }
                 }
             }
 
@@ -4834,6 +4882,135 @@ public partial class StrataMarkdown : ContentControl
             var bottomRight = (noDataRows && isHeader && isLastColumn) || (!isHeader && isLastDataRow && isLastColumn) ? 7d : 0d;
             return new CornerRadius(topLeft, topRight, bottomRight, bottomLeft);
         }
+    }
+
+    private Control CreateMathBlockControl(string latex)
+    {
+        var math = new StrataMath
+        {
+            Latex = latex,
+            DisplayMode = true,
+            FontSize = _bodyFontSize * 1.15,
+            Margin = new Thickness(0, 6, 0, 6),
+        };
+        math.Classes.Add("strata-md-math");
+        return math;
+    }
+
+    private static bool TryUpdateMathBlockInPlace(Control existing, string newLatex)
+    {
+        if (existing is not StrataMath math)
+            return false;
+
+        math.Latex = newLatex;
+        return true;
+    }
+
+    private static InlineMathContainer CreateInlineMath(
+        string latex,
+        string sourceMarkdown,
+        bool displayStyle,
+        double fontSize,
+        FontFamily? textFontFamily)
+    {
+        var effectiveSize = fontSize > 0 ? fontSize : 14d;
+        var canvas = new StrataMath.InlineMathCanvas(
+            latex,
+            displayStyle,
+            effectiveSize,
+            foreground: null,
+            textFontFamily ?? FontFamily.Default);
+        return new InlineMathContainer(latex, sourceMarkdown, canvas);
+    }
+
+    internal static bool HasInlineMath(InlineCollection inlines)
+    {
+        foreach (var inline in inlines)
+        {
+            if (inline is InlineMathContainer)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Extracts plain text for a character offset range <c>[start, end)</c> across <paramref name="inlines"/>,
+    /// replacing any <see cref="InlineMathContainer"/> with its LaTeX markdown source and any
+    /// <see cref="TaskMarkerRun"/> with its checkbox glyph so selection copy and accessibility read cleanly.
+    /// </summary>
+    internal static string GetSelectedInlineText(InlineCollection inlines, int start, int end)
+    {
+        if (end <= start)
+            return string.Empty;
+
+        var result = new StringBuilder();
+        var offset = 0;
+        foreach (var inline in inlines)
+        {
+            var length = inline switch
+            {
+                Run run => run.Text?.Length ?? 0,
+                LineBreak => Environment.NewLine.Length,
+                _ => 1,
+            };
+
+            var from = Math.Max(start, offset);
+            var to = Math.Min(end, offset + length);
+            offset += length;
+
+            if (to <= from)
+                continue;
+
+            switch (inline)
+            {
+                case TaskMarkerRun marker:
+                    result.Append(marker.Glyph);
+                    break;
+                case InlineMathContainer math:
+                    result.Append(math.SourceMarkdown);
+                    break;
+                case LineBreak:
+                    result.Append('\n');
+                    break;
+                case Run run when !string.IsNullOrEmpty(run.Text):
+                {
+                    var sliceStart = from - (offset - length);
+                    var sliceLen = to - from;
+                    if (sliceStart >= 0 && sliceStart + sliceLen <= run.Text.Length)
+                        result.Append(StrataTextSelection.CleanSelectionText(run.Text.Substring(sliceStart, sliceLen)));
+                    break;
+                }
+            }
+        }
+
+        return result.ToString();
+    }
+
+    /// <summary>
+    /// An <see cref="InlineUIContainer"/> hosting an inline LaTeX math formula rendered via
+    /// <see cref="StrataMath.InlineMathCanvas"/>, preserving its original LaTeX and markdown source
+    /// for clipboard export, selection, and screen readers.
+    /// </summary>
+    internal sealed class InlineMathContainer : InlineUIContainer
+    {
+        private readonly StrataMath.InlineMathCanvas _canvas;
+
+        public InlineMathContainer(string latex, string sourceMarkdown, StrataMath.InlineMathCanvas canvas)
+        {
+            Latex = latex;
+            SourceMarkdown = sourceMarkdown;
+            _canvas = canvas;
+            Child = canvas;
+            BaselineAlignment = BaselineAlignment.Baseline;
+        }
+
+        public string Latex { get; }
+
+        public string SourceMarkdown { get; }
+
+        public void SetFontSize(double fontSize) => _canvas.SetFontSize(fontSize);
+
+        public void SetForeground(IBrush? foreground) => _canvas.SetForeground(foreground);
     }
 
     /// <summary>

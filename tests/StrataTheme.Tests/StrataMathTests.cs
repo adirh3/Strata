@@ -1,0 +1,685 @@
+using System.Linq;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using StrataTheme.Controls;
+
+namespace StrataTheme.Tests;
+
+/// <summary>
+/// Unit and headless Avalonia UI tests covering LaTeX math delimiter scanning,
+/// parsing, TeX box-model layout, <see cref="StrataMath"/> rendering,
+/// <see cref="StrataMarkdown"/> inline/display integration, streaming updates,
+/// currency/code false-positive guards, selection, and clipboard export.
+/// </summary>
+public class StrataMathUnitTests
+{
+    private const string ReportedBugSentence =
+        @"Tes chiffres mesurent l'IC total de généralisation ($\sqrt{\sigma^2_Q/N + \sigma^2_E/(N\cdot k)}$). Le plancher de ±3,0 pts vient de la taille finie du benchmark (349 questions), pas d'un plafonnement de la consistance des runs.";
+
+    // ─── MathDelimiterParser: Detection & Inline Matching ───────
+
+    [Fact]
+    public void ContainsMath_ReportedFrenchSentence_ReturnsTrue()
+    {
+        Assert.True(MathDelimiterParser.ContainsMath(ReportedBugSentence));
+    }
+
+    [Theory]
+    [InlineData("$x^2$")]
+    [InlineData(@"$\alpha + \beta = \gamma$")]
+    [InlineData(@"Inline \(\frac{a+b}{c-d}\) here")]
+    [InlineData(@"Inline $$E = mc^2$$ here")]
+    [InlineData("$$\n\\sum_{i=1}^n i\n$$")]
+    [InlineData("\\[\n\\int_0^1 x\\,dx\n\\]")]
+    [InlineData("```math\nE = mc^2\n```")]
+    [InlineData(@"$2 + 3 = 5$")]
+    [InlineData(@"$100\%$")]
+    [InlineData(@"$\text{price} = \$5$")]
+    public void ContainsMath_ValidMathInputs_ReturnsTrue(string markdown)
+    {
+        Assert.True(MathDelimiterParser.ContainsMath(markdown));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("Plain prose with no math.")]
+    [InlineData("The price is $5 to $10 per user.")]
+    [InlineData("between $10 and $20 (ou 50 $ par mois).")]
+    [InlineData("between $10 and $20 (ou 50 $ par mois). Code inline : `$\\sqrt{x}$`.")]
+    [InlineData("Costs ($50-$60) or $5/$10.")]
+    [InlineData("Total cost is $100 today.")]
+    [InlineData("Cost is $5 (approx) and $20.")]
+    [InlineData("The deal is $5 million at $10 million.")]
+    [InlineData(@"Escaped \$5 and \$10 stay literal.")]
+    [InlineData("Inline code `$x^2 + y^2$` must not trigger math.")]
+    [InlineData("```\n$$\\frac{1}{2}$$\n```")]
+    [InlineData("~~~latex\n$x + y$\n~~~")]
+    [InlineData(@"Open C:\Users\jesama\Documents\report.pdf or \\server\share")]
+    [InlineData("Empty dollars $$ and single $ stay text.")]
+    public void ContainsMath_CurrencyCodeAndPlainText_ReturnsFalse(string markdown)
+    {
+        Assert.False(MathDelimiterParser.ContainsMath(markdown));
+    }
+
+    [Fact]
+    public void TryMatchInlineMath_ReportedSentence_ExtractsExactLatex()
+    {
+        int start = ReportedBugSentence.IndexOf('$');
+        Assert.True(MathDelimiterParser.TryMatchInlineMath(
+            ReportedBugSentence.AsSpan(),
+            start,
+            out int end,
+            out string latex,
+            out string sourceMarkdown,
+            out bool isDisplayStyle));
+
+        Assert.Equal(@"\sqrt{\sigma^2_Q/N + \sigma^2_E/(N\cdot k)}", latex);
+        Assert.Equal(@"$\sqrt{\sigma^2_Q/N + \sigma^2_E/(N\cdot k)}$", sourceMarkdown);
+        Assert.False(isDisplayStyle);
+        Assert.Equal(')', ReportedBugSentence[end]);
+    }
+
+    [Fact]
+    public void TryMatchInlineMath_CurrencyBeforeInlineCodeMath_DoesNotCrossBacktick()
+    {
+        const string input = @"between $10 and $20 (ou 50 $ par mois). Code inline : `$\sqrt{x}$`.";
+        for (int i = 0; i < input.Length; i++)
+        {
+            if (input[i] != '$')
+                continue;
+
+            int codeStart = input.IndexOf('`');
+            if (i < codeStart)
+            {
+                Assert.False(
+                    MathDelimiterParser.TryMatchInlineMath(input.AsSpan(), i, out _, out _, out _, out _),
+                    $"Dollar at index {i} before inline code should not match math.");
+            }
+        }
+    }
+
+    [Fact]
+    public void TryMatchInlineMath_CurrencyFollowedByRealMath_RejectsCurrencyAndMatchesMath()
+    {
+        const string input = "Cost $5-$10 or $x + 1$.";
+
+        Assert.False(MathDelimiterParser.TryMatchInlineMath(input.AsSpan(), input.IndexOf("$5", StringComparison.Ordinal), out _, out _, out _, out _));
+        Assert.False(MathDelimiterParser.TryMatchInlineMath(input.AsSpan(), input.IndexOf("$10", StringComparison.Ordinal), out _, out _, out _, out _));
+
+        int mathPos = input.IndexOf("$x", StringComparison.Ordinal);
+        Assert.True(MathDelimiterParser.TryMatchInlineMath(input.AsSpan(), mathPos, out _, out string latex, out _, out bool display));
+        Assert.Equal("x + 1", latex);
+        Assert.False(display);
+    }
+
+    [Fact]
+    public void TryMatchInlineMath_LatexParenAndInlineDoubleDollar()
+    {
+        const string paren = @"See \(E = mc^2\) now.";
+        Assert.True(MathDelimiterParser.TryMatchInlineMath(paren.AsSpan(), paren.IndexOf(@"\(", StringComparison.Ordinal), out _, out string latex1, out string src1, out bool display1));
+        Assert.Equal("E = mc^2", latex1);
+        Assert.Equal(@"\(E = mc^2\)", src1);
+        Assert.False(display1);
+
+        const string dbl = @"See $$E = mc^2$$ now.";
+        Assert.True(MathDelimiterParser.TryMatchInlineMath(dbl.AsSpan(), dbl.IndexOf("$$", StringComparison.Ordinal), out _, out string latex2, out string src2, out bool display2));
+        Assert.Equal("E = mc^2", latex2);
+        Assert.Equal("$$E = mc^2$$", src2);
+        Assert.True(display2);
+    }
+
+    // ─── MarkdownParser: Display Math Blocks ────────────────────
+
+    [Fact]
+    public void MarkdownParser_SingleLineAndMultiLineDollarBlocks_ParsedAsMath()
+    {
+        const string md = """
+            Intro text.
+
+            $$E = mc^2$$
+
+            $$
+            \text{IC}_{95\%} = \pm 1.96 \sqrt{\frac{\sigma_Q^2}{N} + \frac{\sigma_E^2}{N \cdot k}}
+            $$
+            """;
+
+        var blocks = MarkdownParser.Parse(md);
+        Assert.Equal(3, blocks.Count);
+        Assert.Equal(MdBlockKind.Paragraph, blocks[0].Kind);
+        Assert.Equal(MdBlockKind.Math, blocks[1].Kind);
+        Assert.Equal("E = mc^2", blocks[1].Content);
+        Assert.Equal(MdBlockKind.Math, blocks[2].Kind);
+        Assert.Contains(@"\sigma_Q^2", blocks[2].Content);
+    }
+
+    [Fact]
+    public void MarkdownParser_BracketDisplayBlockAndMathFence_ParsedAsMath()
+    {
+        const string md = """
+            \[
+            \sum_{i=1}^{n} \frac{1}{i^2} = \frac{\pi^2}{6}
+            \]
+
+            ```math
+            A = \begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix}
+            ```
+            """;
+
+        var blocks = MarkdownParser.Parse(md);
+        Assert.Equal(2, blocks.Count);
+        Assert.All(blocks, b => Assert.Equal(MdBlockKind.Math, b.Kind));
+        Assert.Contains(@"\sum_{i=1}^{n}", blocks[0].Content);
+        Assert.Contains(@"\begin{pmatrix}", blocks[1].Content);
+    }
+
+    [Fact]
+    public void MarkdownParser_UnclosedDisplayBlockDuringStreaming_ParsedAsMath()
+    {
+        var dollarBlocks = MarkdownParser.Parse("$$\nx^2 + y^2");
+        Assert.Single(dollarBlocks);
+        Assert.Equal(MdBlockKind.Math, dollarBlocks[0].Kind);
+        Assert.Equal("x^2 + y^2", dollarBlocks[0].Content);
+
+        var bracketBlocks = MarkdownParser.Parse("\\[\n\\alpha + \\beta");
+        Assert.Single(bracketBlocks);
+        Assert.Equal(MdBlockKind.Math, bracketBlocks[0].Kind);
+        Assert.Equal(@"\alpha + \beta", bracketBlocks[0].Content);
+    }
+
+    [Fact]
+    public void MarkdownParser_DisplayMathInsideCodeFence_StaysCodeBlock()
+    {
+        const string md = """
+            ```latex
+            $$
+            \frac{1}{2}
+            $$
+            ```
+            """;
+
+        var blocks = MarkdownParser.Parse(md);
+        Assert.Single(blocks);
+        Assert.Equal(MdBlockKind.CodeBlock, blocks[0].Kind);
+        Assert.Equal("latex", blocks[0].Language);
+    }
+
+    // ─── MathParser: AST Structure & Resilience ─────────────────
+
+    [Fact]
+    public void MathParser_ReportedFormula_ParsesSqrtWithScriptsAndCdot()
+    {
+        var root = MathParser.Parse(@"\sqrt{\sigma^2_Q/N + \sigma^2_E/(N\cdot k)}");
+        var sqrt = Assert.IsType<MathSqrtNode>(root);
+        Assert.Null(sqrt.Index);
+
+        var radicand = Assert.IsType<MathRowNode>(sqrt.Radicand);
+        var scripts = radicand.Children.OfType<MathScriptNode>().ToList();
+        Assert.Equal(2, scripts.Count);
+        Assert.All(scripts, s =>
+        {
+            Assert.NotNull(s.Superscript);
+            Assert.NotNull(s.Subscript);
+            var baseText = Assert.IsType<MathTextNode>(s.Base);
+            Assert.Equal("σ", baseText.Text);
+        });
+    }
+
+    [Fact]
+    public void MathParser_CoreConstructs_ProduceExpectedNodes()
+    {
+        var frac = Assert.IsType<MathFractionNode>(MathParser.Parse(@"\frac{a+b}{c-d}"));
+        Assert.True(frac.HasRule);
+
+        var binom = Assert.IsType<MathFractionNode>(MathParser.Parse(@"\binom{n}{k}"));
+        Assert.False(binom.HasRule);
+        Assert.Equal("(", binom.LeftDelimiter);
+        Assert.Equal(")", binom.RightDelimiter);
+
+        var root3 = Assert.IsType<MathSqrtNode>(MathParser.Parse(@"\sqrt[3]{x}"));
+        Assert.NotNull(root3.Index);
+
+        var bigOp = Assert.IsType<MathBigOpNode>(MathParser.Parse(@"\sum_{i=1}^{n}"));
+        Assert.Equal("∑", bigOp.Symbol);
+        Assert.NotNull(bigOp.Lower);
+        Assert.NotNull(bigOp.Upper);
+
+        var matrix = Assert.IsType<MathMatrixNode>(MathParser.Parse(@"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"));
+        Assert.Equal(2, matrix.Rows.Count);
+        Assert.Equal(2, matrix.Rows[0].Count);
+        Assert.Equal("(", matrix.LeftDelimiter);
+        Assert.Equal(")", matrix.RightDelimiter);
+
+        var cases = Assert.IsType<MathMatrixNode>(MathParser.Parse(@"\begin{cases} 1 & x > 0 \\ 0 & x \le 0 \end{cases}"));
+        Assert.Equal(2, cases.Rows.Count);
+        Assert.Equal("{", cases.LeftDelimiter);
+        Assert.Equal(".", cases.RightDelimiter);
+
+        var hat = Assert.IsType<MathAccentNode>(MathParser.Parse(@"\hat{y}"));
+        Assert.Equal(MathAccentKind.Hat, hat.Kind);
+
+        var vec = Assert.IsType<MathAccentNode>(MathParser.Parse(@"\vec{x}"));
+        Assert.Equal(MathAccentKind.Vec, vec.Kind);
+
+        var delim = Assert.IsType<MathDelimitedNode>(MathParser.Parse(@"\left(\frac{a}{b}\right)"));
+        Assert.Equal("(", delim.LeftDelimiter);
+        Assert.Equal(")", delim.RightDelimiter);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(@"\frac{1")]
+    [InlineData(@"\sqrt{x +")]
+    [InlineData(@"\begin{pmatrix} 1 & 2")]
+    [InlineData(@"\left( x + 1")]
+    [InlineData(@"\unknownmacro{foo}")]
+    [InlineData("{{{")]
+    [InlineData("}}}")]
+    [InlineData("^2_3")]
+    public void MathParser_MalformedOrPartialStreamingLatex_NeverThrows(string partialLatex)
+    {
+        var node = MathParser.Parse(partialLatex);
+        Assert.NotNull(node);
+    }
+
+    [Fact]
+    public void MathParser_DeeplyNestedInput_RespectsDepthGuardWithoutStackOverflow()
+    {
+        string deep = string.Concat(Enumerable.Repeat(@"\frac{1}{", 200)) + "x" + new string('}', 200);
+        var node = MathParser.Parse(deep);
+        Assert.NotNull(node);
+
+        string deepBraces = new string('{', 100) + "x + y" + new string('}', 100);
+        Assert.NotNull(MathParser.Parse(deepBraces));
+
+        string deepEnvs = string.Concat(Enumerable.Repeat(@"\begin{pmatrix} a & ", 40))
+            + "b"
+            + string.Concat(Enumerable.Repeat(@" \end{pmatrix}", 40));
+        Assert.NotNull(MathParser.Parse(deepEnvs));
+    }
+
+    [Fact]
+    public void MarkdownParser_BacktickFenceInsideDisplayMath_DoesNotSplitMathBlock()
+    {
+        const string md = "$$\n```text\nE = mc^2\n$$";
+        var blocks = MarkdownParser.Parse(md);
+        var math = Assert.Single(blocks);
+        Assert.Equal(MdBlockKind.Math, math.Kind);
+        Assert.True(math.IsClosed);
+        Assert.Contains("```text", math.Content);
+        Assert.Contains("E = mc^2", math.Content);
+    }
+
+    [Fact]
+    public void MarkdownParser_EscapedDoubleDollarInsideSingleLineMath_ParsesSingleMathBlock()
+    {
+        const string md = @"$$a \$$ b$$";
+        var blocks = MarkdownParser.Parse(md);
+        var math = Assert.Single(blocks);
+        Assert.Equal(MdBlockKind.Math, math.Kind);
+        Assert.True(math.IsClosed);
+        Assert.Equal(@"a \$$ b", math.Content);
+    }
+
+    [Theory]
+    [InlineData("\\[1] First reference\n\nSecond paragraph.")]
+    [InlineData("\\[Note]\nNext line of prose")]
+    [InlineData("\\[link](https://example.com)\nAfter link")]
+    [InlineData("$$100 budget\nNormal text\n\nMore text")]
+    [InlineData("$$\n\nRegular paragraph\n\nAnother paragraph")]
+    public void MarkdownParser_UnclosedOrEscapedBlockOpeners_DoNotSwallowDocument(string md)
+    {
+        Assert.False(MathDelimiterParser.ContainsMath(md));
+        var blocks = MarkdownParser.Parse(md);
+        Assert.DoesNotContain(blocks, b => b.Kind == MdBlockKind.Math);
+        Assert.NotEmpty(blocks);
+    }
+
+    [Theory]
+    [InlineData("$$\n\\frac{a}{b}", "\\frac{a}{b}")]
+    [InlineData("\\[\nE = mc^2", "E = mc^2")]
+    public void MarkdownParser_StreamingUnclosedPureDisplayMathAtEof_ParsesAsOpenMathBlock(string md, string expectedContent)
+    {
+        Assert.True(MathDelimiterParser.ContainsMath(md));
+        var blocks = MarkdownParser.Parse(md);
+        var math = Assert.Single(blocks);
+        Assert.Equal(MdBlockKind.Math, math.Kind);
+        Assert.False(math.IsClosed);
+        Assert.Equal(expectedContent, math.Content);
+    }
+
+    [Fact]
+    public void MarkdownParser_MultilineBracketMathWithBracketArray_ParsesAsClosedMathBlock()
+    {
+        const string md = "\\[ a = [1, 2]\n+ b \\]";
+        var blocks = MarkdownParser.Parse(md);
+        var math = Assert.Single(blocks);
+        Assert.Equal(MdBlockKind.Math, math.Kind);
+        Assert.True(math.IsClosed);
+        Assert.Contains("a = [1, 2]", math.Content);
+        Assert.Contains("+ b", math.Content);
+    }
+
+    [Fact]
+    public void MarkdownParser_ManyUnclosedBlockOpeners_StaysLinearTime()
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < 2000; i++)
+            sb.Append("$$100 budget line ").Append(i).Append('\n');
+        var md = sb.ToString();
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.False(MathDelimiterParser.ContainsMath(md));
+        var blocks = MarkdownParser.Parse(md);
+        sw.Stop();
+
+        Assert.DoesNotContain(blocks, b => b.Kind == MdBlockKind.Math);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"Expected linear-time parsing, took {sw.Elapsed}");
+    }
+
+    // ─── Clipboard Export ───────────────────────────────────────
+
+    [Fact]
+    public void MarkdownClipboardFormatter_PreservesInlineAndDisplayMath()
+    {
+        const string markdown =
+            "Formule inline : $\\sqrt{x}$ et bloc :\n\n$$\nE = mc^2\n$$";
+
+        var html = MarkdownClipboardFormatter.ToHtmlFragment(markdown);
+
+        Assert.Contains(@"\sqrt{x}", html);
+        Assert.Contains("E = mc^2", html);
+    }
+}
+
+[Collection("Avalonia UI")]
+public sealed class StrataMathUiTests(AvaloniaFixture fixture)
+{
+    private const string ReportedBugSentence =
+        @"Tes chiffres mesurent l'IC total de généralisation ($\sqrt{\sigma^2_Q/N + \sigma^2_E/(N\cdot k)}$). Le plancher de ±3,0 pts vient de la taille finie du benchmark (349 questions), pas d'un plafonnement de la consistance des runs.";
+
+    [Fact]
+    public async Task RequiresMarkdownRendering_DetectsMathAndIgnoresCurrency()
+    {
+        await fixture.Dispatch(() =>
+        {
+            Assert.True(StrataMarkdown.RequiresMarkdownRendering(ReportedBugSentence));
+            Assert.True(StrataMarkdown.RequiresMarkdownRendering(@"See \(E = mc^2\)"));
+            Assert.True(StrataMarkdown.RequiresMarkdownRendering("$$\nx + 1\n$$"));
+            Assert.True(StrataMarkdown.RequiresMarkdownRendering("\\[\nx + 1\n\\]"));
+
+            Assert.False(StrataMarkdown.RequiresMarkdownRendering("Price is $5 to $10 per month."));
+            Assert.False(StrataMarkdown.RequiresMarkdownRendering(@"Path C:\Users\jesama\file.txt"));
+        });
+    }
+
+    [Fact]
+    public async Task StrataMarkdown_ReportedSentence_CreatesInlineMathContainerAlignedToBaseline()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown(ReportedBugSentence, ThemeVariant.Light);
+            try
+            {
+                var tbs = md.GetVisualDescendants().OfType<SelectableTextBlock>().ToList();
+                var container = tbs
+                    .SelectMany(tb => tb.Inlines ?? Enumerable.Empty<Inline>())
+                    .OfType<StrataMarkdown.InlineMathContainer>()
+                    .Single();
+
+                Assert.Equal(@"\sqrt{\sigma^2_Q/N + \sigma^2_E/(N\cdot k)}", container.Latex);
+                Assert.Equal(@"$\sqrt{\sigma^2_Q/N + \sigma^2_E/(N\cdot k)}$", container.SourceMarkdown);
+                Assert.Equal(BaselineAlignment.Baseline, container.BaselineAlignment);
+
+                Assert.NotNull(container.Child);
+                Assert.True(container.Child.DesiredSize.Width > 20, $"Expected non-zero width, got {container.Child.DesiredSize.Width}");
+                Assert.True(container.Child.DesiredSize.Height > 10, $"Expected non-zero height, got {container.Child.DesiredSize.Height}");
+
+                // Surrounding prose must still be present
+                var fullText = StrataMarkdown.GetSelectedInlineText(tbs[0].Inlines!, 0, int.MaxValue);
+                Assert.Contains("généralisation (", fullText);
+                Assert.Contains(@"$\sqrt{\sigma^2_Q/N + \sigma^2_E/(N\cdot k)}$", fullText);
+                Assert.Contains("Le plancher de ±3,0 pts", fullText);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task StrataMarkdown_CurrencyAndInlineCode_DoNotCreateInlineMathContainers()
+    {
+        await fixture.Dispatch(() =>
+        {
+            const string markdown =
+                @"Amounts: between $10 and $20 (ou 50 $ par mois). Code inline : `$\sqrt{x}$`.";
+
+            var (window, md) = CreateHostedMarkdown(markdown, ThemeVariant.Light);
+            try
+            {
+                var inlines = md.GetVisualDescendants()
+                    .OfType<SelectableTextBlock>()
+                    .SelectMany(tb => tb.Inlines ?? Enumerable.Empty<Inline>())
+                    .ToList();
+
+                Assert.Empty(inlines.OfType<StrataMarkdown.InlineMathContainer>());
+                Assert.Contains(inlines.OfType<StrataMarkdown.InlineCodeRun>(), r => r.Text!.Contains(@"\sqrt{x}"));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task StrataMarkdown_DisplayMathBlocks_RenderStrataMathWithAccessibility()
+    {
+        await fixture.Dispatch(() =>
+        {
+            const string markdown = """
+                $$
+                \text{IC}_{95\%} = \pm 1.96 \sqrt{\frac{\sigma_Q^2}{N} + \frac{\sigma_E^2}{N \cdot k}}
+                $$
+
+                \[
+                \sum_{i=1}^{n} \frac{1}{i^2} = \frac{\pi^2}{6}
+                \]
+
+                ```math
+                \int_{-\infty}^{+\infty} e^{-x^2}\,dx = \sqrt{\pi}
+                ```
+                """;
+
+            var (window, md) = CreateHostedMarkdown(markdown, ThemeVariant.Dark);
+            try
+            {
+                var mathBlocks = md.GetVisualDescendants().OfType<StrataMath>().ToList();
+                Assert.Equal(3, mathBlocks.Count);
+                Assert.All(mathBlocks, m =>
+                {
+                    Assert.True(m.DisplayMode);
+                    Assert.True(m.DesiredSize.Width > 30);
+                    Assert.True(m.DesiredSize.Height > 20);
+                    Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(m)));
+                });
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task StrataMarkdown_StreamingMathBlock_UpdatesInPlaceWithoutReplacingControl()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown("$$\n\\sqrt{x", ThemeVariant.Light);
+            try
+            {
+                md.StreamingRebuildThrottleMs = 0;
+                var initial = Assert.Single(md.GetVisualDescendants().OfType<StrataMath>());
+                Assert.Equal(@"\sqrt{x", initial.Latex);
+
+                md.Markdown = "$$\n\\sqrt{x + y}\n$$";
+                Dispatcher.UIThread.RunJobs();
+
+                var updated = Assert.Single(md.GetVisualDescendants().OfType<StrataMath>());
+                Assert.Same(initial, updated);
+                Assert.Equal(@"\sqrt{x + y}", updated.Latex);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task StrataMarkdown_BoldWithInlineMathAndLatexParens_CreatesBothInlineMathContainers()
+    {
+        await fixture.Dispatch(() =>
+        {
+            const string markdown =
+                @"Du **gras avec $\alpha + \beta = \gamma$** et des parenthèses \(E = mc^2\).";
+
+            var (window, md) = CreateHostedMarkdown(markdown, ThemeVariant.Light);
+            try
+            {
+                var containers = md.GetVisualDescendants()
+                    .OfType<SelectableTextBlock>()
+                    .SelectMany(tb => tb.Inlines ?? Enumerable.Empty<Inline>())
+                    .OfType<StrataMarkdown.InlineMathContainer>()
+                    .ToList();
+
+                Assert.Equal(2, containers.Count);
+                Assert.Equal(@"\alpha + \beta = \gamma", containers[0].Latex);
+                Assert.Equal("E = mc^2", containers[1].Latex);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task StrataMarkdown_BlockquoteWithInlineMath_CopyableTextPreservesLatex()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown("> Quoted $\\alpha + \\beta$ formula\n> Second line", ThemeVariant.Light);
+            try
+            {
+                var selectable = md.GetVisualDescendants().OfType<SelectableTextBlock>().First();
+                var copyable = StrataTextSelection.GetCopyableText(selectable);
+                Assert.Contains("$\\alpha + \\beta$", copyable);
+                Assert.DoesNotContain('\uFFFC', copyable);
+                Assert.Contains("Quoted", copyable);
+                Assert.Contains("Second line", copyable);
+                Assert.DoesNotContain("\r\n", copyable);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task StrataMath_TryInvalidateMathVisual_InvalidatesBlockAndInlineMathVisuals()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown("Inline $x^2$ and:\n\n$$\n\\sum_{i=1}^n i\n$$", ThemeVariant.Light);
+            try
+            {
+                int invalidatedCount = 0;
+                foreach (var visual in md.GetVisualDescendants())
+                {
+                    if (StrataMath.TryInvalidateMathVisual(visual))
+                        invalidatedCount++;
+                }
+
+                // At least: InlineMathCanvas + StrataMath + MathCanvas
+                Assert.True(invalidatedCount >= 3, $"Expected >= 3 math visuals invalidated, got {invalidatedCount}");
+                Assert.False(StrataMath.TryInvalidateMathVisual(new TextBlock()));
+
+                Dispatcher.UIThread.RunJobs();
+                using var bitmap = new RenderTargetBitmap(new PixelSize(640, 240), new Vector(96, 96));
+                bitmap.Render(md);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task MathLayoutEngine_ComplexExpressions_MeasureAndRenderToBitmapWithoutErrors()
+    {
+        await fixture.Dispatch(() =>
+        {
+            const string markdown = """
+                Inline $\sqrt{\sigma^2_Q/N + \sigma^2_E/(N\cdot k)}$ and $\frac{a+b}{c-d}$.
+
+                $$
+                A = \begin{pmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{pmatrix},
+                \quad \hat{y} = \arg\max_{c} P(y = c \mid \vec{x}),
+                \quad \boxed{\mathbb{R}^n}, \quad \color{red}{x}
+                $$
+                """;
+
+            foreach (var variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            {
+                var (window, md) = CreateHostedMarkdown(markdown, variant);
+                try
+                {
+                    using var bitmap = new RenderTargetBitmap(new PixelSize(640, 320), new Vector(96, 96));
+                    bitmap.Render(md);
+                    Assert.True(md.DesiredSize.Height > 40);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+        });
+    }
+
+    private static (Window Window, StrataMarkdown Markdown) CreateHostedMarkdown(string markdown, ThemeVariant theme)
+    {
+        var app = Application.Current!;
+        if (!app.Styles.OfType<StyleInclude>().Any(s => s.Source?.OriginalString.Contains("StrataTheme.axaml") == true))
+            app.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
+            {
+                Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
+            });
+        app.RequestedThemeVariant = theme;
+
+        var md = new StrataMarkdown { Markdown = markdown, Width = 600 };
+        var window = new Window
+        {
+            Width = 640,
+            Height = 600,
+            RequestedThemeVariant = theme,
+            Content = md
+        };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        return (window, md);
+    }
+}

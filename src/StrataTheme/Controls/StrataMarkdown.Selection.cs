@@ -26,7 +26,7 @@ public partial class StrataMarkdown
         var last = GroupIndex(ranges[^1].Block);
         bool IsEmbedded(int index) => _previousGroups[index].Kind is MdBlockKind.Chart or MdBlockKind.Mermaid
             or MdBlockKind.Card or MdBlockKind.Comparison or MdBlockKind.Confidence or MdBlockKind.Interactive
-            or MdBlockKind.Sources or MdBlockKind.Image;
+            or MdBlockKind.Sources or MdBlockKind.Image or MdBlockKind.Math;
         if (first < 0 || last <= first
             || !Enumerable.Range(first + 1, last - first - 1).Any(IsEmbedded))
             return false;

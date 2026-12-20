@@ -57,7 +57,7 @@ internal static partial class MarkdownClipboardFormatter
         {
             var text = block.Kind switch
             {
-                MdBlockKind.CodeBlock or MdBlockKind.Mermaid => block.Content,
+                MdBlockKind.CodeBlock or MdBlockKind.Mermaid or MdBlockKind.Math => block.Content,
                 MdBlockKind.HorizontalRule => "---",
                 MdBlockKind.Bullet => "- " + InlineToPlainText(block.Content),
                 MdBlockKind.NumberedItem => $"{block.Level}. " + InlineToPlainText(block.Content),
