@@ -113,6 +113,8 @@ public partial class StrataInteractiveBlock
         var use = AddSubmitAction(explorer.SubmitLabel ?? _labels["explorerUse"], "use");
         var compare = AddLocalAction(_labels["compare"], () => ShowExplorer(ExplorerMode.Compare), "default",
             "ExplorerCompare", InteractiveIcons.Compare);
+        // Past the comparison's limit the button is disabled, and its tip says why.
+        ToolTip.SetShowOnDisabled(compare, true);
         var clear = AddLocalAction(_labels["clear"], ClearExplorerSelection, "subtle", "ClearSelection");
         _statusText = ExplorerStatus;
         _refreshActions = () =>

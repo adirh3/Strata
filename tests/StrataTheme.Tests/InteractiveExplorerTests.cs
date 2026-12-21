@@ -590,6 +590,7 @@ public class InteractiveExplorerTests(AvaloniaFixture fixture)
                 Assert.False(compare.IsEnabled);
                 var hint = InteractiveLabels.English.Format("compareTooMany", 4);
                 Assert.Equal(hint, ToolTip.GetTip(compare));
+                Assert.True(ToolTip.GetShowOnDisabled(compare));
                 Assert.Contains(control.GetVisualDescendants().OfType<TextBlock>(),
                     text => text.Text == "5 selected \u00b7 " + hint && text.IsEffectivelyVisible);
                 Assert.True((await control.SubmitAsync("use")).Accepted);
@@ -625,6 +626,8 @@ public class InteractiveExplorerTests(AvaloniaFixture fixture)
                 // An option with its own decisions offers only those.
                 Assert.True(Has(control, "ExplorerAction_liw1206970_skip"));
                 Assert.False(Has(control, "ExplorerAction_liw1206970_post"));
+                Assert.Equal("liw!1206970: Skip",
+                    Avalonia.Automation.AutomationProperties.GetName(Find<ToggleButton>(control, "ExplorerAction_liw1206970_skip")));
 
                 var post = Find<ToggleButton>(control, "ExplorerAction_lis18340816_post");
                 post.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

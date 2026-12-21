@@ -583,7 +583,8 @@ public partial class StrataInteractiveBlock
                 Name = prefix + SafeName(item.Id) + "_" + SafeName(action.Id), Content = action.Label,
                 IsChecked = chosen == action.Id, Classes = { "interactive-chip", "explorer-action" }
             };
-            AutomationProperties.SetName(chip, action.Label);
+            // Every option offers the same actions, so the name says which option this one is for.
+            AutomationProperties.SetName(chip, _labels.Format("itemAction", item.Label, action.Label));
             chip.IsCheckedChanged += (_, _) =>
             {
                 if (!_explorerSyncing)
