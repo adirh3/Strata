@@ -954,6 +954,45 @@ public class InteractiveExplorerTests(AvaloniaFixture fixture)
     }
 
     [Fact]
+    public Task PictureLoadingStaysWithTheHostingPane() => fixture.Dispatch(() =>
+    {
+        var definition = InteractiveDefinition.Parse("explorer", """
+            {"id":"pictures","title":"Options","items":[
+              {"id":"one","label":"One","image":"https://example.test/one.png"},
+              {"id":"two","label":"Two"}]}
+            """);
+        var local = new StrataInteractiveBlock { Definition = definition };
+        var remote = new StrataInteractiveBlock { Definition = definition };
+        var pane = new Border { Child = remote };
+        var localRequests = new List<StrataInteractiveBlock>();
+        var remoteRequests = new List<StrataInteractiveBlock>();
+        pane.SetValue(StrataInteractiveBlock.PictureLoaderProperty, (block, _, _) =>
+        {
+            remoteRequests.Add(block);
+            return Task.FromResult<byte[]?>(null);
+        });
+        var previous = StrataInteractiveBlock.ExplorerPictureLoader;
+        StrataInteractiveBlock.ExplorerPictureLoader = (block, _, _) =>
+        {
+            localRequests.Add(block);
+            return Task.FromResult<byte[]?>(null);
+        };
+        Window? window = null;
+        try
+        {
+            window = StrataInteractiveBlockTests.Show(new StackPanel { Children = { pane, local } });
+            Settle(window);
+            Assert.Same(remote, Assert.Single(remoteRequests));
+            Assert.Same(local, Assert.Single(localRequests));
+        }
+        finally
+        {
+            window?.Close();
+            StrataInteractiveBlock.ExplorerPictureLoader = previous;
+        }
+    });
+
+    [Fact]
     public async Task AHostCanBringPicturesSoTheControlReadsNoPagesItself()
     {
         var pagesRead = 0;

@@ -598,7 +598,7 @@ public partial class StrataInteractiveBlock
         var url = ShowsLinkPreviews ? item.Url : null;
         var key = item.Image + "\n" + url;
         if (!_explorerImages.TryGetValue(key, out var load))
-            _explorerImages[key] = load = ExplorerPictureLoader is { } loader
+            _explorerImages[key] = load = (GetValue(PictureLoaderProperty) ?? ExplorerPictureLoader) is { } loader
                 ? LoadHostPictureAsync(loader, item)
                 : LoadExplorerPictureAsync(item.Image, url);
         return load;

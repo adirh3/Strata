@@ -40,6 +40,11 @@ public partial class StrataInteractiveBlock
     /// </summary>
     public static Func<StrataInteractiveBlock, InteractiveExplorerItem, CancellationToken, Task<byte[]?>>? ExplorerPictureLoader { get; set; }
 
+    /// <summary>Overrides the application loader for a subtree, for example a hosted remote conversation.</summary>
+    public static readonly AttachedProperty<Func<StrataInteractiveBlock, InteractiveExplorerItem, CancellationToken, Task<byte[]?>>?> PictureLoaderProperty =
+        AvaloniaProperty.RegisterAttached<StrataInteractiveBlock, Control,
+            Func<StrataInteractiveBlock, InteractiveExplorerItem, CancellationToken, Task<byte[]?>>?>("PictureLoader", inherits: true);
+
     // Links whose previews a host's loader brought this run, so their views make room at once.
     private static readonly ConcurrentDictionary<string, byte> LoadedLinkPictures = new(StringComparer.Ordinal);
     private const int MaxLoadedLinkPictures = 512;
