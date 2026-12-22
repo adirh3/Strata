@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Rendering;
+using Avalonia.Utilities;
 
 namespace StrataTheme.Controls;
 
@@ -105,6 +108,43 @@ public partial class StrataMarkdown
         protected override Type StyleKeyOverride => typeof(SelectableTextBlock);
 
         protected override AutomationPeer OnCreateAutomationPeer() => new TaskAwarePeer(this);
+
+        /// <summary>
+        /// Selected text only takes the selection's colour. Avalonia also lays it out at the block's own size and
+        /// without its decorations, so a heading in one block with the text below it shrank as it was selected.
+        /// </summary>
+        protected override TextLayout CreateTextLayout(string? text)
+        {
+            var start = Math.Min(SelectionStart, SelectionEnd);
+            var end = Math.Max(SelectionStart, SelectionEnd);
+            if (start == end || SelectionForegroundBrush is not { } foreground || Inlines is not { Count: > 0 })
+                return base.CreateTextLayout(text);
+
+            var selected = new List<ValueSpan<TextRunProperties>>();
+            var offset = 0;
+            foreach (var run in _textRuns!)
+            {
+                var from = Math.Max(start, offset);
+                offset += run.Length;
+                var length = Math.Min(end, offset) - from;
+                if (length > 0 && run.Properties is { } look)
+                {
+                    selected.Add(new(from, length, new GenericTextRunProperties(
+                        look.Typeface, look.FontRenderingEmSize, look.TextDecorations, foreground,
+                        baselineAlignment: look.BaselineAlignment, fontFeatures: look.FontFeatures)));
+                }
+            }
+
+            var paragraph = new GenericTextParagraphProperties(
+                FlowDirection, TextAlignment, firstLineInParagraph: true, alwaysCollapsible: false,
+                new GenericTextRunProperties(
+                    new Typeface(FontFamily, FontStyle, FontWeight, FontStretch, FontVariations),
+                    FontSize, TextDecorations, Foreground, fontFeatures: FontFeatures),
+                TextWrapping, LineHeight, 0, LetterSpacing);
+            var max = GetMaxSizeFromConstraint();
+            return new TextLayout(
+                new InlinesTextSource(_textRuns!, selected), paragraph, TextTrimming, max.Width, max.Height, MaxLines);
+        }
 
         private sealed class TaskAwarePeer(MarkdownTextBlock owner) : TextBlockAutomationPeer(owner)
         {

@@ -766,6 +766,14 @@ inserts only the clipboard's plain-text representation, bypassing host attachmen
 Lumi's host paste handler shares the `ChatClipboardText` reader after its own formats.
 Fonts, colours and other presentation without a Markdown equivalent are not retained.
 
+## Composer lists
+
+A new line after a list item in the composer's own text box starts the next one: `- ` and `* ` repeat,
+`- [ ] ` starts another open task, and `1. ` or `1) ` counts on, moving the numbers after it up. A new
+line on an item left empty ends the list instead. Each is one undo step. A last item still empty when the
+message is sent is left out of it. The new-line key is the Enter that doesn't send: Shift+Enter with
+`SendWithEnter`, plain Enter without it.
+
 ## Mobile composer
 `StrataChatComposer` with `Classes="mobile"` supports an optional `IsCompact` presentation.
 Set it only for an unfocused, empty draft, then clear it on input focus or when draft content

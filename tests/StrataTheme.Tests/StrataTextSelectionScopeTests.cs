@@ -6,6 +6,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using StrataTheme.Controls;
@@ -516,6 +517,58 @@ public sealed class StrataTextSelectionScopeTests(AvaloniaFixture fixture)
             }
             finally { window.Close(); }
         });
+    }
+
+    [Theory]
+    // One text block: the heading, the prose, a link, struck text and a citation chip each have their own look.
+    [InlineData("# A reply\n\nSee **the** [plan](https://example.com/plan) and ~~the old one~~ [1](https://example.com/source).")]
+    // A footnote's number is smaller than its text.
+    [InlineData("A claim.[^1]\n\n[^1]: See [the report](https://example.com/report).")]
+    public async Task SelectedText_KeepsItsSizeAndLookAndOnlyChangesColour(string source)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown
+            {
+                Markdown = source,
+                IsInline = true,
+                StreamingRebuildThrottleMs = 0
+            };
+            var window = Show(markdown);
+            try
+            {
+                var text = markdown.GetVisualDescendants().OfType<SelectableTextBlock>().Last();
+                var length = text.Inlines!.Text!.Length;
+                var before = Looks(text);
+                Assert.True(before.Select(look => look.Size).Distinct().Count() >= 2);
+
+                // Each drag step asks for the layout again before the next frame measures it.
+                Drag(window, text, 2, text, length - 1);
+                Assert.Equal(before, Looks(text));
+                window.UpdateLayout();
+                Assert.Equal(before, Looks(text));
+
+                var selected = Assert.IsAssignableFrom<IBrush>(text.SelectionForegroundBrush);
+                Assert.All(Runs(text), run => Assert.Equal(
+                    run.Start >= 2 && run.Start < length - 1, ReferenceEquals(selected, run.Properties.ForegroundBrush)));
+            }
+            finally { window.Close(); }
+        });
+
+        static IEnumerable<(int Start, int Length, TextRunProperties Properties)> Runs(SelectableTextBlock text)
+        {
+            var start = 0;
+            foreach (var run in text.TextLayout.TextLines.SelectMany(line => line.TextRuns))
+            {
+                if (run.Properties is { } properties)
+                    yield return (start, run.Length, properties);
+                start += run.Length;
+            }
+        }
+
+        static (double Size, FontWeight Weight, TextDecorationCollection? Decorations)[] Looks(SelectableTextBlock text) =>
+            Runs(text).SelectMany(run => Enumerable.Repeat((run.Properties.FontRenderingEmSize,
+                run.Properties.Typeface.Weight, run.Properties.TextDecorations), run.Length)).ToArray();
     }
 
     [Fact]

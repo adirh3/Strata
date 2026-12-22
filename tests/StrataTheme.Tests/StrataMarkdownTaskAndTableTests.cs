@@ -17,6 +17,20 @@ namespace StrataTheme.Tests;
 [Collection("Avalonia UI")]
 public sealed class StrataMarkdownTaskAndTableTests(AvaloniaFixture fixture)
 {
+    [Theory]
+    [InlineData("Shopping:\n- milk\n- eggs", "Shopping:\n\n• milk\n• eggs")]
+    [InlineData("1. first\n\n2. second", "1. first\n2. second")]
+    public Task AListWithNoOtherMarkdown_IsDrawnAsAList(string source, string shown) => fixture.Dispatch(() =>
+    {
+        var (window, markdown) = Show(source);
+        try
+        {
+            var text = Assert.Single(markdown.GetVisualDescendants().OfType<SelectableTextBlock>());
+            Assert.Equal(shown, StrataTextSelection.GetSelectableText(text).ReplaceLineEndings("\n"));
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public Task TaskList_DrawsStrataCheckboxes_NotTextGlyphs() => fixture.Dispatch(() =>
     {

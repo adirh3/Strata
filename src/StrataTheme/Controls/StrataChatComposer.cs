@@ -1687,6 +1687,10 @@ public partial class StrataChatComposer : TemplatedControl
                 e.Handled = true;
                 HandleSendAction();
             }
+
+            // Any other Enter starts a new line, which in a list starts its next item.
+            if (!e.Handled)
+                e.Handled = TryContinueList();
         }
     }
 
@@ -1789,6 +1793,7 @@ public partial class StrataChatComposer : TemplatedControl
         if (TryAdvanceFillInOnSend())
             return;
 
+        DropEmptyLastItem();
         var promptText = CommitInputText();
         // While dictating, the words still being heard count: the host finishes dictation, then sends them.
         var hasPromptText = !string.IsNullOrWhiteSpace(promptText) || IsRecording;
@@ -1829,6 +1834,7 @@ public partial class StrataChatComposer : TemplatedControl
     /// </summary>
     private void HandleStopAndSendAction()
     {
+        DropEmptyLastItem();
         var promptText = CommitInputText();
         var hasPromptText = !string.IsNullOrWhiteSpace(promptText);
         if (!hasPromptText && !CanSendWithoutPrompt) return;
@@ -1863,6 +1869,7 @@ public partial class StrataChatComposer : TemplatedControl
         if (!CanQueue)
             return;
 
+        DropEmptyLastItem();
         var promptText = CommitInputText();
         // While dictating, the words still being heard count, as they do for send.
         if (string.IsNullOrWhiteSpace(promptText) && !IsRecording && !CanSendWithoutPrompt)

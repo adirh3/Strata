@@ -14,6 +14,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System;
+using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -174,6 +175,8 @@ public partial class StrataMarkdown : ContentControl
     // ── Reusable buffers to avoid per-rebuild allocations ──
     private readonly List<string> _evictBuffer = new();
     private readonly MarkdownParser _parser = new();
+    // Text without any of these has no markdown in it; lists ("- ", "1. ") and rules ("---") need theirs too.
+    private static readonly SearchValues<char> MarkdownMarkers = SearchValues.Create("`#*_[|>~-0123456789");
     private static readonly Regex PlainTextMarkdownBlockPattern = new(
         @"(^|\n)\s{0,3}(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>(?=[^\r\n])|```|~~~|[-*]\s+\[([ xX])\]\s+|\[\^[^\]\s]+\]:)",
         RegexOptions.Compiled | RegexOptions.Multiline);
@@ -901,7 +904,7 @@ public partial class StrataMarkdown : ContentControl
         if (string.IsNullOrWhiteSpace(text))
             return false;
 
-        if (text.IndexOfAny(['`', '#', '*', '_', '[', '|', '>', '~']) < 0)
+        if (!text.AsSpan().ContainsAny(MarkdownMarkers))
             return false;
 
         return PlainTextMarkdownBlockPattern.IsMatch(text)

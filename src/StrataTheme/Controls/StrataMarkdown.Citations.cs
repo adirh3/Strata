@@ -201,14 +201,12 @@ public partial class StrataMarkdown
     {
         var fontSize = _bodyFontSize * 0.88;
         var lineHeight = fontSize * TextLineHeightRatio;
-        var textBlock = new SelectableTextBlock
-        {
-            FontSize = fontSize,
-            LineHeight = lineHeight,
-            TextWrapping = TextWrapping.Wrap,
-            ClipToBounds = false,
-            Margin = ZeroThickness,
-        };
+        var textBlock = NewTextBlock();
+        textBlock.FontSize = fontSize;
+        textBlock.LineHeight = lineHeight;
+        textBlock.TextWrapping = TextWrapping.Wrap;
+        textBlock.ClipToBounds = false;
+        textBlock.Margin = ZeroThickness;
         textBlock.Classes.Add("strata-md-footnotes");
         ApplyDirectionalTextLayout(textBlock, FlowDirection, blocks[start].Content);
         if (PopulateFootnoteInlines(textBlock, blocks, start, count))
