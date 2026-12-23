@@ -97,7 +97,7 @@
                                                  Width="{DynamicResource Size.WorkChevron}" Height="{DynamicResource Size.WorkChevron}"
                                                  Margin="6,0,0,0"
                                                  VerticalAlignment="Center"
-                                                 Opacity="0"
+                                                 Opacity="{DynamicResource Opacity.WorkChevron}"
                                                  StrokeThickness="2"
                                                  Data="{x:Static controls:StrataIcons.ChevronDown}"
                                                  Foreground="{DynamicResource Brush.TextTertiary}"

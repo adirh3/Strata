@@ -37,5 +37,7 @@
   <x:Double x:Key="Font.SizeWorkSmall">11.5</x:Double>
   <!-- What a step was given and what it reported. -->
   <x:Double x:Key="Font.LineHeightWork">18</x:Double>
+  <!-- An opened thought, before it has any formatting of its own. -->
+  <x:Double x:Key="Font.SizeWorkThought">14</x:Double>
 
 </ResourceDictionary>

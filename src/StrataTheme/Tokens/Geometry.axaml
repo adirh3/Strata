@@ -53,6 +53,8 @@
   <Thickness x:Key="Padding.WorkLiveHeader">13,11,12,10</Thickness>
   <x:Double x:Key="Size.WorkIcon">15</x:Double>
   <x:Double x:Key="Size.WorkChevron">12</x:Double>
+  <!-- A chip or row that opens shows its chevron under the pointer. Touch has none, so it rests visible there. -->
+  <x:Double x:Key="Opacity.WorkChevron">0</x:Double>
   <Thickness x:Key="Padding.WorkRow">7,6,8,6</Thickness>
   <Thickness x:Key="Padding.WorkRowCompact">7,4,8,4</Thickness>
   <x:Double x:Key="Size.WorkRowIcon">14</x:Double>
@@ -63,6 +65,10 @@
   <x:Double x:Key="Size.WorkPreviewRow">30</x:Double>
   <x:Double x:Key="Size.WorkPlanStep">31</x:Double>
   <x:Double x:Key="Size.WorkFileRow">30</x:Double>
+  <!-- How tall a card's steps, folded work and an opened thought grow before they scroll by themselves. An app
+       for touch leaves them unbounded, so they scroll with the page. -->
+  <x:Double x:Key="Size.WorkListHeight">420</x:Double>
+  <x:Double x:Key="Size.WorkThoughtHeight">240</x:Double>
   <CornerRadius x:Key="Radius.WorkSummary">14</CornerRadius>
   <Thickness x:Key="Padding.WorkSummary">8,5,10,5</Thickness>
   <!-- The hairline under the summary's icon, and the folded work hanging from it. -->
