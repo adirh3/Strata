@@ -44,6 +44,31 @@
   <x:Double x:Key="Size.IconM">18</x:Double>
   <x:Double x:Key="Size.IconL">24</x:Double>
 
+  <!-- ── An AI's work in a conversation ──
+       The chip a step or its reasoning starts as, the card it grows into, the rows inside, and the line
+       that folds finished work. Typography.axaml has their text; an app for touch restates both. -->
+  <CornerRadius x:Key="Radius.WorkChip">16</CornerRadius>
+  <Thickness x:Key="Padding.WorkChip">10,6,12,6</Thickness>
+  <Thickness x:Key="Padding.WorkCardHeader">13,11,12,11</Thickness>
+  <Thickness x:Key="Padding.WorkLiveHeader">13,11,12,10</Thickness>
+  <x:Double x:Key="Size.WorkIcon">15</x:Double>
+  <x:Double x:Key="Size.WorkChevron">12</x:Double>
+  <Thickness x:Key="Padding.WorkRow">7,6,8,6</Thickness>
+  <Thickness x:Key="Padding.WorkRowCompact">7,4,8,4</Thickness>
+  <x:Double x:Key="Size.WorkRowIcon">14</x:Double>
+  <x:Double x:Key="Size.WorkRowChevron">11</x:Double>
+  <!-- Around a row's opened details: from the left, the row's padding, its icon and the gap after it. -->
+  <Thickness x:Key="Padding.WorkRowDetail">29,0,8,8</Thickness>
+  <!-- Rows of a card that aren't steps: one at work now, one of a plan, a changed file. -->
+  <x:Double x:Key="Size.WorkPreviewRow">30</x:Double>
+  <x:Double x:Key="Size.WorkPlanStep">31</x:Double>
+  <x:Double x:Key="Size.WorkFileRow">30</x:Double>
+  <CornerRadius x:Key="Radius.WorkSummary">14</CornerRadius>
+  <Thickness x:Key="Padding.WorkSummary">8,5,10,5</Thickness>
+  <!-- The hairline under the summary's icon, and the folded work hanging from it. -->
+  <Thickness x:Key="Padding.WorkSummaryLine">15,2,0,0</Thickness>
+  <Thickness x:Key="Padding.WorkSummaryContent">16,4,0,4</Thickness>
+
   <!-- ── Focus ring ── -->
   <x:Double x:Key="Size.FocusRingOffset">2</x:Double>
   <Thickness x:Key="Stroke.FocusRing">2</Thickness>

@@ -100,27 +100,23 @@ public class StrataToolDetails : Decorator
         return base.MeasureOverride(availableSize);
     }
 
-    private static Control? Build(string? parameters, string? progress, string? result, bool isFailed)
+    private Control? Build(string? parameters, string? progress, string? result, bool isFailed)
     {
         var root = new StackPanel { Spacing = 9 };
 
         if (ParseFields(parameters) is { } fields)
             root.Children.Add(BuildFields(fields));
         else if (!string.IsNullOrWhiteSpace(parameters))
-            root.Children.Add(new StrataMarkdown { Markdown = parameters, IsInline = true, FontSize = 12.5 });
+            root.Children.Add(CreateMarkdown(parameters));
 
         if (!string.IsNullOrWhiteSpace(progress))
         {
             if (root.Children.Count > 0)
                 root.Children.Add(new Border { Classes = { "tool-detail-divider" } });
 
-            root.Children.Add(new StrataMarkdown
-            {
-                Markdown = progress,
-                IsInline = true,
-                FontSize = 12.5,
-                Classes = { "tool-detail-progress" },
-            });
+            var update = CreateMarkdown(progress);
+            update.Classes.Add("tool-detail-progress");
+            root.Children.Add(update);
         }
 
         if (!string.IsNullOrWhiteSpace(result))
@@ -145,6 +141,15 @@ public class StrataToolDetails : Decorator
         }
 
         return root.Children.Count > 0 ? root : null;
+    }
+
+    // Sized before it gets its text, so the text is laid out once.
+    private StrataMarkdown CreateMarkdown(string text)
+    {
+        var markdown = new StrataMarkdown { IsInline = true };
+        markdown.Bind(StrataMarkdown.FontSizeProperty, this.GetResourceObservable("Font.SizeWorkLabel"));
+        markdown.Markdown = text;
+        return markdown;
     }
 
     private static Grid BuildFields(IReadOnlyList<KeyValuePair<string, string>> fields)

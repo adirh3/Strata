@@ -42,7 +42,7 @@
               <StackPanel Spacing="0">
                 <Border Name="PART_Header"
                         Cursor="Hand"
-                        Padding="7,6,8,6"
+                        Padding="{DynamicResource Padding.WorkRow}"
                         CornerRadius="8"
                         Background="Transparent">
                   <Border.Transitions>
@@ -53,14 +53,14 @@
                   <DockPanel>
                     <controls:StrataLineIcon Name="PART_Icon"
                                              DockPanel.Dock="Left"
-                                             Width="14" Height="14"
+                                             Width="{DynamicResource Size.WorkRowIcon}" Height="{DynamicResource Size.WorkRowIcon}"
                                              Margin="0,0,8,0"
                                              VerticalAlignment="Center"
                                              Data="{x:Static controls:StrataIcons.Terminal}"
                                              Foreground="{DynamicResource Brush.TextTertiary}" />
                     <controls:StrataLineIcon Name="PART_ExpandIcon"
                                              DockPanel.Dock="Right"
-                                             Width="11" Height="11"
+                                             Width="{DynamicResource Size.WorkRowChevron}" Height="{DynamicResource Size.WorkRowChevron}"
                                              Margin="8,0,0,0"
                                              VerticalAlignment="Center"
                                              Opacity="0"
@@ -81,14 +81,14 @@
                                Margin="12,0,0,0"
                                Text="{Binding GlanceText, RelativeSource={RelativeSource TemplatedParent}}"
                                IsVisible="{Binding GlanceText, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                               FontSize="11.5"
+                               FontSize="{DynamicResource Font.SizeWorkSmall}"
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource Brush.TextTertiary}" />
                     <TextBlock Name="PART_ToolName"
                                DockPanel.Dock="Left"
                                Margin="0,0,7,0"
                                Text="{TemplateBinding ToolName}"
-                               FontSize="12.5"
+                               FontSize="{DynamicResource Font.SizeWorkLabel}"
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource Brush.TextSecondary}"
                                TextTrimming="CharacterEllipsis"
@@ -99,7 +99,7 @@
                                FlowDirection="LeftToRight"
                                IsVisible="False"
                                FontFamily="{DynamicResource Font.FamilyMono}"
-                               FontSize="11.5"
+                               FontSize="{DynamicResource Font.SizeWorkSmall}"
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource Brush.TextTertiary}"
                                TextTrimming="CharacterEllipsis"
@@ -113,7 +113,7 @@
                         IsVisible="False"
                         MaxHeight="0"
                         Opacity="0"
-                        Margin="29,0,8,8"
+                        Margin="{DynamicResource Padding.WorkRowDetail}"
                         CornerRadius="10"
                         BorderThickness="1"
                         Background="{DynamicResource Brush.GlassWell}"
@@ -132,13 +132,13 @@
                     <Grid ColumnDefinitions="Auto,6,*">
                       <TextBlock Text="$"
                                  FontFamily="{DynamicResource Font.FamilyMono}"
-                                 FontSize="12"
+                                 FontSize="{DynamicResource Font.SizeWorkMeta}"
                                  Foreground="{DynamicResource Brush.TerminalPreviewPrompt}"
                                  VerticalAlignment="Top" />
                       <TextBlock Grid.Column="2"
                                  Text="{TemplateBinding Command}"
                                  FontFamily="{DynamicResource Font.FamilyMono}"
-                                 FontSize="12"
+                                 FontSize="{DynamicResource Font.SizeWorkMeta}"
                                  Foreground="{DynamicResource Brush.TerminalPreviewCommand}"
                                  TextWrapping="Wrap" />
                     </Grid>
@@ -150,10 +150,10 @@
                                   MaxHeight="260">
                       <TextBlock Name="PART_OutputText"
                                  FontFamily="{DynamicResource Font.FamilyMono}"
-                                 FontSize="11.5"
+                                 FontSize="{DynamicResource Font.SizeWorkSmall}"
                                  Foreground="{DynamicResource Brush.TerminalPreviewOutput}"
                                  TextWrapping="Wrap"
-                                 LineHeight="18" />
+                                 LineHeight="{DynamicResource Font.LineHeightWork}" />
                     </ScrollViewer>
                   </StackPanel>
                 </Border>

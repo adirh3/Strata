@@ -10,14 +10,18 @@ internal sealed class TapReleaseHandler : IDisposable
 {
     private readonly Control _control;
     private readonly Action _activate;
+    private readonly bool _fingersOnly;
     private IPointer? _pointer;
     private Visual? _coordinateRoot;
     private Point _start;
 
-    public TapReleaseHandler(Control control, Action activate)
+    /// <param name="fingersOnly">Leaves the mouse to a control that acts on its press; a finger or pen may be
+    /// starting a scroll, so it still acts once lifted.</param>
+    public TapReleaseHandler(Control control, Action activate, bool fingersOnly = false)
     {
         _control = control;
         _activate = activate;
+        _fingersOnly = fingersOnly;
         control.PointerPressed += OnPressed;
         control.PointerMoved += OnMoved;
         control.PointerReleased += OnReleased;
@@ -27,7 +31,8 @@ internal sealed class TapReleaseHandler : IDisposable
 
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!e.Pointer.IsPrimary || e.Handled || !e.GetCurrentPoint(_control).Properties.IsLeftButtonPressed)
+        if (!e.Pointer.IsPrimary || e.Handled || !e.GetCurrentPoint(_control).Properties.IsLeftButtonPressed
+            || _fingersOnly && e.Pointer.Type == PointerType.Mouse)
             return;
         // A parent scroller may own the previous release. A fresh primary press starts a new tap.
         _pointer = e.Pointer;

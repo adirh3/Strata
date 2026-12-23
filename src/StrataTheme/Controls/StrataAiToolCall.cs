@@ -50,6 +50,7 @@ public enum StrataAiToolCallStatus
 public class StrataAiToolCall : TemplatedControl
 {
     private Border? _header;
+    private TapReleaseHandler? _headerTap;
     private Border? _root;
     private StrataToolDetails? _details;
     private ContextMenu? _contextMenu;
@@ -286,6 +287,7 @@ public class StrataAiToolCall : TemplatedControl
     {
         if (_header is not null)
             _header.PointerPressed -= OnHeaderPointerPressed;
+        _headerTap?.Dispose();
 
         base.OnApplyTemplate(e);
 
@@ -295,6 +297,7 @@ public class StrataAiToolCall : TemplatedControl
 
         if (_header is not null)
             _header.PointerPressed += OnHeaderPointerPressed;
+        _headerTap = _header is null ? null : new TapReleaseHandler(_header, ActivateHeader, fingersOnly: true);
 
         AttachContextMenu();
 
@@ -309,7 +312,7 @@ public class StrataAiToolCall : TemplatedControl
 
     private void OnHeaderPointerPressed(object? sender, PointerPressedEventArgs pointerEvent)
     {
-        if (pointerEvent.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (pointerEvent.Pointer.Type == PointerType.Mouse && pointerEvent.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             ActivateHeader();
             pointerEvent.Handled = true;

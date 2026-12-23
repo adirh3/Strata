@@ -40,6 +40,8 @@ public class StrataThink : TemplatedControl
     private Border? _pill;
     private Border? _header;
     private Border? _contentHost;
+    private TapReleaseHandler? _headerTap;
+    private TapReleaseHandler? _pillTap;
     private Control? _headerRow;
     private Control? _sizeParent;
     private Transitions? _savedPillTransitions;
@@ -208,6 +210,8 @@ public class StrataThink : TemplatedControl
             _header.PointerPressed -= OnHeaderPointerPressed;
         if (_pill is not null)
             _pill.PointerPressed -= OnPillPointerPressed;
+        _headerTap?.Dispose();
+        _pillTap?.Dispose();
 
         _pill = e.NameScope.Find<Border>("PART_Pill");
         _header = e.NameScope.Find<Border>("PART_Header");
@@ -218,6 +222,8 @@ public class StrataThink : TemplatedControl
             _header.PointerPressed += OnHeaderPointerPressed;
         if (_pill is not null)
             _pill.PointerPressed += OnPillPointerPressed;
+        _headerTap = _header is null ? null : new TapReleaseHandler(_header, ActivateHeader, fingersOnly: true);
+        _pillTap = _pill is null ? null : new TapReleaseHandler(_pill, OpenFromPill, fingersOnly: true);
 
         if (_pill is not null && !UsesCardWidth)
         {
@@ -293,7 +299,7 @@ public class StrataThink : TemplatedControl
 
     private void OnHeaderPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (e.Pointer.Type == PointerType.Mouse && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             ActivateHeader();
             e.Handled = true;
@@ -305,11 +311,17 @@ public class StrataThink : TemplatedControl
         // When collapsed, clicking anywhere on the pill should expand.
         // When expanded, only the PART_Header area handles toggling — this
         // prevents clicks on child content from collapsing the parent.
-        if (!IsExpanded && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (!IsExpanded && e.Pointer.Type == PointerType.Mouse && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             ActivateHeader();
             e.Handled = true;
         }
+    }
+
+    private void OpenFromPill()
+    {
+        if (!IsExpanded)
+            ActivateHeader();
     }
 
     private void ActivateHeader()

@@ -26,6 +26,7 @@ public class StrataTerminalPreview : TemplatedControl
     internal static string TruncatedOutputPrefix => InteractiveLabels.Current["earlierOutputOmitted"];
 
     private Border? _header;
+    private TapReleaseHandler? _headerTap;
     private Border? _root;
     private TextBlock? _outputText;
     private ScrollViewer? _outputScroll;
@@ -226,6 +227,7 @@ public class StrataTerminalPreview : TemplatedControl
     {
         if (_header is not null)
             _header.PointerPressed -= OnHeaderPointerPressed;
+        _headerTap?.Dispose();
 
         base.OnApplyTemplate(e);
 
@@ -236,6 +238,7 @@ public class StrataTerminalPreview : TemplatedControl
 
         if (_header is not null)
             _header.PointerPressed += OnHeaderPointerPressed;
+        _headerTap = _header is null ? null : new TapReleaseHandler(_header, () => IsExpanded = !IsExpanded, fingersOnly: true);
 
         PseudoClasses.Set(":has-command", !string.IsNullOrWhiteSpace(Command));
         UpdateState();
@@ -249,7 +252,7 @@ public class StrataTerminalPreview : TemplatedControl
 
     private void OnHeaderPointerPressed(object? sender, PointerPressedEventArgs pe)
     {
-        if (pe.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (pe.Pointer.Type == PointerType.Mouse && pe.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             IsExpanded = !IsExpanded;
             pe.Handled = true;

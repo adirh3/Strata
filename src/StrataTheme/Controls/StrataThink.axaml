@@ -13,7 +13,7 @@
                     Background="{DynamicResource Brush.GlassFill}"
                     BorderBrush="{DynamicResource Brush.GlassRim}"
                     BorderThickness="1"
-                    CornerRadius="16"
+                    CornerRadius="{DynamicResource Radius.WorkChip}"
                     BoxShadow="{DynamicResource Shadow.GlassChip}"
                     ClipToBounds="True"
                     HorizontalAlignment="Left">
@@ -30,7 +30,7 @@
               <Panel>
                 <StackPanel Spacing="0">
                   <!-- The header toggles the card; the chip as a whole opens it. -->
-                  <Border Name="PART_Header" Background="Transparent" Cursor="Hand" Padding="10,6,12,6">
+                  <Border Name="PART_Header" Background="Transparent" Cursor="Hand" Padding="{DynamicResource Padding.WorkChip}">
                     <Border.Transitions>
                       <Transitions>
                         <ThicknessTransition Property="Padding" Duration="0:0:0.2" Easing="CubicEaseOut" />
@@ -54,7 +54,7 @@
                             </Border.Transitions>
                           </Border>
                           <controls:StrataLineIcon Name="PART_Icon"
-                                                   Width="15" Height="15"
+                                                   Width="{DynamicResource Size.WorkIcon}" Height="{DynamicResource Size.WorkIcon}"
                                                    Data="{TemplateBinding Icon}"
                                                    IsVisible="False"
                                                    Foreground="{DynamicResource Brush.TextTertiary}" />
@@ -63,7 +63,7 @@
                         <TextBlock Name="PART_LabelText"
                                    Grid.Column="2"
                                    Text="{TemplateBinding Label}"
-                                   FontSize="12.5"
+                                   FontSize="{DynamicResource Font.SizeWorkLabel}"
                                    HorizontalAlignment="Left"
                                    VerticalAlignment="Center"
                                    Foreground="{DynamicResource Brush.TextSecondary}"
@@ -80,7 +80,7 @@
                         <TextBlock Name="PART_MetaText"
                                    Grid.Column="4"
                                    Text="{TemplateBinding Meta}"
-                                   FontSize="12"
+                                   FontSize="{DynamicResource Font.SizeWorkMeta}"
                                    HorizontalAlignment="Right"
                                    VerticalAlignment="Center"
                                    Foreground="{DynamicResource Brush.TextTertiary}"
@@ -94,7 +94,7 @@
                         <!-- Shown on hover, while open and on live work, so finished work reads as history. -->
                         <controls:StrataLineIcon Name="PART_ExpandIcon"
                                                  Grid.Column="7"
-                                                 Width="12" Height="12"
+                                                 Width="{DynamicResource Size.WorkChevron}" Height="{DynamicResource Size.WorkChevron}"
                                                  Margin="6,0,0,0"
                                                  VerticalAlignment="Center"
                                                  Opacity="0"
@@ -228,10 +228,10 @@
           <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassCard}" />
         </Style>
         <Style Selector="^:expanded /template/ Border#PART_Header">
-          <Setter Property="Padding" Value="13,11,12,11" />
+          <Setter Property="Padding" Value="{DynamicResource Padding.WorkCardHeader}" />
         </Style>
         <Style Selector="^:expanded /template/ TextBlock#PART_LabelText">
-          <Setter Property="FontSize" Value="13" />
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkCardLabel}" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
         </Style>
         <Style Selector="^:expanded:not(:has-header-command) /template/ controls|StrataLineIcon#PART_ExpandIcon">
@@ -282,10 +282,10 @@
           <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassCard}" />
         </Style>
         <Style Selector="^:activity /template/ Border#PART_Header">
-          <Setter Property="Padding" Value="13,11,12,10" />
+          <Setter Property="Padding" Value="{DynamicResource Padding.WorkLiveHeader}" />
         </Style>
         <Style Selector="^:activity /template/ TextBlock#PART_LabelText">
-          <Setter Property="FontSize" Value="13" />
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkCardLabel}" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
           <Setter Property="MaxWidth" Value="Infinity" />
         </Style>
