@@ -39,5 +39,24 @@
   <x:Double x:Key="Font.LineHeightWork">18</x:Double>
   <!-- An opened thought, before it has any formatting of its own. -->
   <x:Double x:Key="Font.SizeWorkThought">14</x:Double>
+  <!-- What woke a conversation (a job), and what it was told to do, which wraps. -->
+  <x:Double x:Key="Font.SizeWorkJob">13.5</x:Double>
+  <x:Double x:Key="Font.LineHeightWorkText">19</x:Double>
+  <!-- The initial in the small mark of an agent. -->
+  <x:Double x:Key="Font.SizeWorkAgent">9</x:Double>
+  <x:Double x:Key="Font.SizeWorkAgentMark">8.5</x:Double>
+
+  <!-- ── A message and what surrounds its words (StrataChatMessage, StrataFileAttachment) ──
+       Also the same at every density, and restated for touch. -->
+  <x:Double x:Key="Font.SizeMessage">14</x:Double>
+  <!-- Who wrote it and when, and how far it got. -->
+  <x:Double x:Key="Font.SizeMessageMeta">11</x:Double>
+  <!-- An error, the answer a message replies to, and the excerpt a comment is about. -->
+  <x:Double x:Key="Font.LineHeightMessageNote">17</x:Double>
+  <x:Double x:Key="Font.LineHeightMessageExcerpt">16</x:Double>
+  <x:Double x:Key="Font.SizeMessageFile">12</x:Double>
+  <x:Double x:Key="Font.SizeMessageFileMeta">10.5</x:Double>
+  <!-- The initial in a site's mark. -->
+  <x:Double x:Key="Font.SizeMessageMark">9</x:Double>
 
 </ResourceDictionary>

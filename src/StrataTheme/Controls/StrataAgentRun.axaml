@@ -396,7 +396,7 @@
           <Setter Property="Focusable" Value="False" />
         </Style>
         <Style Selector="^.inline /template/ Border#PART_Root">
-          <Setter Property="CornerRadius" Value="16" />
+          <Setter Property="CornerRadius" Value="{DynamicResource Radius.WorkChip}" />
           <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
           <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
           <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
@@ -408,7 +408,7 @@
         <!-- One row, as tall as the other transcript chips (31px) at any display scale, with every
              part on its centre line: whole-pixel padding around a 17px avatar. -->
         <Style Selector="^.inline /template/ Border#PART_Header">
-          <Setter Property="Padding" Value="6,6,11,6" />
+          <Setter Property="Padding" Value="{DynamicResource Padding.WorkAgent}" />
         </Style>
         <Style Selector="^.inline /template/ Panel#PART_AvatarHost">
           <Setter Property="Grid.RowSpan" Value="1" />
@@ -424,21 +424,21 @@
           <Setter Property="Height" Value="0" />
         </Style>
         <Style Selector="^.inline /template/ Border#PART_Avatar">
-          <Setter Property="Width" Value="17" />
-          <Setter Property="Height" Value="17" />
+          <Setter Property="Width" Value="{DynamicResource Size.WorkAgentMark}" />
+          <Setter Property="Height" Value="{DynamicResource Size.WorkAgentMark}" />
           <Setter Property="CornerRadius" Value="6" />
         </Style>
         <Style Selector="^.inline /template/ Border#PART_AvatarHalo">
-          <Setter Property="Width" Value="17" />
-          <Setter Property="Height" Value="17" />
+          <Setter Property="Width" Value="{DynamicResource Size.WorkAgentMark}" />
+          <Setter Property="Height" Value="{DynamicResource Size.WorkAgentMark}" />
           <Setter Property="CornerRadius" Value="7" />
           <Setter Property="Margin" Value="-2" />
         </Style>
         <Style Selector="^.inline /template/ TextBlock#PART_AvatarGlyph">
-          <Setter Property="FontSize" Value="9" />
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkAgent}" />
         </Style>
         <Style Selector="^.inline /template/ TextBlock#PART_Title">
-          <Setter Property="FontSize" Value="12.5" />
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkLabel}" />
           <Setter Property="FontWeight" Value="Normal" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
         </Style>
@@ -448,11 +448,11 @@
         </Style>
         <Style Selector="^.inline:has-byline /template/ TextBlock#PART_TitleSeparator">
           <Setter Property="IsVisible" Value="True" />
-          <Setter Property="FontSize" Value="12" />
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
         </Style>
         <Style Selector="^.inline:has-byline /template/ TextBlock#PART_BylineInline">
           <Setter Property="IsVisible" Value="True" />
-          <Setter Property="FontSize" Value="12" />
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
         </Style>
         <Style Selector="^.inline /template/ StackPanel#PART_LiveRow">
           <Setter Property="IsVisible" Value="False" />
@@ -466,7 +466,7 @@
           <Setter Property="IsVisible" Value="False" />
         </Style>
         <Style Selector="^.inline /template/ TextBlock#PART_StatusText, ^.inline /template/ TextBlock#PART_TimingText">
-          <Setter Property="FontSize" Value="12" />
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
           <Setter Property="FontWeight" Value="Normal" />
           <Setter Property="Opacity" Value="1" />
         </Style>

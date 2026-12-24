@@ -73,17 +73,17 @@
                   <TextBlock Name="PART_Author" Grid.Column="0" Text="{TemplateBinding Author}"
                              MaxWidth="240" TextTrimming="CharacterEllipsis"
                              ToolTip.Tip="{TemplateBinding Author}"
-                             FontSize="11"
+                             FontSize="{DynamicResource Font.SizeMessageMeta}"
                              FontWeight="SemiBold"
                              Foreground="{DynamicResource Brush.TextTertiary}" />
                   <TextBlock Name="PART_MetaSeparator" Grid.Column="1" Text="·" Margin="6,0"
                              IsVisible="False"
-                             FontSize="11"
+                             FontSize="{DynamicResource Font.SizeMessageMeta}"
                              Foreground="{DynamicResource Brush.TextTertiary}" />
                   <TextBlock Name="PART_Timestamp" Grid.Column="2" Text="{TemplateBinding Timestamp}"
                              ToolTip.Tip="{TemplateBinding TimestampToolTip}"
                              ToolTip.ShowDelay="350"
-                             FontSize="11"
+                             FontSize="{DynamicResource Font.SizeMessageMeta}"
                              Foreground="{DynamicResource Brush.TextTertiary}" />
                 </Grid>
               </WrapPanel>
@@ -139,7 +139,7 @@
                                   Data="{DynamicResource Icon.MessageCopy}" />
                             <Path Name="PART_CopiedIcon" Classes="strata-message-icon"
                                   Data="{DynamicResource Icon.MessageCopied}" />
-                            <TextBlock Classes="strata-message-label" Text="{TemplateBinding CopyLabel}" FontSize="11" />
+                            <TextBlock Classes="strata-message-label" Text="{TemplateBinding CopyLabel}" FontSize="{DynamicResource Font.SizeMessageMeta}" />
                           </Panel>
                         </Button>
                         <Button Name="PART_ReplyButton" Classes="subtle strata-message-action" Theme="{StaticResource StrataMessageActionButton}"
@@ -149,7 +149,7 @@
                                 AutomationProperties.Name="{TemplateBinding ReplyLabel}">
                           <Panel>
                             <Path Classes="strata-message-icon" Data="{DynamicResource Icon.MessageReply}" />
-                            <TextBlock Classes="strata-message-label" Text="{TemplateBinding ReplyLabel}" FontSize="11" />
+                            <TextBlock Classes="strata-message-label" Text="{TemplateBinding ReplyLabel}" FontSize="{DynamicResource Font.SizeMessageMeta}" />
                           </Panel>
                         </Button>
                         <Button Name="PART_ShareButton" Classes="subtle strata-message-action" Theme="{StaticResource StrataMessageActionButton}"
@@ -159,7 +159,7 @@
                                 AutomationProperties.Name="{TemplateBinding ShareLabel}">
                           <Panel>
                             <Path Classes="strata-message-icon" Data="{DynamicResource Icon.MessageShare}" />
-                            <TextBlock Classes="strata-message-label" Text="{TemplateBinding ShareLabel}" FontSize="11" />
+                            <TextBlock Classes="strata-message-label" Text="{TemplateBinding ShareLabel}" FontSize="{DynamicResource Font.SizeMessageMeta}" />
                           </Panel>
                         </Button>
                         <Border Name="PART_EditSep" Width="1" Margin="2,3"
@@ -170,7 +170,7 @@
                                 ToolTip.Tip="{controls:InteractiveLabel edit}" AutomationProperties.Name="{controls:InteractiveLabel edit}">
                           <Panel>
                             <Path Classes="strata-message-icon" Data="{DynamicResource Icon.MessageEdit}" />
-                            <TextBlock Classes="strata-message-label" Text="{controls:InteractiveLabel edit}" FontSize="11" />
+                            <TextBlock Classes="strata-message-label" Text="{controls:InteractiveLabel edit}" FontSize="{DynamicResource Font.SizeMessageMeta}" />
                           </Panel>
                         </Button>
                         <Border Name="PART_RegenerateSep" Width="1" Margin="2,3"
@@ -181,7 +181,7 @@
                                 ToolTip.Tip="{controls:InteractiveLabel retry}" AutomationProperties.Name="{controls:InteractiveLabel retry}">
                           <Panel>
                             <Path Classes="strata-message-icon" Data="{DynamicResource Icon.MessageRetry}" />
-                            <TextBlock Classes="strata-message-label" Text="{controls:InteractiveLabel retry}" FontSize="11" />
+                            <TextBlock Classes="strata-message-label" Text="{controls:InteractiveLabel retry}" FontSize="{DynamicResource Font.SizeMessageMeta}" />
                           </Panel>
                         </Button>
                         <Button Name="PART_MoreButton" Classes="subtle strata-message-action" Theme="{StaticResource StrataMessageActionButton}"
@@ -197,7 +197,7 @@
                     <TextBlock Name="PART_StatusText"
                                IsVisible="False"
                                Text="{TemplateBinding StatusText}"
-                               FontSize="11"
+                               FontSize="{DynamicResource Font.SizeMessageMeta}"
                                Foreground="{DynamicResource Brush.TextTertiary}"
                                VerticalAlignment="Center"
                                Margin="8,0,0,0" />
@@ -207,7 +207,7 @@
                                Text="{TemplateBinding Timestamp}"
                                ToolTip.Tip="{TemplateBinding TimestampToolTip}"
                                ToolTip.ShowDelay="350"
-                               FontSize="11"
+                               FontSize="{DynamicResource Font.SizeMessageMeta}"
                                Foreground="{DynamicResource Brush.TextTertiary}"
                                VerticalAlignment="Center"
                                Margin="8,0,2,0" />
@@ -282,7 +282,7 @@
                           VerticalAlignment="Center" />
                   <TextBlock Name="PART_FooterStatus"
                              Text="{TemplateBinding StatusText}"
-                             FontSize="11"
+                             FontSize="{DynamicResource Font.SizeMessageMeta}"
                              Foreground="{DynamicResource Brush.TextTertiary}" />
                 </StackPanel>
               </DockPanel>
@@ -588,7 +588,7 @@
               <WrapPanel Name="PART_HeaderRow" Margin="0,0,0,2">
                 <TextBlock Name="PART_Author" Text="{TemplateBinding Author}" MaxWidth="240"
                            TextTrimming="CharacterEllipsis" ToolTip.Tip="{TemplateBinding Author}"
-                           Foreground="{DynamicResource Brush.TextSecondary}" FontSize="11" FontWeight="SemiBold" />
+                           Foreground="{DynamicResource Brush.TextSecondary}" FontSize="{DynamicResource Font.SizeMessageMeta}" FontWeight="SemiBold" />
               </WrapPanel>
               <Grid Name="PART_BubbleRow" ColumnDefinitions="Auto,*" Margin="0,0,0,4">
                 <Border Name="PART_Bubble" Grid.Column="1" Background="Transparent"
@@ -609,23 +609,23 @@
                       <StackPanel Name="PART_ActionButtons" Orientation="Horizontal">
                         <Button Name="PART_CopyButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
                                 ToolTip.Tip="{TemplateBinding CopyLabel}" AutomationProperties.Name="{TemplateBinding CopyLabel}">
-                          <TextBlock Text="{TemplateBinding CopyLabel}" FontSize="11" />
+                          <TextBlock Text="{TemplateBinding CopyLabel}" FontSize="{DynamicResource Font.SizeMessageMeta}" />
                         </Button>
                         <Border Name="PART_EditSep" Width="1" Margin="2,3" Background="{DynamicResource Brush.BorderSubtle}" />
                         <Button Name="PART_EditButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
                                 ToolTip.Tip="{controls:InteractiveLabel edit}" AutomationProperties.Name="{controls:InteractiveLabel edit}">
-                          <TextBlock Text="{controls:InteractiveLabel edit}" FontSize="11" />
+                          <TextBlock Text="{controls:InteractiveLabel edit}" FontSize="{DynamicResource Font.SizeMessageMeta}" />
                         </Button>
                         <Border Name="PART_RegenerateSep" Width="1" Margin="2,3" Background="{DynamicResource Brush.BorderSubtle}" />
                         <Button Name="PART_RegenerateButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
                                 ToolTip.Tip="{controls:InteractiveLabel retry}" AutomationProperties.Name="{controls:InteractiveLabel retry}">
-                          <TextBlock Text="{controls:InteractiveLabel retry}" FontSize="11" />
+                          <TextBlock Text="{controls:InteractiveLabel retry}" FontSize="{DynamicResource Font.SizeMessageMeta}" />
                         </Button>
                       </StackPanel>
                     </Border>
                     <TextBlock Name="PART_ActionTimestamp" IsVisible="False" Text="{TemplateBinding Timestamp}"
                                ToolTip.Tip="{TemplateBinding TimestampToolTip}" ToolTip.ShowDelay="350"
-                               FontSize="11" Foreground="{DynamicResource Brush.TextTertiary}"
+                               FontSize="{DynamicResource Font.SizeMessageMeta}" Foreground="{DynamicResource Brush.TextTertiary}"
                                VerticalAlignment="Center" Margin="8,0,2,0" />
                   </StackPanel>
                 </Border>
@@ -692,12 +692,12 @@
                 <Grid Name="PART_MetaRow" IsVisible="False" ColumnDefinitions="Auto,Auto,*" VerticalAlignment="Center">
                   <TextBlock Name="PART_Author" Text="{TemplateBinding Author}" MaxWidth="240"
                              TextTrimming="CharacterEllipsis" ToolTip.Tip="{TemplateBinding Author}"
-                             FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextTertiary}" />
+                             FontSize="{DynamicResource Font.SizeMessageMeta}" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextTertiary}" />
                   <TextBlock Name="PART_MetaSeparator" Grid.Column="1" Text="·" Margin="6,0" IsVisible="False"
-                             FontSize="11" Foreground="{DynamicResource Brush.TextTertiary}" />
+                             FontSize="{DynamicResource Font.SizeMessageMeta}" Foreground="{DynamicResource Brush.TextTertiary}" />
                   <TextBlock Name="PART_Timestamp" Grid.Column="2" Text="{TemplateBinding Timestamp}"
                              ToolTip.Tip="{TemplateBinding TimestampToolTip}" ToolTip.ShowDelay="350"
-                             FontSize="11" Foreground="{DynamicResource Brush.TextTertiary}" />
+                             FontSize="{DynamicResource Font.SizeMessageMeta}" Foreground="{DynamicResource Brush.TextTertiary}" />
                 </Grid>
               </WrapPanel>
               <Border Name="PART_StreamBar" Width="60" Height="2" CornerRadius="1" HorizontalAlignment="Left"
@@ -732,12 +732,12 @@
                       VerticalAlignment="Center">
                   <TextBlock Name="PART_Author" Grid.Column="0" Text="{TemplateBinding Author}"
                              MaxWidth="240" TextTrimming="CharacterEllipsis" ToolTip.Tip="{TemplateBinding Author}"
-                             FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextTertiary}" />
+                             FontSize="{DynamicResource Font.SizeMessageMeta}" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextTertiary}" />
                   <TextBlock Name="PART_MetaSeparator" Grid.Column="1" Text="·" Margin="6,0" IsVisible="False"
-                             FontSize="11" Foreground="{DynamicResource Brush.TextTertiary}" />
+                             FontSize="{DynamicResource Font.SizeMessageMeta}" Foreground="{DynamicResource Brush.TextTertiary}" />
                   <TextBlock Name="PART_Timestamp" Grid.Column="2" Text="{TemplateBinding Timestamp}"
                              ToolTip.Tip="{TemplateBinding TimestampToolTip}" ToolTip.ShowDelay="350"
-                             FontSize="11" Foreground="{DynamicResource Brush.TextTertiary}" />
+                             FontSize="{DynamicResource Font.SizeMessageMeta}" Foreground="{DynamicResource Brush.TextTertiary}" />
                 </Grid>
               </WrapPanel>
               <Grid Name="PART_BubbleRow" ColumnDefinitions="Auto,*,Auto">
