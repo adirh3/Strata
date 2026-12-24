@@ -769,33 +769,7 @@ public class StrataChatMessageTests
                 CanComment = true,
                 Content = markdown
             };
-            var window = new Window
-            {
-                Width = 480,
-                Height = 240,
-                // An overlay layer for the editor's popup, which the headless platform has no windows for.
-                Template = new FuncControlTemplate<Window>((owner, scope) =>
-                {
-                    var layers = new VisualLayerManager
-                    {
-                        EnableOverlayLayer = true,
-                        Child = new Avalonia.Controls.Presenters.ContentPresenter
-                        {
-                            Name = "PART_ContentPresenter",
-                            [!Avalonia.Controls.Presenters.ContentPresenter.ContentProperty] =
-                                new Avalonia.Data.Binding(nameof(Window.Content)) { Source = owner },
-                        }.RegisterInNameScope(scope),
-                    };
-                    SetEnablePopupOverlayLayer(layers, true);
-                    return layers;
-                }),
-            };
-            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
-            {
-                Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
-            });
-            window.Content = message;
-            window.Show();
+            var window = ShowWithPopups(message);
             try
             {
                 SelectableTextBlock? text = null;
@@ -836,6 +810,99 @@ public class StrataChatMessageTests
                 window.Close();
             }
         });
+    }
+
+    [Theory]
+    [InlineData("The rate $r_0$ matters here.", "rate", "matters", "rate $r_0$ matters")]
+    [InlineData(@"- Set \(r_0\) with `rate = 1` first.", "Set", "first", @"Set \(r_0\) with rate = 1 first")]
+    public async Task SelectionActions_QuoteAFormulaAmongItsWords(string source, string from, string to, string quote)
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 };
+            var message = new StrataChatMessage
+            {
+                Role = StrataChatRole.Assistant,
+                CanReply = true,
+                CanComment = true,
+                CanAsk = true,
+                Content = markdown
+            };
+            var quotes = new List<string>();
+            message.ReplyRequested += (_, args) => quotes.Add(args.Text);
+            message.AskRequested += (_, args) => quotes.Add(args.Text);
+            message.CommentRequested += (_, args) => quotes.Add(args.Text);
+            var window = ShowWithPopups(message);
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                var text = Assert.Single(markdown.GetVisualDescendants().OfType<SelectableTextBlock>());
+                var words = StrataTextSelection.GetSelectableText(text);
+                var end = words.IndexOf(to, StringComparison.Ordinal) + to.Length;
+
+                foreach (var action in new[] { "Reply", "Ask", "Comment" })
+                {
+                    DragSelect(window, text, words.IndexOf(from, StringComparison.Ordinal), end);
+                    // Focus moving to the actions clears the selection and restores it.
+                    text.SelectionEnd = end - 1;
+                    text.SelectionEnd = end;
+                    Dispatcher.UIThread.RunJobs();
+                    Press($"PART_Selection{action}Button");
+                }
+                message.CommentEditorBox!.Text = "Why?";
+                Press("PART_CommentSubmitButton");
+                Assert.Equal([quote, quote, quote], quotes);
+
+                message.CommentHighlights = [new StrataCommentHighlight(quotes[2], "Why?")];
+                window.UpdateLayout();
+                Assert.Equal(
+                    text.TextLayout.HitTestTextRange(words.IndexOf(from, StringComparison.Ordinal), end - words.IndexOf(from, StringComparison.Ordinal)),
+                    message.GetVisualChildren().OfType<StrataCommentHighlightLayer>().Single().Marks.Select(static mark => mark.BlockRect));
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            void Press(string name)
+            {
+                window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == name)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+    }
+
+    /// <summary>A window with an overlay layer for popups, which the headless platform has no windows for.</summary>
+    private static Window ShowWithPopups(Control content)
+    {
+        var window = new Window
+        {
+            Width = 480,
+            Height = 240,
+            Template = new FuncControlTemplate<Window>((owner, scope) =>
+            {
+                var layers = new VisualLayerManager
+                {
+                    EnableOverlayLayer = true,
+                    Child = new Avalonia.Controls.Presenters.ContentPresenter
+                    {
+                        Name = "PART_ContentPresenter",
+                        [!Avalonia.Controls.Presenters.ContentPresenter.ContentProperty] =
+                            new Avalonia.Data.Binding(nameof(Window.Content)) { Source = owner },
+                    }.RegisterInNameScope(scope),
+                };
+                SetEnablePopupOverlayLayer(layers, true);
+                return layers;
+            }),
+        };
+        window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
+        {
+            Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
+        });
+        window.Content = content;
+        window.Show();
+        return window;
     }
 
     [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "set_EnablePopupOverlayLayer")]
