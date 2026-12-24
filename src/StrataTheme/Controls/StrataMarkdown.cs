@@ -1037,6 +1037,14 @@ public partial class StrataMarkdown : ContentControl
         for (int g = 0; g < diffStart; g++)
         {
             var grp = newGroups[g];
+
+            // A formula that ends in the appended text takes in blocks from earlier groups.
+            if (!GroupsEqual(oldBlocks, oldGroups[g], newBlocks, grp))
+            {
+                diffStart = g;
+                break;
+            }
+
             for (int i = 0; i < grp.Count; i++)
                 TrackCacheKeysForBlock(newBlocks[grp.StartIndex + i]);
         }
@@ -1435,12 +1443,9 @@ public partial class StrataMarkdown : ContentControl
         FlowDirection flowDirection,
         string? sourceText = null)
     {
-        var visibleText = GetRenderedDirectionSource(textBlock);
-        if (string.IsNullOrWhiteSpace(visibleText))
-            visibleText = GetVisibleMarkdownDirectionSource(sourceText);
-
-        var resolvedDirection = StrataTextDirectionDetector.DetectLeading(visibleText)
-                                ?? StrataTextDirectionDetector.Detect(visibleText)
+        // Around code or a formula there may be nothing with a direction, such as the number of a list item.
+        var resolvedDirection = DetectDirection(GetRenderedDirectionSource(textBlock))
+                                ?? DetectDirection(GetVisibleMarkdownDirectionSource(sourceText))
                                 ?? flowDirection;
         var isRtl = resolvedDirection == FlowDirection.RightToLeft;
 
@@ -1451,6 +1456,9 @@ public partial class StrataMarkdown : ContentControl
         if (textBlock.Parent is InlineCodeLayer layer)
             layer.FlowDirection = resolvedDirection;
     }
+
+    private static FlowDirection? DetectDirection(string? text) =>
+        StrataTextDirectionDetector.DetectLeading(text) ?? StrataTextDirectionDetector.Detect(text);
 
     private static string? GetRenderedDirectionSource(SelectableTextBlock textBlock)
     {
@@ -3908,8 +3916,9 @@ public partial class StrataMarkdown : ContentControl
         var source = new StringBuilder();
         for (var index = 0; index < group.Count; index++)
         {
+            // The blank line keeps code and formula delimiters from pairing up across blocks.
             if (index > 0)
-                source.AppendLine();
+                source.Append("\n\n");
             source.Append(blocks[group.StartIndex + index].Content);
         }
 

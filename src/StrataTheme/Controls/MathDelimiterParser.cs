@@ -236,6 +236,33 @@ public static class MathDelimiterParser
     }
 
     /// <summary>
+    /// Where the first formula opens that starts before a line and ends after that line's start, or -1.
+    /// </summary>
+    internal static int FindFormulaRunningInto(ReadOnlySpan<char> document, int lineStart)
+    {
+        var formulaStart = -1;
+        ReadOnlySpan<string> openers = ["$$", @"\[", @"\("];
+        foreach (var opener in openers)
+        {
+            // Only the last one can still be open: it settled those before it.
+            var position = lineStart;
+            do
+                position = document[..position].LastIndexOf(opener);
+            while (position > 0 && IsEscaped(document, position));
+            if (position < 0)
+                continue;
+
+            var openerLineStart = document[..position].LastIndexOf('\n') + 1;
+            var runsInto = TryReadBlockMath(document, openerLineStart, out _, out _, out _, out var end) && end > lineStart ||
+                           TryFindInlineMath(document, position, out end, out _, out _) && end > lineStart;
+            if (runsInto && (formulaStart < 0 || position < formulaStart))
+                formulaStart = position;
+        }
+
+        return formulaStart;
+    }
+
+    /// <summary>
     /// The code span or formula at a position. What it holds is literal: a <c>*</c> in there
     /// doesn't end the emphasis around it.
     /// </summary>
@@ -485,11 +512,11 @@ public static class MathDelimiterParser
         return -1;
     }
 
-    /// <summary>Whether a paragraph stops before this text: its first line is blank, or a heading.</summary>
+    /// <summary>Whether a paragraph stops before this text: its first line is blank, a heading or a code fence.</summary>
     private static bool EndsParagraph(ReadOnlySpan<char> text)
     {
         var line = text[..MarkdownParser.NextLineStart(text, 0)].TrimStart();
-        return line.IsEmpty || line[0] == '#';
+        return line.IsEmpty || line[0] == '#' || !MarkdownParser.CodeFenceAt(line).IsEmpty;
     }
 
     private static int DollarRun(ReadOnlySpan<char> text, int start)

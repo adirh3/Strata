@@ -483,6 +483,40 @@ public class StrataMathUnitTests
         Assert.Equal(expectedContent, math.Content);
     }
 
+    [Theory]
+    [InlineData("# Example\n\n$$x =\n- y\n$$")]
+    [InlineData("$$\nx =\n\n- a\n\n1. b\n\n> c\n$$\nDone.\n\n- $$z$$")]
+    [InlineData("\\[\nx = \\{\n\n- a\n\\]\n\nAfter \\[y\\]")]
+    [InlineData("So \\(a\n- b\\) and $$c\n+ d\n$$, then\n- $$e$$")]
+    [InlineData("\\(a\n- b $$c\n- d$$ e\\) f")]
+    [InlineData("$$a =\n- \\$$b\n- c\n$$")]
+    [InlineData("\\[\nthe value\n- b = c")]
+    [InlineData("$$\nabc d\n- x\n= y")]
+    [InlineData("So\n$$\nx\n\n$$y$$ z")]
+    [InlineData("Note\n***Important***\n![a](b) is an image")]
+    [InlineData("So $$x =\n~~~\ny\n~~~\nz$$ + 1")]
+    [InlineData("For $5 \\(a\n- b\\)\n> c\n- d$ e")]
+    public void MarkdownParser_AppendedText_MatchesFreshParse(string markdown)
+    {
+        var parser = new MarkdownParser();
+        var appended = new List<MdBlock>();
+        for (var start = 1; start < markdown.Length; start++)
+        {
+            var previousBlocks = MarkdownParser.Parse(markdown[..start]);
+            for (var end = start + 1; end <= markdown.Length; end++)
+            {
+                parser.ParseIncrementalAppendPooled(markdown[..start], previousBlocks, markdown[..end], appended);
+
+                var fresh = Describe(MarkdownParser.Parse(markdown[..end]));
+                Assert.Equal(fresh, Describe(appended));
+                Assert.Equal(fresh, Describe(MarkdownParser.ParseIncrementalAppend(markdown[..start], previousBlocks, markdown[..end])));
+            }
+        }
+
+        static string Describe(IEnumerable<MdBlock> blocks) => string.Join("\n", blocks.Select(block =>
+            $"{block.SourceStart} {block.Kind} {block.Level} {block.Language} {block.IsClosed} {block.Content}"));
+    }
+
     [Fact]
     public void MarkdownParser_MultilineBracketMathWithBracketArray_ParsesAsClosedMathBlock()
     {
@@ -656,6 +690,35 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
         });
     }
 
+    [Theory]
+    // A list of formulas has no other text to take its direction from.
+    [InlineData("1. $x = 5$\n2. $y = 3$", FlowDirection.RightToLeft, FlowDirection.LeftToRight)]
+    // Delimiters in two list items don't make a formula of the text between them.
+    [InlineData("- `x` \\[ שלום\n- \\]", FlowDirection.LeftToRight, FlowDirection.RightToLeft)]
+    public async Task StrataMarkdown_TextStreamingInAfterFormulas_KeepsTheirDirection(
+        string markdown, FlowDirection appDirection, FlowDirection expected)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown("", ThemeVariant.Light);
+            try
+            {
+                md.StreamingRebuildThrottleMs = 0;
+                md.FlowDirection = appDirection;
+                foreach (var next in new[] { "", "\n\n---", "\n\n---\n\nEnd" })
+                {
+                    md.Markdown = markdown + next;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(expected, md.GetVisualDescendants().OfType<SelectableTextBlock>().First().FlowDirection);
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Fact]
     public async Task StrataMarkdown_FormulaBeforeRightToLeftText_DoesNotSetItsDirection()
     {
@@ -792,6 +855,32 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
                 var updated = Assert.Single(md.GetVisualDescendants().OfType<StrataMath>());
                 Assert.Same(initial, updated);
                 Assert.Equal(@"\sqrt{x + y}", updated.Latex);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task StrataMarkdown_FormulaClosedAfterOtherBlocks_ReplacesAllOfThem()
+    {
+        await fixture.Dispatch(() =>
+        {
+            const string formula = "x =\n\n> a\n\n- b\n\n> c";
+            var (window, md) = CreateHostedMarkdown($"# Example\n\n$$\n{formula}", ThemeVariant.Light);
+            try
+            {
+                md.StreamingRebuildThrottleMs = 0;
+                Assert.Empty(md.GetVisualDescendants().OfType<StrataMath>());
+
+                md.Markdown += "\n$$";
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(formula, Assert.Single(md.GetVisualDescendants().OfType<StrataMath>()).Latex);
+                var text = Assert.Single(md.GetVisualDescendants().OfType<SelectableTextBlock>());
+                Assert.Equal("Example", StrataTextSelection.GetCopyableText(text));
             }
             finally
             {

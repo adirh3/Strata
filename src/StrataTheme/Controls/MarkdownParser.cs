@@ -82,7 +82,8 @@ public sealed class MarkdownParser
 
     /// <summary>
     /// Incrementally parses appended markdown. Reuses previously parsed blocks for the
-    /// unchanged prefix and only re-parses from the last block's start position onward.
+    /// unchanged prefix and only re-parses from the last block's start position onward, or from
+    /// an earlier paragraph that the appended text may extend.
     /// </summary>
     public static List<MdBlock> ParseIncrementalAppend(
         string previousNormalized,
@@ -101,18 +102,20 @@ public sealed class MarkdownParser
         if (lastBlockStart < 0 || lastBlockStart > nextNormalized.Length)
             return Parse(nextNormalized);
 
+        var reusedCount = CountReusableBlocks(previousBlocks, nextNormalized);
         var merged = new List<MdBlock>(Math.Max(previousBlocks.Count + 8, 16));
-        for (var i = 0; i < previousBlocks.Count - 1; i++)
+        for (var i = 0; i < reusedCount; i++)
             merged.Add(previousBlocks[i]);
 
+        var resumeStart = previousBlocks[reusedCount].SourceStart;
         ParseCore(
-            nextNormalized.AsSpan(lastBlockStart),
+            nextNormalized.AsSpan(resumeStart),
             merged,
             new StringBuilder(),
             new StringBuilder(),
             new StringBuilder(),
             new List<string>(),
-            lastBlockStart);
+            resumeStart);
 
         return merged;
     }
@@ -159,21 +162,40 @@ public sealed class MarkdownParser
         var neededCapacity = Math.Max(previousBlocks.Count + 8, 16);
         if (target.Capacity < neededCapacity)
             target.Capacity = neededCapacity;
-        for (var i = 0; i < previousBlocks.Count - 1; i++)
+        var reusedCount = CountReusableBlocks(previousBlocks, nextNormalized);
+        for (var i = 0; i < reusedCount; i++)
             target.Add(previousBlocks[i]);
 
+        var resumeStart = previousBlocks[reusedCount].SourceStart;
         _paragraphBuffer.Clear();
         _codeBuffer.Clear();
         _blockquoteBuffer.Clear();
         _tableBuffer.Clear();
         ParseCore(
-            nextNormalized.AsSpan(lastBlockStart),
+            nextNormalized.AsSpan(resumeStart),
             target,
             _paragraphBuffer,
             _codeBuffer,
             _blockquoteBuffer,
             _tableBuffer,
-            lastBlockStart);
+            resumeStart);
+    }
+
+    /// <summary>
+    /// How many blocks an append leaves as they are: all those before the last one, except the
+    /// paragraph that it may join and everything from a formula that now runs into it.
+    /// </summary>
+    private static int CountReusableBlocks(IReadOnlyList<MdBlock> previousBlocks, string next)
+    {
+        var count = previousBlocks.Count - 1;
+        var formulaStart = MathDelimiterParser.FindFormulaRunningInto(next, previousBlocks[count].SourceStart);
+
+        // What looked like a rule, an image or a formula so far can turn out to be the paragraph's next line.
+        if (count > 0 && previousBlocks[count - 1].Kind == MdBlockKind.Paragraph)
+            count--;
+        while (formulaStart >= 0 && count > 0 && previousBlocks[count].SourceStart > formulaStart)
+            count--;
+        return count;
     }
 
     // ── Core parser ─────────────────────────────────────────────
@@ -514,21 +536,14 @@ public sealed class MarkdownParser
             }
             position += next;
 
-            // Code is only searched up to the line's end, so that a paragraph never depends on the text after it.
-            if (TryMatchCodeSpan(source[..lineEnd], position, out var codeEnd, out _))
-            {
-                position = codeEnd;
-            }
-            else if (MathDelimiterParser.TryFindInlineMath(source, position, out var mathEnd, out _, out _))
-            {
-                if (source[position] == '\\' || source[position + 1] == '$')
-                    formulaEnd = mathEnd;
-                position = mathEnd;
-            }
+            // Code and single dollar signs only pair up within the line: the other one may be in another block.
+            if (MathDelimiterParser.TryFindCodeOrMath(source[..lineEnd], position, out var end, out _))
+                position = end;
+            else if ((source[position] == '\\' || source[position..].StartsWith("$$")) &&
+                     MathDelimiterParser.TryFindInlineMath(source, position, out end, out _, out _))
+                position = formulaEnd = end;
             else
-            {
                 position++;
-            }
         }
     }
 
