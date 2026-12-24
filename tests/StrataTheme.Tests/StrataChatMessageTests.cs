@@ -684,6 +684,30 @@ public class StrataChatMessageTests
     }
 
     [Theory]
+    [InlineData("$$\\text{Revenue} = \\text{Price}$$\n\nPrice is what one unit costs.", "Price", "Price")]
+    [InlineData("The rate $r = growth$ matters.\n\nThe growth is slow.", "growth", "growth")]
+    [InlineData("The cost $c_0$ goes in the cost $ column.", "cost $", "cost $")]
+    [InlineData("Only $r = growth$ has it.", "growth", "\uFFFC")]
+    public async Task ExcerptLocator_PrefersTheWordsOfTheTextToThoseOfAFormula(string source, string excerpt, string found)
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 };
+            var window = ShowWithPopups(markdown);
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                var span = Assert.Single(StrataExcerptLocator.Locate(StrataTextSelection.TextAndFormulasIn(markdown), excerpt));
+                Assert.Equal(found, StrataTextSelection.GetSelectableText(span.Block)[span.Start..span.End]);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Theory]
     // A quote holds a formula as LaTeX, where the text only has its drawing, and a long one may end inside it.
     [InlineData("The area $x^2$ grows fast.", "The area $x\u2026", "The area \uFFFC")]
     [InlineData("Result:\n\n$$x^2$$\n\nso it holds.", "Result:\n\n$$x\u2026", "Result:")]

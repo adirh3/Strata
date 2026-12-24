@@ -509,7 +509,8 @@ internal static class StrataExcerptLocator
     /// <summary>
     /// Where <paramref name="excerpt"/> sits in <paramref name="content"/> (text blocks and display formulas in reading
     /// order), one span for each block it reaches. Positions are in each block's selectable text; a display formula has
-    /// none, so it gets no span. Empty when the excerpt is not there.
+    /// none, so it gets no span. Words in the text win over the same ones inside a formula, where a selection can't
+    /// start or end. Empty when the excerpt is not there.
     /// </summary>
     public static List<Span> Locate(IReadOnlyList<Control> content, string? excerpt)
     {
@@ -520,7 +521,8 @@ internal static class StrataExcerptLocator
         // One text, as a selection across the content reads: the parts with words in them, a blank line apart.
         // The excerpt can't be split at its blank lines instead: a block of paragraphs or code has some of its own.
         var text = new System.Text.StringBuilder();
-        var parts = new List<(SelectableTextBlock? Block, int Offset, List<int> Positions)>(content.Count);
+        var positions = new List<int>();
+        var parts = new List<(SelectableTextBlock? Block, int Start, int End)>(content.Count);
         foreach (var piece in content)
         {
             var block = piece as SelectableTextBlock;
@@ -530,25 +532,41 @@ internal static class StrataExcerptLocator
             if (words.Text.Length == 0)
                 continue;
             if (text.Length > 0)
+            {
                 text.Append("\n\n");
-            parts.Add((block, text.Length, words.Positions));
+                positions.AddRange([-1, -1]);
+            }
+            parts.Add((block, text.Length, text.Length + words.Text.Length));
             text.Append(words.Text);
+            positions.AddRange(block is null ? Enumerable.Repeat(0, words.Text.Length) : words.Positions);
         }
 
-        var start = text.ToString().IndexOf(needle, StringComparison.Ordinal);
+        var haystack = text.ToString();
+        var start = haystack.IndexOf(needle, StringComparison.Ordinal);
+        for (var match = start; match >= 0; match = haystack.IndexOf(needle, match + 1, StringComparison.Ordinal))
+        {
+            if (IsInsideFormula(match) || IsInsideFormula(match + needle.Length))
+                continue;
+            start = match;
+            break;
+        }
         if (start < 0)
             return [];
 
         var spans = new List<Span>();
-        foreach (var (block, offset, positions) in parts)
+        foreach (var part in parts)
         {
-            var first = Math.Max(start - offset, 0);
-            var last = Math.Min(start + needle.Length - offset, positions.Count) - 1;
-            if (block is not null && first <= last)
-                spans.Add(new Span(block, positions[first], positions[last] + 1));
+            var first = Math.Max(start, part.Start);
+            var last = Math.Min(start + needle.Length, part.End) - 1;
+            if (part.Block is not null && first <= last)
+                spans.Add(new Span(part.Block, positions[first], positions[last] + 1));
         }
 
         return spans;
+
+        // The characters of a formula share its one position.
+        bool IsInsideFormula(int boundary)
+            => boundary > 0 && boundary < positions.Count && positions[boundary - 1] == positions[boundary];
     }
 
     /// <summary>
