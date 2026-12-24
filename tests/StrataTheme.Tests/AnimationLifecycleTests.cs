@@ -286,6 +286,118 @@ public sealed class AnimationLifecycleTests
             }
         });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task CompositedExitDrawsTheWayOutAndThenLetsItsOwnerHideTheHost(bool fades) =>
+        _fixture.Dispatch(async () =>
+        {
+            var target = new Border { Width = 80, Height = 40 };
+            var window = new Window { Width = 200, Height = 160, Content = target };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var bounds = target.Bounds;
+                var left = 0;
+                SlideFadeEntrance.LeaveComposited(target, offsetY: 16, duration: TimeSpan.FromMilliseconds(400),
+                    left: () => { left++; target.IsVisible = false; }, fades: fades);
+                RenderFrame();
+                await Task.Delay(60);
+                RenderFrame();
+                var visual = ElementComposition.GetElementVisual(target)!;
+                Assert.InRange(GetRenderedVisualValue<Vector3D>(visual, "Translation").Y, 0.1, 15.9);
+                var opacity = GetRenderedVisualValue<float>(visual, "Opacity");
+                Assert.True(fades ? opacity is > 0 and < 1 : opacity == 1, $"Opacity {opacity}");
+                Assert.Equal(bounds, target.Bounds);
+                Assert.Equal(0, left);
+
+                for (var wait = Stopwatch.StartNew(); left == 0 && wait.Elapsed < TimeSpan.FromSeconds(5);)
+                {
+                    await Task.Delay(20);
+                    RenderFrame();
+                }
+                Assert.Equal(1, left);
+                Assert.False(target.IsVisible);
+                Assert.False(SlideFadeEntrance.IsCompositedRunning(target));
+
+                // Shown again, it is where it was before it left.
+                target.IsVisible = true;
+                RenderFrame();
+                Assert.Equal(1f, GetRenderedVisualValue<float>(visual, "Opacity"));
+                Assert.Equal(default, GetRenderedVisualValue<Vector3D>(visual, "Translation"));
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            void RenderFrame()
+            {
+                using var frame = window.CaptureRenderedFrame();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Theory]
+    [InlineData("stop", 0)]
+    [InlineData("replay", 0)]
+    [InlineData("hide", 1)]
+    [InlineData("detach", 1)]
+    [InlineData("never shown", 1)]
+    public Task CompositedExitIsCalledOffByItsOwnerAndEndedByAnyoneElse(string interruption, int expectedLeft) =>
+        _fixture.Dispatch(() =>
+        {
+            var target = new Border { Width = 80, Height = 40 };
+            var parent = new Border { Child = target, IsVisible = interruption != "never shown" };
+            var window = new Window { Width = 200, Height = 160, Content = parent };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var left = 0;
+                SlideFadeEntrance.LeaveComposited(target, offsetY: 16, duration: TimeSpan.FromMinutes(1), left: () => left++);
+                RenderFrame();
+                switch (interruption)
+                {
+                    case "stop":
+                        SlideFadeEntrance.StopComposited(target);
+                        break;
+                    case "replay":
+                        SlideFadeEntrance.PlayComposited(target);
+                        SlideFadeEntrance.StopComposited(target);
+                        break;
+                    case "hide":
+                        parent.IsVisible = false;
+                        break;
+                    case "detach":
+                        parent.Child = null;
+                        parent.Child = target;
+                        break;
+                }
+
+                Assert.Equal(expectedLeft, left);
+                Assert.False(SlideFadeEntrance.IsCompositedRunning(target));
+                parent.IsVisible = true;
+                RenderFrame();
+                Assert.Equal(expectedLeft, left);
+                Assert.Equal(1, target.Opacity);
+                var visual = ElementComposition.GetElementVisual(target)!;
+                Assert.Equal(1f, GetRenderedVisualValue<float>(visual, "Opacity"));
+                Assert.Equal(default, GetRenderedVisualValue<Vector3D>(visual, "Translation"));
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            void RenderFrame()
+            {
+                using var frame = window.CaptureRenderedFrame();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
     private static T GetRenderedVisualValue<T>(CompositionVisual visual, string property)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
