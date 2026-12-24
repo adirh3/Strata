@@ -16,7 +16,7 @@ Strata UI prioritizes readability, consistency, and accessible contrast across L
 Or, if published as a NuGet package:
 
 ```xml
-<PackageReference Include="StrataUI.Theme" Version="0.3.86" />
+<PackageReference Include="StrataUI.Theme" Version="0.3.87" />
 ```
 
 ### 2. Apply the theme in `App.axaml`
@@ -440,6 +440,23 @@ Escape or the close button restores the previous window state and keyboard focus
 Removing the image closes its viewer and releases its larger bitmap. If the larger
 image cannot be loaded, the viewer displays an error and keeps the inline preview
 if available. Without a preview, image actions are disabled, but navigation stays available.
+
+## Math in markdown
+
+`StrataMarkdown` draws LaTeX math natively, also while an answer is still being written. `$…$` and `\(…\)`
+are formulas within text, in paragraphs, lists, quotes, headings and table cells. `$$…$$`, `\[…\]` and a
+`math` fence are equations of their own: centered, with a copy button, and scrolling sideways when wide.
+Prices (`$5`, `$10 to $20`), escaped delimiters and code stay as they're written, and so does every other
+fence, `latex` included.
+
+A formula too wide for its line goes on over several lines, ending them after its operators, or shows its
+wrapped LaTeX when a part that can't be broken is still too wide. A command Strata doesn't draw shows as its
+LaTeX source, so nothing is left out silently. Selecting, copying and quoting give a formula back as LaTeX,
+which is also what assistive technology reads.
+
+`StrataMath` draws a single formula on its own: set `Latex`, and `DisplayMode` to false for one without the
+centering and the button. A host that loads a math font late, as a browser app does, passes the visuals
+already on screen to `StrataMath.TryInvalidateMathVisual` so their formulas are laid out again.
 
 ## App links in markdown
 
