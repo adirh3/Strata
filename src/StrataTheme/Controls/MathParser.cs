@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Text;
 
 namespace StrataTheme.Controls;
 
 /// <summary>
 /// Pure C#, zero-dependency, resilient LaTeX math parser.
-/// Never throws on malformed or partial streaming LaTeX — unclosed braces, unknown macros,
-/// and truncated tokens degrade gracefully so equations can render live as text streams in.
+/// Never throws on malformed or partial streaming LaTeX — unclosed braces and truncated tokens
+/// degrade gracefully so equations can render live as text streams in. A construct it can't typeset
+/// is shown as its LaTeX source, so a term never silently disappears from an equation.
 /// </summary>
 internal static class MathParser
 {
@@ -93,172 +96,256 @@ internal static class MathParser
         ["mathfrak"] = MathFontStyle.Fraktur,
     };
 
-    /// <summary>Parses a LaTeX math string into a <see cref="MathNode"/> AST.</summary>
+    /// <summary>TeX length units in em, for a 12pt font.</summary>
+    private static readonly Dictionary<string, double> LengthUnits = new(StringComparer.Ordinal)
+    {
+        ["em"] = 1.0,
+        ["ex"] = 0.5,
+        ["pt"] = 1.0 / 12.0,
+        ["bp"] = 1.0 / 12.0,
+        ["px"] = 1.0 / 14.0,
+        ["mm"] = 0.24,
+        ["cm"] = 2.4,
+        ["in"] = 6.1,
+        ["pc"] = 1.0,
+        ["mu"] = 1.0 / 18.0,
+        ["sp"] = 0.0,
+    };
+
+    /// <summary>
+    /// Parses a LaTeX math string into a <see cref="MathNode"/> AST. Input past the parser's limits
+    /// is returned as its own source, because a truncated formula would read as a different one.
+    /// </summary>
     public static MathNode Parse(string? latex)
     {
         if (string.IsNullOrWhiteSpace(latex))
             return MathRowNode.Empty;
 
-        var input = latex.Length > MaxInputLength ? latex[..MaxInputLength] : latex;
-        var parser = new ParserState(input);
-        return parser.ParseSequence(stopOnCloseBrace: false, stopOnRight: false, stopOnEnvEnd: null, depth: 0);
+        var source = latex.ReplaceLineEndings("\n");
+        if (source.Length > MaxInputLength)
+            return CreateSourceNode(source);
+
+        var parser = new ParserState(source);
+        var root = parser.ParseSequence(depth: 0);
+        return parser.IsIncomplete ? CreateSourceNode(source) : root;
+    }
+
+    /// <summary>Shows LaTeX exactly as written, one row per line.</summary>
+    private static MathNode CreateSourceNode(string source)
+    {
+        var lines = source.Trim('\n').Replace("\t", "    ").Split('\n')
+            .Select(line => new MathTextNode(line, MathAtomKind.Text, MathFontStyle.Monospace))
+            .ToArray();
+
+        return lines.Length == 1
+            ? lines[0]
+            : new MathMatrixNode(
+                "source",
+                lines.Select(line => (IReadOnlyList<MathNode>)[line]).ToArray(),
+                null,
+                null,
+                [MathColumnAlign.Left]);
     }
 
     private sealed class ParserState
     {
         private readonly string _src;
+        private readonly int _lastLineBreak;
         private int _pos;
+        private bool _depthExceeded;
+        private string? _environment;
 
-        public ParserState(string src) => _src = src;
+        public ParserState(string src)
+        {
+            _src = src;
+            _lastLineBreak = src.LastIndexOf('\n');
+        }
 
         private bool Eof => _pos >= _src.Length;
         private char Peek => _pos < _src.Length ? _src[_pos] : '\0';
 
+        /// <summary>Whether part of the input was left out of the parsed nodes.</summary>
+        public bool IsIncomplete => _depthExceeded || !Eof;
+
+        private bool IsTooDeep(int depth)
+        {
+            if (depth < MaxDepth)
+                return false;
+
+            // The whole input is shown as source instead, so there is nothing left to read.
+            _depthExceeded = true;
+            _pos = _src.Length;
+            return true;
+        }
+
         private void SkipWhitespaceAndComments()
         {
-            while (_pos < _src.Length)
+            while (!Eof)
             {
-                char c = _src[_pos];
-                if (char.IsWhiteSpace(c))
-                {
+                if (char.IsWhiteSpace(Peek))
                     _pos++;
-                }
-                else if (c == '%')
-                {
-                    // LaTeX line comment
-                    while (_pos < _src.Length && _src[_pos] != '\n')
-                        _pos++;
-                }
+                else if (Peek == '%' && IsCommentAt(_pos))
+                    _pos = _src.IndexOf('\n', _pos);
                 else
-                {
                     break;
-                }
             }
         }
 
-        public MathNode ParseSequence(
-            bool stopOnCloseBrace,
-            bool stopOnRight,
-            string? stopOnEnvEnd,
-            int depth,
-            bool stopOnCellDelimiter = false)
+        /// <summary>
+        /// Tells a LaTeX comment from an unescaped percentage such as "50%", which has to stay visible.
+        /// A comment always ends with a line break: on the last line it would also hide the closing delimiter.
+        /// </summary>
+        private bool IsCommentAt(int index)
         {
-            if (depth >= MaxDepth)
+            if (index > _lastLineBreak)
+                return false;
+
+            int before = index - 1;
+            while (before >= 0 && _src[before] == ' ')
+                before--;
+            if (before < 0 || !char.IsAsciiDigit(_src[before]))
+                return true;
+
+            int after = index + 1;
+            while (after < _src.Length && _src[after] == ' ')
+                after++;
+            return before != index - 1 && after < _src.Length && char.IsLetter(_src[after]);
+        }
+
+        /// <summary>
+        /// Reads nodes up to the end of the current scope, without consuming what ends it.
+        /// Rows separated by a line break outside an environment are stacked.
+        /// </summary>
+        public MathNode ParseSequence(
+            int depth,
+            bool stopOnCloseBrace = false,
+            bool stopOnRight = false,
+            bool stopOnCell = false,
+            bool stopOnRowBreak = false)
+        {
+            if (IsTooDeep(depth))
                 return MathRowNode.Empty;
 
+            var rows = new List<IReadOnlyList<MathNode>>();
             var items = new List<MathNode>();
-            MathStyleLevel? activeStyle = null;
-            string? activeColor = null;
+            MathStyleLevel? style = null;
+            MathFontStyle? font = null;
+            string? color = null;
 
-            while (!Eof)
+            while (true)
             {
                 SkipWhitespaceAndComments();
-                if (Eof) break;
+                if (Eof
+                    || (stopOnCloseBrace && Peek == '}')
+                    || (stopOnCell && Peek == '&')
+                    || (stopOnRight && IsCommandAt(_pos, "right"))
+                    || (_environment is not null && IsEnvironmentTagAt(_pos, "end", _environment)))
+                    break;
 
-                char c = Peek;
-
-                if (stopOnCloseBrace && c == '}')
+                if (IsRowBreakAt(_pos))
                 {
-                    _pos++;
-                    break;
+                    if (stopOnCell || stopOnRowBreak)
+                        break;
+
+                    SkipRowBreak();
+                    rows.Add([WrapRow(items)]);
+                    items.Clear();
+                    continue;
                 }
-
-                if (stopOnCellDelimiter && c == '&')
-                    break;
-
-                if (stopOnCellDelimiter && c == '\\' && _pos + 1 < _src.Length && _src[_pos + 1] == '\\')
-                    break;
-
-                if (stopOnRight && IsCommandAt(_pos, "right"))
-                    break;
-
-                if (stopOnEnvEnd is not null && IsEndEnvAt(_pos, stopOnEnvEnd))
-                    break;
 
                 // TeX infix operators: \over, \choose, \atop
                 if (IsCommandAt(_pos, "over") || IsCommandAt(_pos, "choose") || IsCommandAt(_pos, "atop"))
                 {
-                    var cmd = ReadCommandName();
+                    var infix = ReadCommandName();
                     var numerator = WrapRow(items);
+                    var denominator = ParseSequence(
+                        depth + 1, stopOnCloseBrace, stopOnRight, stopOnCell, stopOnRowBreak: true);
+                    var fraction = new MathFractionNode(
+                        numerator,
+                        denominator,
+                        HasRule: infix == "over",
+                        LeftDelimiter: infix == "choose" ? "(" : null,
+                        RightDelimiter: infix == "choose" ? ")" : null);
                     items.Clear();
-                    var denominator = ParseSequence(stopOnCloseBrace, stopOnRight, stopOnEnvEnd, depth + 1, stopOnCellDelimiter);
-                    bool hasRule = cmd == "over";
-                    string? leftD = cmd == "choose" ? "(" : null;
-                    string? rightD = cmd == "choose" ? ")" : null;
-                    var frac = new MathFractionNode(numerator, denominator, hasRule, MathFractionStyle.Auto, leftD, rightD);
-                    return ApplyPendingWrappers(frac, activeStyle, activeColor);
-                }
-
-                // Style switches that apply to the rest of the current group
-                if (IsCommandAt(_pos, "displaystyle") || IsCommandAt(_pos, "textstyle") ||
-                    IsCommandAt(_pos, "scriptstyle") || IsCommandAt(_pos, "scriptscriptstyle"))
-                {
-                    var styleCmd = ReadCommandName();
-                    activeStyle = styleCmd switch
-                    {
-                        "displaystyle" => MathStyleLevel.Display,
-                        "textstyle" => MathStyleLevel.Text,
-                        "scriptstyle" => MathStyleLevel.Script,
-                        _ => MathStyleLevel.ScriptScript,
-                    };
+                    items.Add(ApplySwitches(fraction, style, font, color));
                     continue;
                 }
 
-                // Scoped \color{name} switch for remainder of current group
-                if (IsCommandAt(_pos, "color"))
-                {
-                    ReadCommandName();
-                    var colorName = ReadRawBraceText();
-                    if (!string.IsNullOrWhiteSpace(colorName))
-                        activeColor = colorName.Trim();
+                if (TryReadSwitch(ref style, ref font, ref color))
                     continue;
-                }
 
-                // Handle \limits / \nolimits applied to the previous big operator
-                if (IsCommandAt(_pos, "limits") || IsCommandAt(_pos, "nolimits"))
-                {
-                    var limCmd = ReadCommandName();
-                    bool force = limCmd == "limits";
-                    if (items.Count > 0 && items[^1] is MathBigOpNode prevOp)
-                    {
-                        items[^1] = prevOp with { ForceLimits = force };
-                        // Attach any scripts immediately following \limits
-                        items[^1] = AttachScripts(items[^1], depth + 1);
-                    }
-                    continue;
-                }
-
-                int posBefore = _pos;
-                var atom = ParseAtomWithScripts(depth + 1);
-                if (atom is not null)
-                    items.Add(atom);
-                if (_pos == posBefore)
+                int start = _pos;
+                if (ParseAtomWithScripts(depth + 1) is { } atom)
+                    items.Add(ApplySwitches(atom, style, font, color));
+                if (_pos == start)
                     break;
             }
 
-            var result = WrapRow(items);
-            return ApplyPendingWrappers(result, activeStyle, activeColor);
+            if (rows.Count == 0)
+                return WrapRow(items);
+
+            if (items.Count > 0)
+                rows.Add([WrapRow(items)]);
+
+            return rows.Count == 1
+                ? rows[0][0]
+                : new MathMatrixNode("gathered", rows, null, null, [MathColumnAlign.Center]);
+        }
+
+        /// <summary>Reads a style, font, or color command that applies to the rest of its group.</summary>
+        private bool TryReadSwitch(ref MathStyleLevel? style, ref MathFontStyle? font, ref string? color)
+        {
+            if (Peek != '\\')
+                return false;
+
+            int start = _pos;
+            var command = ReadCommandName();
+            switch (command)
+            {
+                case "displaystyle":
+                    style = MathStyleLevel.Display;
+                    return true;
+                case "textstyle":
+                    style = MathStyleLevel.Text;
+                    return true;
+                case "scriptstyle":
+                    style = MathStyleLevel.Script;
+                    return true;
+                case "scriptscriptstyle":
+                    style = MathStyleLevel.ScriptScript;
+                    return true;
+                case "rm" or "bf" or "it" or "sf" or "tt":
+                    font = FontCommands[command];
+                    return true;
+                case "color":
+                    SkipBracketOption();
+                    if (!TryReadBraceText(out var name))
+                        break;
+                    if (!string.IsNullOrWhiteSpace(name))
+                        color = name.Trim();
+                    return true;
+            }
+
+            _pos = start;
+            return false;
+        }
+
+        /// <summary>Wraps each node on its own, so a long run of switches never nests.</summary>
+        private static MathNode ApplySwitches(MathNode node, MathStyleLevel? style, MathFontStyle? font, string? color)
+        {
+            if (style is not null || font is not null)
+                node = new MathStyleNode(style, font, node);
+            return color is null ? node : new MathColorNode(color, node);
         }
 
         private MathNode? ParseAtomWithScripts(int depth)
         {
-            if (depth >= MaxDepth)
+            if (IsTooDeep(depth))
                 return null;
 
-            SkipWhitespaceAndComments();
-            if (Eof) return null;
-
-            // Standalone script with empty base (e.g. "^2" or "_i")
-            if (Peek is '^' or '_')
-            {
-                return AttachScripts(MathRowNode.Empty, depth);
-            }
-
-            var baseNode = ParseAtom(depth);
-            if (baseNode is null)
-                return null;
-
-            return AttachScripts(baseNode, depth);
+            // A script may stand alone, as in "^2" or "_i"
+            var baseNode = Peek is '^' or '_' ? MathRowNode.Empty : ParseAtom(depth);
+            return baseNode is null ? null : AttachScripts(baseNode, depth);
         }
 
         private MathNode AttachScripts(MathNode baseNode, int depth)
@@ -267,7 +354,7 @@ internal static class MathParser
             MathNode? sub = null;
             int primeCount = 0;
 
-            while (!Eof)
+            while (true)
             {
                 SkipWhitespaceAndComments();
                 if (Eof) break;
@@ -280,11 +367,11 @@ internal static class MathParser
                     continue;
                 }
 
-                // \limits or \nolimits right after a big operator before scripts
-                if (baseNode is MathBigOpNode bigOp && (IsCommandAt(_pos, "limits") || IsCommandAt(_pos, "nolimits")))
+                if (IsCommandAt(_pos, "limits") || IsCommandAt(_pos, "nolimits"))
                 {
-                    var cmd = ReadCommandName();
-                    baseNode = bigOp with { ForceLimits = cmd == "limits" };
+                    bool forceLimits = ReadCommandName() == "limits";
+                    if (baseNode is MathBigOpNode bigOp)
+                        baseNode = bigOp with { ForceLimits = forceLimits };
                     continue;
                 }
 
@@ -323,41 +410,31 @@ internal static class MathParser
             if (sup is null && sub is null)
                 return baseNode;
 
-            if (baseNode is MathBigOpNode op)
-            {
-                return op with
-                {
-                    Lower = sub ?? op.Lower,
-                    Upper = sup ?? op.Upper
-                };
-            }
+            // An operator that already has limits, as in "{\sum_a}_b", keeps them and takes the new ones as scripts
+            return baseNode is MathBigOpNode { Lower: null, Upper: null } op
+                ? op with { Lower = sub, Upper = sup }
+                : new MathScriptNode(baseNode, sup, sub);
+        }
 
-            return new MathScriptNode(baseNode, sup, sub);
+        private MathNode ParseGroup(int depth)
+        {
+            _pos++; // consume '{'
+            var content = ParseSequence(depth, stopOnCloseBrace: true);
+            if (Peek == '}')
+                _pos++;
+            return content;
         }
 
         private MathNode? ParseAtom(int depth)
         {
-            if (depth >= MaxDepth)
+            if (Eof || IsTooDeep(depth))
                 return null;
-
-            SkipWhitespaceAndComments();
-            if (Eof) return null;
 
             char c = Peek;
 
             // Brace group: { ... }
             if (c == '{')
-            {
-                _pos++;
-                return ParseSequence(stopOnCloseBrace: true, stopOnRight: false, stopOnEnvEnd: null, depth + 1);
-            }
-
-            // Stray closing brace: consume to avoid infinite loop
-            if (c == '}')
-            {
-                _pos++;
-                return null;
-            }
+                return ParseGroup(depth + 1);
 
             // Explicit non-breaking space '~'
             if (c == '~')
@@ -382,26 +459,48 @@ internal static class MathParser
                 return new MathTextNode(_src[start.._pos], MathAtomKind.Number);
             }
 
-            // Consume single character
-            _pos++;
-            return ClassifyCharacter(c);
+            return ClassifyCharacter(ReadTextElement());
+        }
+
+        /// <summary>Reads a macro or script argument: a brace group, or else exactly one token.</summary>
+        private MathNode ParseRequiredArgument(int depth)
+        {
+            SkipWhitespaceAndComments();
+            if (Eof || IsScopeEndAt(_pos))
+                return MathRowNode.Empty;
+
+            if (Peek == '{')
+                return ParseGroup(depth + 1);
+
+            if (char.IsAsciiDigit(Peek))
+                return new MathTextNode(_src[_pos++].ToString(), MathAtomKind.Number);
+
+            return ParseAtom(depth + 1) ?? MathRowNode.Empty;
+        }
+
+        /// <summary>Reads an optional "[...]" argument. Without its closing bracket, "[" is content.</summary>
+        private MathNode? ParseBracketArgument(int depth)
+        {
+            int end = Peek == '[' ? FindGroupEnd(_pos) : -1;
+            if (end < 0)
+                return null;
+
+            var nested = new ParserState(_src[(_pos + 1)..(end - 1)]);
+            _pos = end;
+            var content = nested.ParseSequence(depth + 1);
+            _depthExceeded |= nested.IsIncomplete;
+            return content;
         }
 
         private MathNode? ParseCommand(int depth)
         {
+            int start = _pos;
             var cmd = ReadCommandName();
             if (cmd.Length == 0)
                 return null;
 
-            // Explicit line break outside matrix/aligned (e.g. display multi-line without \begin{aligned})
-            if (cmd == "\\")
-            {
-                SkipOptionalBracketArg();
-                return new MathSpaceNode(0.5);
-            }
-
-            // Spaces
-            if (ExplicitSpaces.TryGetValue(cmd, out var spaceEm))
+            // Spaces, including "\" before a line break
+            if (ExplicitSpaces.TryGetValue(char.IsWhiteSpace(cmd[0]) ? " " : cmd, out var spaceEm))
                 return new MathSpaceNode(spaceEm);
 
             // Escaped literal punctuation/symbols
@@ -420,6 +519,8 @@ internal static class MathParser
             // Fractions & binomials
             if (cmd is "frac" or "dfrac" or "tfrac" or "cfrac")
             {
+                if (cmd == "cfrac")
+                    SkipBracketOption(IsPosition);
                 var num = ParseRequiredArgument(depth + 1);
                 var den = ParseRequiredArgument(depth + 1);
                 var style = cmd switch
@@ -447,12 +548,8 @@ internal static class MathParser
             // Square root / nth root: \sqrt[n]{x} or \sqrt{x}
             if (cmd == "sqrt")
             {
-                MathNode? index = null;
                 SkipWhitespaceAndComments();
-                if (!Eof && Peek == '[')
-                {
-                    index = ParseBracketArgument(depth + 1);
-                }
+                var index = ParseBracketArgument(depth + 1);
                 var radicand = ParseRequiredArgument(depth + 1);
                 return new MathSqrtNode(radicand, index);
             }
@@ -460,13 +557,16 @@ internal static class MathParser
             // Auto-scaling delimiters: \left <delim> ... \right <delim>
             if (cmd == "left")
             {
+                SkipWhitespaceAndComments();
+                bool isBareBrace = Peek == '{'; // "\left{ ... \right}" is a common slip for "\left\{ ... \right\}"
                 string leftDelim = ReadDelimiter();
-                var inner = ParseSequence(stopOnCloseBrace: false, stopOnRight: true, stopOnEnvEnd: null, depth + 1);
+                var inner = ParseSequence(depth + 1, stopOnCloseBrace: true, stopOnRight: true);
                 string rightDelim = ".";
                 if (IsCommandAt(_pos, "right"))
                 {
                     ReadCommandName();
-                    rightDelim = ReadDelimiter();
+                    SkipWhitespaceAndComments();
+                    rightDelim = isBareBrace && Peek == '}' ? _src[_pos++].ToString() : ReadDelimiter();
                 }
                 return new MathDelimitedNode(leftDelim, rightDelim, inner);
             }
@@ -474,38 +574,39 @@ internal static class MathParser
             if (cmd == "middle")
             {
                 string midDelim = ReadDelimiter();
-                return new MathTextNode(NormalizeDelimiterGlyph(midDelim), MathAtomKind.Relation, Scale: 1.25);
+                return midDelim == "." ? null : new MathTextNode(midDelim, MathAtomKind.Relation, Scale: 1.25);
             }
 
             // Stray \right without matching \left
             if (cmd == "right")
             {
                 string d = ReadDelimiter();
-                return d == "." ? null : new MathTextNode(NormalizeDelimiterGlyph(d), MathAtomKind.Close);
+                return d == "." ? null : new MathTextNode(d, MathAtomKind.Close);
             }
 
             // Manual delimiter sizing: \big(, \Big[, \bigg\{, \Bigg|
             if (DelimiterScaleCommands.TryGetValue(cmd, out var delimScale))
             {
-                string d = ReadDelimiter();
+                string d = ReadDelimiter(allowBraces: true);
                 if (d == ".") return null;
                 var kind = cmd.EndsWith('l') ? MathAtomKind.Open
                     : cmd.EndsWith('r') ? MathAtomKind.Close
                     : MathAtomKind.Ordinary;
-                return new MathTextNode(NormalizeDelimiterGlyph(d), kind, Scale: delimScale);
+                return new MathTextNode(d, kind, Scale: delimScale);
             }
 
             // Environments: \begin{pmatrix} ... \end{pmatrix}, cases, aligned, matrix, array, ...
             if (cmd == "begin")
             {
-                var envName = ReadRawBraceText().Trim();
-                return ParseEnvironment(envName, depth + 1);
+                return TryReadBraceText(out var environment)
+                    ? ParseEnvironment(environment.Trim(), start, depth + 1)
+                    : ReadSource(start);
             }
 
-            // Stray \end{...}
+            // Stray \end{...}: it draws nothing, and is usually the half of a closing tag that has streamed in
             if (cmd == "end")
             {
-                ReadRawBraceText();
+                TryReadBraceText(out _);
                 return null;
             }
 
@@ -528,12 +629,9 @@ internal static class MathParser
             if (cmd == "operatorname")
             {
                 SkipWhitespaceAndComments();
-                bool isLimits = false;
-                if (!Eof && Peek == '*')
-                {
+                bool isLimits = Peek == '*';
+                if (isLimits)
                     _pos++;
-                    isLimits = true;
-                }
                 var opText = ReadRawBraceText().Trim();
                 if (isLimits)
                     return new MathBigOpNode(opText, null, null, IsIntegral: false, IsWordOperator: true);
@@ -572,9 +670,12 @@ internal static class MathParser
             // \textcolor{color}{content}
             if (cmd == "textcolor")
             {
-                var colorName = ReadRawBraceText().Trim();
+                SkipBracketOption();
+                if (!TryReadBraceText(out var colorName))
+                    return ReadSource(start);
+
                 var content = ParseRequiredArgument(depth + 1);
-                return string.IsNullOrEmpty(colorName) ? content : new MathColorNode(colorName, content);
+                return string.IsNullOrWhiteSpace(colorName) ? content : new MathColorNode(colorName.Trim(), content);
             }
 
             // \phantom{...} / \hphantom / \vphantom
@@ -584,36 +685,25 @@ internal static class MathParser
                 return new MathPhantomNode(content);
             }
 
-            // \hspace{...} / \kern
-            if (cmd is "hspace" or "hspace*")
+            // \hspace{...} / \hspace*{...}
+            if (cmd == "hspace")
             {
-                var spec = ReadRawBraceText().Trim();
-                return new MathSpaceNode(ParseLengthToEm(spec));
+                if (Peek == '*')
+                    _pos++;
+                return TryReadBraceText(out var length)
+                    ? new MathSpaceNode(ParseLengthToEm(length))
+                    : ReadSource(start);
             }
 
             // \not followed by a relation symbol (e.g. \not=, \not\in, \not\subset)
             if (cmd == "not")
             {
-                var next = ParseAtom(depth + 1);
-                if (next is MathTextNode t)
+                return ParseRequiredArgument(depth + 1) switch
                 {
-                    var negated = t.Text switch
-                    {
-                        "=" => "\u2260",
-                        "\u2208" => "\u2209",
-                        "\u2282" => "\u2284",
-                        "\u2286" => "\u2288",
-                        "\u2261" => "\u2262",
-                        "\u2248" => "\u2249",
-                        "<" => "\u226E",
-                        ">" => "\u226F",
-                        "\u2264" => "\u2270",
-                        "\u2265" => "\u2271",
-                        _ => t.Text + "\u0338"
-                    };
-                    return t with { Text = negated };
-                }
-                return next;
+                    MathRowNode { Children.Count: 0 } => ReadSource(start),
+                    MathTextNode { Kind: not MathAtomKind.Text } symbol => symbol with { Text = Negate(symbol.Text) },
+                    var other => new MathAccentNode(MathAccentKind.Cancel, other)
+                };
             }
 
             // Font style wrappers: \mathbb{R}, \mathbf{x}, \mathrm{d}, \mathcal{L}, ...
@@ -627,6 +717,23 @@ internal static class MathParser
             if (BigOperators.TryGetValue(cmd, out var bigOp))
                 return new MathBigOpNode(bigOp.Glyph, null, null, bigOp.IsIntegral, bigOp.IsWord);
 
+            // Modulo: a \bmod n, a \pmod{n}
+            if (cmd == "bmod")
+                return new MathTextNode("mod", MathAtomKind.BinaryOp, MathFontStyle.Roman);
+
+            if (cmd == "pmod")
+            {
+                return new MathRowNode(
+                [
+                    new MathSpaceNode(1.0),
+                    new MathTextNode("(", MathAtomKind.Open),
+                    new MathTextNode("mod", MathAtomKind.Ordinary, MathFontStyle.Roman),
+                    new MathSpaceNode(0.333),
+                    ParseRequiredArgument(depth + 1),
+                    new MathTextNode(")", MathAtomKind.Close)
+                ]);
+            }
+
             // Named standard functions: \sin, \cos, \log, \exp, \det, ...
             if (FunctionNames.Contains(cmd))
                 return new MathTextNode(cmd, MathAtomKind.FunctionName, MathFontStyle.Roman);
@@ -635,240 +742,363 @@ internal static class MathParser
             if (SymbolTable.TryGetValue(cmd, out var sym))
                 return new MathTextNode(sym.Glyph, sym.Kind);
 
-            // Layout/formatting no-op commands that carry no visible glyph
-            if (cmd is "mathord" or "mathbin" or "mathrel" or "mathopen" or "mathclose" or "mathpunct" or "mathinner" or "mathop")
+            // Commands that only adjust spacing or box size around their argument
+            if (cmd is "mathord" or "mathbin" or "mathrel" or "mathopen" or "mathclose" or "mathpunct" or "mathinner"
+                or "mathop" or "smash" or "substack")
             {
-                var inner = ParseRequiredArgument(depth + 1);
-                return inner;
+                if (cmd == "smash")
+                    SkipBracketOption(IsPosition);
+                return ParseRequiredArgument(depth + 1);
             }
 
-            if (cmd is "tag" or "label" or "nonumber" or "notag" or "allowbreak" or "strut" or "mathstrut" or "smash" or "cr")
+            // Equation number: \tag{1} reads (1), \tag*{1} reads 1
+            if (cmd == "tag")
             {
-                if (cmd is "tag" or "label" or "smash")
-                    ReadRawBraceText();
+                bool isBare = Peek == '*';
+                if (isBare)
+                    _pos++;
+                if (!TryReadBraceText(out var tag))
+                    return ReadSource(start);
+
+                return new MathRowNode(
+                [
+                    new MathSpaceNode(2.0),
+                    new MathTextNode(isBare ? tag : $"({tag})", MathAtomKind.Text, MathFontStyle.Roman)
+                ]);
+            }
+
+            // Cross-reference names are never displayed
+            if (cmd == "label")
+                return TryReadBraceText(out _) ? null : ReadSource(start);
+
+            // Layout commands that carry no visible glyph
+            if (cmd is "nonumber" or "notag" or "allowbreak" or "strut" or "mathstrut" or "/" or "-")
                 return null;
-            }
 
-            // Graceful fallback for unknown commands: render name subtly as upright ordinary text
-            return new MathTextNode(cmd, MathAtomKind.Ordinary, MathFontStyle.Roman);
+            // Anything else stays readable as source, so no term is lost
+            return ReadSource(start);
         }
 
-        private MathNode ParseEnvironment(string envName, int depth)
+        private MathNode ParseEnvironment(string name, int start, int depth)
         {
-            if (depth >= MaxDepth)
+            if (IsTooDeep(depth))
                 return MathRowNode.Empty;
 
-            IReadOnlyList<MathColumnAlign>? colAligns = null;
+            (string? Left, string? Right, MathColumnAlign[]? Alignments)? layout = name switch
+            {
+                "matrix" or "smallmatrix" or "array" => (null, null, null),
+                "pmatrix" => ("(", ")", null),
+                "bmatrix" => ("[", "]", null),
+                "Bmatrix" => ("{", "}", null),
+                "vmatrix" => ("|", "|", null),
+                "Vmatrix" => ("\u2016", "\u2016", null),
+                "cases" or "dcases" => ("{", ".", [MathColumnAlign.Left, MathColumnAlign.Left]),
+                "rcases" => (".", "}", [MathColumnAlign.Left, MathColumnAlign.Left]),
+                "aligned" or "align" or "align*" or "split" or "eqnarray" or "eqnarray*" or "alignedat" or "alignat"
+                    or "alignat*" or "flalign" or "flalign*"
+                    => (null, null, [MathColumnAlign.Right, MathColumnAlign.Left]),
+                "gathered" or "gather" or "gather*" or "equation" or "equation*" or "multline" or "multline*"
+                    => (null, null, [MathColumnAlign.Center]),
+                _ => null
+            };
+            if (layout is not { } format)
+                return ReadEnvironmentSource(name, start);
 
-            // \begin{array}{lcr} or \begin{alignedat}{2}
-            if (envName == "array")
+            if (name is "array" or "aligned" or "gathered" or "alignedat")
+                SkipBracketOption(IsPosition);
+            if (name is "alignedat" or "alignat" or "alignat*")
+                TryReadBraceText(out _); // number of equation columns, already visible from the "&" separators
+
+            IReadOnlyList<MathColumnAlign>? alignments = format.Alignments;
+            List<int>? columnRules = null;
+            if (name == "array" && TryReadBraceText(out var spec))
             {
-                var spec = ReadRawBraceText();
-                colAligns = ParseArrayColumnSpec(spec);
-            }
-            else if (envName is "alignedat" or "alignat" or "alignat*")
-            {
-                ReadRawBraceText();
+                var columns = new List<MathColumnAlign>();
+                columnRules = [0];
+                if (!new ParserState(spec).TryParseColumns(columns, columnRules, depth))
+                    return ReadEnvironmentSource(name, start);
+                if (columns.Count > 0)
+                    alignments = columns;
             }
 
             var rows = new List<IReadOnlyList<MathNode>>();
-            var currentRow = new List<MathNode>();
+            var rowRules = new List<int> { 0 };
+            var row = new List<MathNode>();
+            var outerEnvironment = _environment;
+            _environment = name;
 
-            while (!Eof)
+            while (true)
             {
                 SkipWhitespaceAndComments();
-                if (Eof) break;
-
-                if (IsEndEnvAt(_pos, envName))
-                {
-                    ReadCommandName(); // \end
-                    ReadRawBraceText(); // {envName}
+                if (Eof || IsEnvironmentTagAt(_pos, "end", name))
                     break;
+
+                if (row.Count == 0 && (IsCommandAt(_pos, "hline") || IsCommandAt(_pos, "hdashline")))
+                {
+                    ReadCommandName();
+                    rowRules[^1]++;
+                    continue;
                 }
 
-                int posBefore = _pos;
-                var cell = ParseSequence(
-                    stopOnCloseBrace: false,
-                    stopOnRight: false,
-                    stopOnEnvEnd: envName,
-                    depth: depth + 1,
-                    stopOnCellDelimiter: true);
-                currentRow.Add(cell);
-
-                SkipWhitespaceAndComments();
-                if (Eof) break;
-
+                row.Add(ParseSequence(depth + 1, stopOnCell: true));
                 if (Peek == '&')
                 {
                     _pos++;
-                    continue;
                 }
-
-                if (Peek == '\\' && _pos + 1 < _src.Length && _src[_pos + 1] == '\\')
+                else if (IsRowBreakAt(_pos))
                 {
-                    _pos += 2;
-                    SkipOptionalBracketArg();
-                    rows.Add(currentRow);
-                    currentRow = new List<MathNode>();
-                    continue;
+                    SkipRowBreak();
+                    rows.Add(row);
+                    rowRules.Add(0);
+                    row = [];
                 }
-
-                if (IsEndEnvAt(_pos, envName))
+                else
                 {
-                    ReadCommandName();
-                    ReadRawBraceText();
                     break;
                 }
-
-                if (_pos == posBefore)
-                    break;
             }
 
-            if (currentRow.Count > 0)
+            _environment = outerEnvironment;
+            if (IsEnvironmentTagAt(_pos, "end", name))
             {
-                // Avoid adding an empty trailing row after a trailing "\\" before "\end{...}"
-                bool isTrailingEmpty = currentRow.Count == 1 && IsEmptyNode(currentRow[0]) && rows.Count > 0;
-                if (!isTrailingEmpty)
-                    rows.Add(currentRow);
+                ReadCommandName();
+                TryReadBraceText(out _);
             }
 
-            if (rows.Count == 0)
-                return MathRowNode.Empty;
-
-            var (leftDelim, rightDelim, defaultAligns, isSmall) = envName switch
+            // An empty matrix still shows its delimiters, but a trailing "\\" doesn't start another row
+            if (rows.Count == 0 && row.Count == 0)
+                row.Add(MathRowNode.Empty);
+            if (rows.Count == 0 || row is not ([] or [MathRowNode { Children.Count: 0 }]))
             {
-                "pmatrix" => ("(", ")", null, false),
-                "bmatrix" => ("[", "]", null, false),
-                "Bmatrix" => ("{", "}", null, false),
-                "vmatrix" => ("|", "|", null, false),
-                "Vmatrix" => ("\u2016", "\u2016", null, false),
-                "smallmatrix" => (null, null, null, true),
-                "cases" or "dcases" => ("{", ".", new[] { MathColumnAlign.Left, MathColumnAlign.Left }, false),
-                "rcases" => (".", "}", new[] { MathColumnAlign.Left, MathColumnAlign.Left }, false),
-                "aligned" or "align" or "align*" or "split" or "eqnarray" or "eqnarray*" or "alignedat" or "alignat" or "alignat*"
-                    => (null, null, new[] { MathColumnAlign.Right, MathColumnAlign.Left }, false),
-                "gathered" or "gather" or "gather*" or "equation" or "equation*" or "multline" or "multline*"
-                    => (null, null, new[] { MathColumnAlign.Center }, false),
-                _ => ((string?)null, (string?)null, (MathColumnAlign[]?)null, false)
-            };
+                rows.Add(row);
+                rowRules.Add(0);
+            }
 
             return new MathMatrixNode(
-                envName,
+                name,
                 rows,
-                leftDelim,
-                rightDelim,
-                colAligns ?? defaultAligns,
-                isSmall);
+                format.Left,
+                format.Right,
+                alignments,
+                IsSmall: name == "smallmatrix",
+                columnRules,
+                rowRules);
         }
 
-        private MathNode ParseRequiredArgument(int depth)
+        /// <summary>Reads an array's column specification. Returns false when part of it can't be typeset.</summary>
+        private bool TryParseColumns(List<MathColumnAlign> alignments, List<int> rules, int depth, bool allowRepeat = true)
         {
-            if (depth >= MaxDepth)
-                return MathRowNode.Empty;
+            while (true)
+            {
+                SkipWhitespaceAndComments();
+                if (Eof)
+                    return true;
 
+                char column = _src[_pos++];
+                switch (column)
+                {
+                    case 'l' or 'c' or 'r':
+                        alignments.Add(column switch
+                        {
+                            'l' => MathColumnAlign.Left,
+                            'c' => MathColumnAlign.Center,
+                            _ => MathColumnAlign.Right
+                        });
+                        rules.Add(0);
+                        break;
+
+                    case '|' or ':':
+                        rules[^1]++;
+                        break;
+
+                    // Repeated columns, as in *{3}{r}
+                    case '*' when allowRepeat:
+                        if (!TryReadBraceText(out var count)
+                            || !TryReadBraceText(out var repeated)
+                            || !int.TryParse(count.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int times)
+                            || times is < 1 or > 100)
+                            return false;
+
+                        for (int i = 0; i < times; i++)
+                        {
+                            if (!new ParserState(repeated).TryParseColumns(alignments, rules, depth, allowRepeat: false))
+                                return false;
+                        }
+                        break;
+
+                    // A custom separator is only ignored when it draws nothing, as in @{} or @{\quad}
+                    case '@' or '!':
+                        if (!TryReadBraceText(out var separator))
+                            return false;
+
+                        var content = new ParserState(separator);
+                        if (content.ParseSequence(depth + 1) is not (MathSpaceNode or MathRowNode { Children.Count: 0 })
+                            || content.IsIncomplete)
+                            return false;
+                        break;
+
+                    default:
+                        return false;
+                }
+            }
+        }
+
+        /// <summary>Shows an unsupported environment as source, up to its matching <c>\end</c>.</summary>
+        private MathNode ReadEnvironmentSource(string name, int start)
+        {
+            int nesting = 1;
+            while (!Eof)
+            {
+                if (IsEnvironmentTagAt(_pos, "end", name) && --nesting == 0)
+                {
+                    _pos = _src.IndexOf('}', _pos) + 1;
+                    break;
+                }
+
+                if (IsEnvironmentTagAt(_pos, "begin", name))
+                    nesting++;
+                _pos += Peek == '\\' ? 2 : 1;
+            }
+
+            _pos = Math.Min(_pos, _src.Length);
+            return CreateSourceNode(_src[start.._pos]);
+        }
+
+        /// <summary>
+        /// Reads a command and the arguments that directly follow it as source, for a construct
+        /// that can't be typeset: showing what was written beats dropping or misreading a term.
+        /// </summary>
+        private MathNode ReadSource(int start)
+        {
+            _pos = start;
+            ReadCommandName();
+            while (Peek is '[' or '{')
+            {
+                int end = FindGroupEnd(_pos);
+                if (end < 0 && Peek == '[')
+                    break;
+                _pos = end < 0 ? _src.Length : end;
+            }
+
+            var source = _src[start.._pos];
+            return CreateSourceNode(char.IsWhiteSpace(Peek) ? source + " " : source);
+        }
+
+        /// <summary>Whether a macro has run out of arguments, because what follows closes its scope.</summary>
+        private bool IsScopeEndAt(int index) =>
+            _src[index] is '}' or '&' || IsRowBreakAt(index) || IsCommandAt(index, "right") || IsCommandAt(index, "end");
+
+        private bool IsRowBreakAt(int index) =>
+            (index + 1 < _src.Length && _src[index] == '\\' && _src[index + 1] == '\\') || IsCommandAt(index, "cr");
+
+        private void SkipRowBreak()
+        {
+            ReadCommandName();
+            if (Peek == '*')
+                _pos++;
+
+            // "\\[2pt]" sets the row gap, whereas "\\ [b, c]" starts the next row with a bracket
             SkipWhitespaceAndComments();
-            if (Eof) return MathRowNode.Empty;
+            SkipBracketOption(static option => TryParseLength(option, out _));
+        }
 
+        /// <summary>Skips a short "[...]" option; one that isn't recognized is left as content.</summary>
+        private void SkipBracketOption(Func<string, bool>? isOption = null)
+        {
+            const int maxOptionLength = 40;
+            if (Peek != '[')
+                return;
+
+            int close = _src.IndexOf(']', _pos, Math.Min(maxOptionLength, _src.Length - _pos));
+            if (close > 0 && (isOption is null || isOption(_src[(_pos + 1)..close])))
+                _pos = close + 1;
+        }
+
+        private static bool IsPosition(string option) => option is "l" or "c" or "r" or "t" or "b";
+
+        /// <summary>Returns the index just past the bracket matching the one at <paramref name="open"/>, or -1.</summary>
+        private int FindGroupEnd(int open)
+        {
+            char close = _src[open] == '{' ? '}' : ']';
+            int braceDepth = 0;
+            for (int i = open + 1; i < _src.Length; i++)
+            {
+                char c = _src[i];
+                if (c == close && braceDepth == 0)
+                    return i + 1;
+
+                if (c == '\\')
+                    i++;
+                else if (c == '{')
+                    braceDepth++;
+                else if (c == '}' && --braceDepth < 0)
+                    return -1;
+            }
+
+            return -1;
+        }
+
+        /// <summary>Reads a "{...}" text argument, or returns false without consuming anything.</summary>
+        private bool TryReadBraceText(out string text)
+        {
+            int start = _pos;
+            SkipWhitespaceAndComments();
             if (Peek == '{')
             {
-                _pos++;
-                return ParseSequence(stopOnCloseBrace: true, stopOnRight: false, stopOnEnvEnd: null, depth + 1);
+                text = ReadRawBraceText();
+                return true;
             }
 
-            return ParseAtom(depth + 1) ?? MathRowNode.Empty;
-        }
-
-        private MathNode ParseBracketArgument(int depth)
-        {
-            if (Eof || Peek != '[')
-                return MathRowNode.Empty;
-
-            _pos++; // consume '['
-            int start = _pos;
-            int braceDepth = 0;
-            while (_pos < _src.Length)
-            {
-                char c = _src[_pos];
-                if (c == '\\' && _pos + 1 < _src.Length)
-                {
-                    _pos += 2;
-                    continue;
-                }
-                if (c == '{') braceDepth++;
-                else if (c == '}' && braceDepth > 0) braceDepth--;
-                else if (c == ']' && braceDepth == 0)
-                {
-                    var inner = _src[start.._pos];
-                    _pos++; // consume ']'
-                    return new ParserState(inner).ParseSequence(false, false, null, depth + 1);
-                }
-                _pos++;
-            }
-
-            var rest = _src[start..];
-            return new ParserState(rest).ParseSequence(false, false, null, depth + 1);
-        }
-
-        private void SkipOptionalBracketArg()
-        {
-            SkipWhitespaceAndComments();
-            if (Eof || Peek != '[') return;
-            _pos++;
-            while (_pos < _src.Length && _src[_pos] != ']')
-                _pos++;
-            if (_pos < _src.Length) _pos++;
+            _pos = start;
+            text = string.Empty;
+            return false;
         }
 
         private string ReadRawBraceText()
         {
             SkipWhitespaceAndComments();
-            if (Eof) return string.Empty;
+            if (Eof || IsScopeEndAt(_pos))
+                return string.Empty;
 
             if (Peek != '{')
             {
-                char ch = _src[_pos++];
-                return ch.ToString();
+                int start = _pos;
+                if (Peek == '\\')
+                    ReadCommandName();
+                else
+                    ReadTextElement();
+                return _src[start.._pos];
             }
 
             _pos++; // consume '{'
             var sb = new StringBuilder();
             int braceDepth = 1;
 
-            while (_pos < _src.Length && braceDepth > 0)
+            while (!Eof)
             {
                 char c = _src[_pos++];
                 if (c == '{')
-                {
                     braceDepth++;
-                    sb.Append(c);
-                }
-                else if (c == '}')
+                else if (c == '}' && --braceDepth == 0)
+                    break;
+
+                if (c is '\n' or '\t')
                 {
-                    braceDepth--;
-                    if (braceDepth > 0)
-                        sb.Append(c);
+                    sb.Append(' ');
                 }
-                else if (c == '\\' && _pos < _src.Length)
+                else if (c == '\\' && Peek is '{' or '}' or '%' or '$' or '&' or '#' or '_' or ' ')
                 {
-                    char next = _src[_pos];
-                    if (next is '{' or '}' or '%' or '$' or '&' or '#' or '_' or ' ')
-                    {
-                        sb.Append(next);
-                        _pos++;
-                    }
-                    else
-                    {
-                        // Keep recognizable short text escapes like \, -> thin space
-                        if (next == ',')
-                        {
-                            sb.Append('\u2009');
-                            _pos++;
-                        }
-                        else
-                        {
-                            sb.Append(c);
-                        }
-                    }
+                    sb.Append(_src[_pos++]);
+                }
+                else if (c == '\\' && Peek == ',')
+                {
+                    sb.Append('\u2009'); // thin space
+                    _pos++;
+                }
+                else if (c == '\\' && Peek == '\\')
+                {
+                    sb.Append(@"\\");
+                    _pos++;
                 }
                 else
                 {
@@ -879,53 +1109,74 @@ internal static class MathParser
             return sb.ToString();
         }
 
-        private string ReadDelimiter()
+        /// <summary>Reads a delimiter glyph, or "." (none) when no delimiter follows.</summary>
+        private string ReadDelimiter(bool allowBraces = false)
         {
             SkipWhitespaceAndComments();
-            if (Eof) return ".";
+            if (Eof || IsScopeEndAt(_pos))
+                return ".";
+
+            // \big{(} is accepted like \big(, but any other group is content
+            if (allowBraces && Peek == '{')
+            {
+                int end = FindGroupEnd(_pos);
+                if (end < 0)
+                    return ".";
+
+                var nested = new ParserState(_src[(_pos + 1)..(end - 1)]);
+                var delimiter = nested.ReadDelimiter();
+                nested.SkipWhitespaceAndComments();
+                if (!nested.Eof)
+                    return ".";
+
+                _pos = end;
+                return delimiter;
+            }
 
             if (Peek == '\\')
             {
+                int start = _pos;
                 var cmd = ReadCommandName();
                 return cmd switch
                 {
-                    "{" or "lbrace" => "{",
-                    "}" or "rbrace" => "}",
-                    "|" or "Vert" or "lVert" or "rVert" => "\u2016",
-                    "vert" or "lvert" or "rvert" => "|",
-                    "langle" => "\u27E8",
-                    "rangle" => "\u27E9",
-                    "lfloor" => "\u230A",
-                    "rfloor" => "\u230B",
-                    "lceil" => "\u2308",
-                    "rceil" => "\u2309",
-                    "backslash" => "\\",
-                    "uparrow" => "\u2191",
-                    "downarrow" => "\u2193",
-                    "updownarrow" => "\u2195",
-                    _ => NormalizeDelimiterGlyph(cmd)
+                    "{" or "}" => cmd,
+                    "|" => "\u2016",
+                    _ => SymbolTable.TryGetValue(cmd, out var symbol) ? symbol.Glyph : _src[start.._pos]
                 };
             }
 
-            return _src[_pos++].ToString();
+            return ReadTextElement() switch
+            {
+                "<" => "\u27E8",
+                ">" => "\u27E9",
+                var delimiter => delimiter
+            };
         }
 
         private string ReadCommandName()
         {
-            if (Eof || _src[_pos] != '\\')
+            if (Peek != '\\')
                 return string.Empty;
 
             _pos++; // consume '\'
             if (Eof)
                 return string.Empty;
 
-            if (!char.IsAsciiLetter(_src[_pos]))
-                return _src[_pos++].ToString();
+            if (!char.IsAsciiLetter(Peek))
+                return ReadTextElement();
 
             int start = _pos;
-            while (_pos < _src.Length && char.IsAsciiLetter(_src[_pos]))
+            while (char.IsAsciiLetter(Peek))
                 _pos++;
 
+            return _src[start.._pos];
+        }
+
+        /// <summary>Reads one user-perceived character, so surrogate pairs and combining marks stay together.</summary>
+        private string ReadTextElement()
+        {
+            int start = _pos;
+            _pos += StringInfo.GetNextTextElementLength(_src.AsSpan(start));
             return _src[start.._pos];
         }
 
@@ -945,47 +1196,66 @@ internal static class MathParser
             return after >= _src.Length || !char.IsAsciiLetter(_src[after]);
         }
 
-        private bool IsEndEnvAt(int index, string envName)
+        /// <summary>Whether <c>\begin{name}</c> or <c>\end{name}</c> starts at <paramref name="index"/>.</summary>
+        private bool IsEnvironmentTagAt(int index, string tag, string name)
         {
-            if (!IsCommandAt(index, "end"))
+            if (!IsCommandAt(index, tag))
                 return false;
 
-            int scan = index + 4; // after "\end"
-            while (scan < _src.Length && char.IsWhiteSpace(_src[scan]))
-                scan++;
+            int open = index + 1 + tag.Length;
+            while (open < _src.Length && char.IsWhiteSpace(_src[open]))
+                open++;
 
-            if (scan >= _src.Length || _src[scan] != '{')
+            if (open >= _src.Length || _src[open] != '{')
                 return false;
 
-            scan++;
-            int endBrace = _src.IndexOf('}', scan);
-            if (endBrace < 0)
-                return false;
-
-            return _src.AsSpan(scan, endBrace - scan).Trim().Equals(envName.AsSpan(), StringComparison.Ordinal);
+            int close = _src.IndexOf('}', open);
+            return close > 0
+                && _src.AsSpan(open + 1, close - open - 1).Trim().Equals(name.AsSpan(), StringComparison.Ordinal);
         }
 
-        private static MathNode ClassifyCharacter(char c) => c switch
+        private static MathNode ClassifyCharacter(string element)
         {
-            '+' => new MathTextNode("+", MathAtomKind.BinaryOp),
-            '-' => new MathTextNode("\u2212", MathAtomKind.BinaryOp), // true mathematical minus sign
-            '*' => new MathTextNode("\u2217", MathAtomKind.BinaryOp),
-            '/' => new MathTextNode("/", MathAtomKind.Ordinary),
-            '=' => new MathTextNode("=", MathAtomKind.Relation),
-            '<' => new MathTextNode("<", MathAtomKind.Relation),
-            '>' => new MathTextNode(">", MathAtomKind.Relation),
-            ',' => new MathTextNode(",", MathAtomKind.Punctuation),
-            ';' => new MathTextNode(";", MathAtomKind.Punctuation),
-            ':' => new MathTextNode(":", MathAtomKind.Relation),
-            '(' => new MathTextNode("(", MathAtomKind.Open),
-            '[' => new MathTextNode("[", MathAtomKind.Open),
-            ')' => new MathTextNode(")", MathAtomKind.Close),
-            ']' => new MathTextNode("]", MathAtomKind.Close),
-            '|' => new MathTextNode("|", MathAtomKind.Ordinary),
-            '!' => new MathTextNode("!", MathAtomKind.Close),
-            '.' => new MathTextNode(".", MathAtomKind.Number),
-            _ when char.IsAsciiLetter(c) => new MathTextNode(c.ToString(), MathAtomKind.Variable),
-            _ => new MathTextNode(c.ToString(), MathAtomKind.Ordinary)
+            char c = element[0];
+            var node = c switch
+            {
+                '+' => new MathTextNode("+", MathAtomKind.BinaryOp),
+                '-' => new MathTextNode("\u2212", MathAtomKind.BinaryOp), // true mathematical minus sign
+                '*' => new MathTextNode("\u2217", MathAtomKind.BinaryOp),
+                '/' => new MathTextNode("/", MathAtomKind.Ordinary),
+                '=' => new MathTextNode("=", MathAtomKind.Relation),
+                '<' => new MathTextNode("<", MathAtomKind.Relation),
+                '>' => new MathTextNode(">", MathAtomKind.Relation),
+                ',' => new MathTextNode(",", MathAtomKind.Punctuation),
+                ';' => new MathTextNode(";", MathAtomKind.Punctuation),
+                ':' => new MathTextNode(":", MathAtomKind.Relation),
+                '(' => new MathTextNode("(", MathAtomKind.Open),
+                '[' => new MathTextNode("[", MathAtomKind.Open),
+                ')' => new MathTextNode(")", MathAtomKind.Close),
+                ']' => new MathTextNode("]", MathAtomKind.Close),
+                '|' => new MathTextNode("|", MathAtomKind.Ordinary),
+                '!' => new MathTextNode("!", MathAtomKind.Close),
+                '.' => new MathTextNode(".", MathAtomKind.Number),
+                _ when char.IsAsciiLetter(c) => new MathTextNode(c.ToString(), MathAtomKind.Variable),
+                _ => new MathTextNode(c.ToString(), MathAtomKind.Ordinary)
+            };
+
+            return element.Length == 1 ? node : node with { Text = node.Text + element[1..] };
+        }
+
+        private static string Negate(string symbol) => symbol switch
+        {
+            "=" => "\u2260",
+            "\u2208" => "\u2209",
+            "\u2282" => "\u2284",
+            "\u2286" => "\u2288",
+            "\u2261" => "\u2262",
+            "\u2248" => "\u2249",
+            "<" => "\u226E",
+            ">" => "\u226F",
+            "\u2264" => "\u2270",
+            "\u2265" => "\u2271",
+            _ => symbol + "\u0338"
         };
 
         private static MathNode WrapRow(List<MathNode> items) => items.Count switch
@@ -1003,64 +1273,18 @@ internal static class MathParser
             return new MathRowNode(list);
         }
 
-        private static MathNode ApplyPendingWrappers(MathNode node, MathStyleLevel? style, string? color)
+        private static double ParseLengthToEm(string spec) =>
+            TryParseLength(spec, out double em) ? Math.Clamp(em, -2.0, 10.0) : 0.5;
+
+        private static bool TryParseLength(string text, out double em)
         {
-            if (color is not null)
-                node = new MathColorNode(color, node);
-            if (style is not null)
-                node = new MathStyleNode(style, null, node);
-            return node;
+            em = 0;
+            var length = text.Trim();
+            return length.Length > 2
+                && LengthUnits.TryGetValue(length[^2..].ToLowerInvariant(), out double unit)
+                && double.TryParse(length[..^2], NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+                && double.IsFinite(em = value * unit);
         }
-
-        private static bool IsEmptyNode(MathNode node) =>
-            node is MathRowNode { Children.Count: 0 };
-
-        private static IReadOnlyList<MathColumnAlign> ParseArrayColumnSpec(string spec)
-        {
-            var aligns = new List<MathColumnAlign>();
-            foreach (char c in spec)
-            {
-                switch (c)
-                {
-                    case 'l': aligns.Add(MathColumnAlign.Left); break;
-                    case 'c': aligns.Add(MathColumnAlign.Center); break;
-                    case 'r': aligns.Add(MathColumnAlign.Right); break;
-                }
-            }
-            return aligns.Count > 0 ? aligns : new[] { MathColumnAlign.Center };
-        }
-
-        private static double ParseLengthToEm(string spec)
-        {
-            if (string.IsNullOrWhiteSpace(spec))
-                return 0.5;
-
-            var s = spec.Trim().ToLowerInvariant();
-            double factor = 1.0;
-            if (s.EndsWith("em", StringComparison.Ordinal)) { s = s[..^2]; factor = 1.0; }
-            else if (s.EndsWith("ex", StringComparison.Ordinal)) { s = s[..^2]; factor = 0.5; }
-            else if (s.EndsWith("pt", StringComparison.Ordinal)) { s = s[..^2]; factor = 1.0 / 12.0; }
-            else if (s.EndsWith("px", StringComparison.Ordinal)) { s = s[..^2]; factor = 1.0 / 14.0; }
-            else if (s.EndsWith("mm", StringComparison.Ordinal)) { s = s[..^2]; factor = 0.24; }
-            else if (s.EndsWith("cm", StringComparison.Ordinal)) { s = s[..^2]; factor = 2.4; }
-            else if (s.EndsWith("mu", StringComparison.Ordinal)) { s = s[..^2]; factor = 1.0 / 18.0; }
-
-            if (double.TryParse(s.Trim(), System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out var val))
-            {
-                return Math.Clamp(val * factor, -2.0, 10.0);
-            }
-
-            return 0.5;
-        }
-
-        private static string NormalizeDelimiterGlyph(string delim) => delim switch
-        {
-            "(" or ")" or "[" or "]" or "{" or "}" or "|" or "/" or "\\"
-                or "\u2016" or "\u27E8" or "\u27E9" or "\u230A" or "\u230B"
-                or "\u2308" or "\u2309" or "\u2191" or "\u2193" or "\u2195" => delim,
-            _ => delim
-        };
     }
 
     private static HashSet<string> CreateFunctionNames() => new(StringComparer.Ordinal)
@@ -1070,7 +1294,7 @@ internal static class MathParser
         "sinh", "cosh", "tanh", "coth",
         "log", "ln", "lg", "exp",
         "det", "dim", "gcd", "lcm", "hom", "ker", "deg", "arg",
-        "Pr", "Re", "Im", "mod", "bmod", "pmod",
+        "Pr", "Re", "Im", "mod",
         "Var", "Cov", "Corr", "Bias", "MSE", "RMSE", "SE", "CI", "SD", "IQR",
         "softmax", "sigmoid", "relu", "sgn", "sign", "tr", "diag", "rank", "span"
     };
@@ -1306,6 +1530,8 @@ internal static class MathParser
         ["rceil"] = ("\u2309", MathAtomKind.Close),
         ["lbrace"] = ("{", MathAtomKind.Open),
         ["rbrace"] = ("}", MathAtomKind.Close),
+        ["lbrack"] = ("[", MathAtomKind.Open),
+        ["rbrack"] = ("]", MathAtomKind.Close),
         ["lvert"] = ("|", MathAtomKind.Open),
         ["rvert"] = ("|", MathAtomKind.Close),
         ["vert"] = ("|", MathAtomKind.Ordinary),

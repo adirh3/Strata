@@ -555,14 +555,6 @@ internal static class MathLayoutEngine
     {
         double totalHeight = ascent + descent;
         double fs = ctx.FontSize;
-
-        // Normal single-line height: use crisp native glyph
-        if (totalHeight <= fs * 1.35)
-        {
-            return LayoutText(new MathTextNode(delim, MathAtomKind.Ordinary), ctx);
-        }
-
-        // Tall expression: draw crisp vector StreamGeometry delimiter
         double stroke = Math.Max(1.05, Math.Min(2.2, ctx.RuleThickness * 1.15));
         double width = delim switch
         {
@@ -573,9 +565,14 @@ internal static class MathLayoutEngine
             "\u2016" => Math.Max(fs * 0.34, stroke * 4.5),
             "\u27E8" or "\u27E9" => Math.Clamp(totalHeight * 0.22, fs * 0.36, fs * 0.75),
             "/" or "\\" => Math.Clamp(totalHeight * 0.28, fs * 0.36, fs * 0.90),
-            _ => fs * 0.45
+            _ => 0
         };
 
+        // Normal single-line height, or a delimiter without a drawn shape (e.g. \uparrow): use the crisp native glyph
+        if (width == 0 || totalHeight <= fs * 1.35)
+            return LayoutText(new MathTextNode(delim, MathAtomKind.Ordinary), ctx);
+
+        // Tall expression: draw crisp vector StreamGeometry delimiter
         return new VectorDelimiterMathBox(delim, width, ascent, descent, stroke, ctx.Foreground);
     }
 
@@ -615,25 +612,26 @@ internal static class MathLayoutEngine
         }
 
         bool isAligned = node.Environment is "aligned" or "align" or "align*" or "split"
-            or "alignedat" or "alignat" or "alignat*" or "eqnarray" or "eqnarray*";
+            or "alignedat" or "alignat" or "alignat*" or "flalign" or "flalign*" or "eqnarray" or "eqnarray*";
         bool isCases = node.Environment is "cases" or "dcases" or "rcases";
 
         double colGap = isAligned ? fs * 0.18 : (isCases ? fs * 0.90 : fs * 0.72);
         double rowGap = node.IsSmall ? fs * 0.24 : fs * 0.42;
 
-        double totalWidth = 0;
-        for (int c = 0; c < colCount; c++)
+        // Each pair of columns is one equation, so the next pair needs a visible separation
+        if (node.Environment is "aligned" or "align" or "align*" or "flalign" or "flalign*")
         {
-            totalWidth += colWidths[c];
-            if (c + 1 < colCount) totalWidth += colGap;
+            for (int c = 1; c + 1 < colCount; c += 2)
+                colWidths[c] += fs * 1.5;
         }
 
-        double totalHeight = 0;
+        var rowHeights = new double[rowCount];
         for (int r = 0; r < rowCount; r++)
-        {
-            totalHeight += rowAscents[r] + rowDescents[r];
-            if (r + 1 < rowCount) totalHeight += rowGap;
-        }
+            rowHeights[r] = rowAscents[r] + rowDescents[r];
+
+        var colLefts = PlaceTracks(colWidths, colGap, node.ColumnRules, out double totalWidth);
+        var rowTops = PlaceTracks(rowHeights, rowGap, node.RowRules, out double totalHeight);
+        double rule = ctx.RuleThickness;
 
         // Center matrix vertically on the math axis
         double axis = ctx.AxisHeight;
@@ -642,12 +640,15 @@ internal static class MathLayoutEngine
 
         MathBox gridBox = new MatrixMathBox(
             cellBoxes,
+            colLefts,
             colWidths,
+            rowTops,
             rowAscents,
-            rowDescents,
             node.ColumnAlignments,
-            colGap,
-            rowGap,
+            PlaceRules(node.ColumnRules, colLefts, totalWidth, colGap, rule),
+            PlaceRules(node.RowRules, rowTops, totalHeight, rowGap, rule),
+            ctx.Foreground,
+            rule,
             totalWidth,
             ascent,
             descent);
@@ -663,6 +664,46 @@ internal static class MathLayoutEngine
 
         return gridBox;
     }
+
+    /// <summary>Returns where each column or row starts, leaving half a gap beside a rule at an outer edge.</summary>
+    private static double[] PlaceTracks(double[] sizes, double gap, IReadOnlyList<int>? rules, out double extent)
+    {
+        var starts = new double[sizes.Length];
+        double position = HasRule(rules, 0) ? gap * 0.5 : 0;
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            starts[i] = position;
+            position += sizes[i] + gap;
+        }
+
+        extent = position - (HasRule(rules, sizes.Length) ? gap * 0.5 : gap);
+        return starts;
+    }
+
+    /// <summary>Returns the center of every rule, in the middle of its gap; a doubled one is drawn as two lines.</summary>
+    private static List<double> PlaceRules(
+        IReadOnlyList<int>? rules, double[] starts, double extent, double gap, double thickness)
+    {
+        var positions = new List<double>();
+        double edge = thickness * 0.5;
+        for (int boundary = 0; boundary <= starts.Length; boundary++)
+        {
+            if (!HasRule(rules, boundary))
+                continue;
+
+            double center = boundary < starts.Length ? starts[boundary] - gap * 0.5 : extent;
+            double span = rules![boundary] > 1 ? thickness * 3 : 0;
+            double first = Math.Clamp(center - span * 0.5, edge, Math.Max(edge, extent - edge - span));
+            positions.Add(first);
+            if (span > 0)
+                positions.Add(first + span);
+        }
+
+        return positions;
+    }
+
+    private static bool HasRule(IReadOnlyList<int>? rules, int boundary) =>
+        rules is not null && boundary < rules.Count && rules[boundary] > 0;
 
     private static MathBox LayoutAccent(MathAccentNode node, LayoutContext ctx)
     {
@@ -1467,10 +1508,6 @@ internal static class MathLayoutEngine
                 case "\\":
                     ctx.DrawLine(pen, new Point(left, top), new Point(right, bot));
                     break;
-
-                default:
-                    ctx.DrawLine(pen, new Point(midX, top), new Point(midX, bot));
-                    break;
             }
         }
     }
@@ -1478,32 +1515,41 @@ internal static class MathLayoutEngine
     private sealed class MatrixMathBox : MathBox
     {
         private readonly MathBox[,] _cells;
+        private readonly double[] _colLefts;
         private readonly double[] _colWidths;
+        private readonly double[] _rowTops;
         private readonly double[] _rowAscents;
-        private readonly double[] _rowDescents;
         private readonly IReadOnlyList<MathColumnAlign>? _aligns;
-        private readonly double _colGap;
-        private readonly double _rowGap;
+        private readonly IReadOnlyList<double> _colRules;
+        private readonly IReadOnlyList<double> _rowRules;
+        private readonly IBrush _brush;
+        private readonly double _ruleThickness;
 
         public MatrixMathBox(
             MathBox[,] cells,
+            double[] colLefts,
             double[] colWidths,
+            double[] rowTops,
             double[] rowAscents,
-            double[] rowDescents,
             IReadOnlyList<MathColumnAlign>? aligns,
-            double colGap,
-            double rowGap,
+            IReadOnlyList<double> colRules,
+            IReadOnlyList<double> rowRules,
+            IBrush brush,
+            double ruleThickness,
             double width,
             double ascent,
             double descent)
         {
             _cells = cells;
+            _colLefts = colLefts;
             _colWidths = colWidths;
+            _rowTops = rowTops;
             _rowAscents = rowAscents;
-            _rowDescents = rowDescents;
             _aligns = aligns;
-            _colGap = colGap;
-            _rowGap = rowGap;
+            _colRules = colRules;
+            _rowRules = rowRules;
+            _brush = brush;
+            _ruleThickness = ruleThickness;
             Width = width;
             Ascent = ascent;
             Descent = descent;
@@ -1511,16 +1557,11 @@ internal static class MathLayoutEngine
 
         public override void Draw(DrawingContext ctx, double originX, double baselineY)
         {
-            int rows = _cells.GetLength(0);
-            int cols = _cells.GetLength(1);
-            double rowTop = baselineY - Ascent;
-
-            for (int r = 0; r < rows; r++)
+            double top = baselineY - Ascent;
+            for (int r = 0; r < _rowTops.Length; r++)
             {
-                double rowBaseline = rowTop + _rowAscents[r];
-                double colX = originX;
-
-                for (int c = 0; c < cols; c++)
+                double rowBaseline = top + _rowTops[r] + _rowAscents[r];
+                for (int c = 0; c < _colLefts.Length; c++)
                 {
                     var box = _cells[r, c];
                     var align = _aligns is { Count: > 0 }
@@ -1534,12 +1575,18 @@ internal static class MathLayoutEngine
                         _ => (_colWidths[c] - box.Width) * 0.5
                     };
 
-                    box.Draw(ctx, colX + offsetX, rowBaseline);
-                    colX += _colWidths[c] + _colGap;
+                    box.Draw(ctx, originX + _colLefts[c] + offsetX, rowBaseline);
                 }
-
-                rowTop += _rowAscents[r] + _rowDescents[r] + _rowGap;
             }
+
+            if (_colRules.Count == 0 && _rowRules.Count == 0)
+                return;
+
+            var pen = new Pen(_brush, _ruleThickness);
+            foreach (double x in _colRules)
+                ctx.DrawLine(pen, new Point(originX + x, top), new Point(originX + x, baselineY + Descent));
+            foreach (double y in _rowRules)
+                ctx.DrawLine(pen, new Point(originX, top + y), new Point(originX + Width, top + y));
         }
     }
 

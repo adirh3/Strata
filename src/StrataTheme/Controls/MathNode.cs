@@ -125,14 +125,19 @@ internal sealed record MathDelimitedNode(
     string RightDelimiter,
     MathNode Content) : MathNode;
 
-/// <summary>Matrix, cases, aligned, gathered, or array environment.</summary>
+/// <summary>
+/// Matrix, cases, aligned, gathered, or array environment. <paramref name="ColumnRules"/> and
+/// <paramref name="RowRules"/> count the lines drawn at each boundary, from the leading edge to the trailing one.
+/// </summary>
 internal sealed record MathMatrixNode(
     string Environment,
     IReadOnlyList<IReadOnlyList<MathNode>> Rows,
     string? LeftDelimiter,
     string? RightDelimiter,
     IReadOnlyList<MathColumnAlign>? ColumnAlignments = null,
-    bool IsSmall = false) : MathNode;
+    bool IsSmall = false,
+    IReadOnlyList<int>? ColumnRules = null,
+    IReadOnlyList<int>? RowRules = null) : MathNode;
 
 /// <summary>Accented, overlined, underlined, braced, or cancelled expression.</summary>
 internal sealed record MathAccentNode(

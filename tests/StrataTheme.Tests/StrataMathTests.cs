@@ -306,6 +306,106 @@ public class StrataMathUnitTests
         Assert.NotNull(MathParser.Parse(deepEnvs));
     }
 
+    [Theory]
+    [InlineData(@"\frac12", "(1)/(2)")]
+    [InlineData(@"\frac12x", "(1)/(2)x")]
+    [InlineData(@"\frac1{23}", "(1)/(23)")]
+    [InlineData(@"\sqrt23", "√(2)3")]
+    [InlineData("10^12", "10^{1}2")]
+    [InlineData(@"x^\frac12y", "x^{(1)/(2)}y")]
+    [InlineData(@"\frac{a^}{b}", "(a^{})/(b)")]
+    [InlineData(@"\frac{\left( a}{b}", "((a)/(b)")]
+    public void MathParser_ArgumentWithoutBraces_TakesExactlyOneToken(string latex, string expected)
+    {
+        Assert.Equal(expected, Describe(MathParser.Parse(latex)));
+    }
+
+    [Theory]
+    [InlineData(@"x=y+\smash{z}", "x=y+z")]
+    [InlineData(@"\smash[b]{z}+1", "z+1")]
+    [InlineData(@"x=y \tag{3}", "x=y (3)")]
+    [InlineData(@"a \pmod{n}", "a (mod n)")]
+    [InlineData(@"{\sum_a}_b", "∑_{a}_{b}")]
+    [InlineData(@"\sum_{\substack{i \\ j}} x", "∑_{gathered(i ; j)}x")]
+    [InlineData(@"a \\ [b, c]", "gathered(a ; [b,c])")]
+    [InlineData(@"a \\[2pt] b", "gathered(a ; b)")]
+    [InlineData("x = 50% y", "x=50%y")]
+    [InlineData("x = 50 % y", "x=50%y")]
+    [InlineData("x % note\n+ y", "x+y")]
+    [InlineData("a}+b", "a}+b")]
+    [InlineData(@"\big{(}x\big{)}", "(x)")]
+    [InlineData(@"\hspace*{1em}x", " x")]
+    public void MathParser_ValidOrRecoverableLatex_KeepsEveryTerm(string latex, string expected)
+    {
+        Assert.Equal(expected, Describe(MathParser.Parse(latex)));
+    }
+
+    [Theory]
+    [InlineData(@"a \xrightarrow[n]{f} b", @"a‹\xrightarrow[n]{f} ›b")]
+    [InlineData(@"\ce{H2O}", @"‹\ce{H2O}›")]
+    [InlineData(@"\begin{tikzcd} A \arrow[r] & B \end{tikzcd}=C", @"‹\begin{tikzcd} A \arrow[r] & B \end{tikzcd}›=C")]
+    [InlineData(@"\begin{array}{>{\bf}c} a \end{array}", @"‹\begin{array}{>{\bf}c} a \end{array}›")]
+    public void MathParser_UnsupportedConstruct_StaysReadableAsSource(string latex, string expected)
+    {
+        Assert.Equal(expected, Describe(MathParser.Parse(latex)));
+    }
+
+    [Fact]
+    public void MathParser_InputPastItsLimits_IsShownAsSourceInsteadOfTruncated()
+    {
+        string tooLong = string.Concat(Enumerable.Repeat("x+", 9000)) + "y";
+        Assert.Equal($"‹{tooLong}›", Describe(MathParser.Parse(tooLong)));
+
+        string tooDeep = new string('{', 100) + "x + y" + new string('}', 100);
+        Assert.Equal($"‹{tooDeep}›", Describe(MathParser.Parse(tooDeep)));
+    }
+
+    [Fact]
+    public void MathParser_CharacterOutsideTheBasicPlane_StaysOneAtom()
+    {
+        var row = Assert.IsType<MathRowNode>(MathParser.Parse("\U0001D465+1"));
+
+        Assert.Equal(["\U0001D465", "+", "1"], row.Children.Select(Describe));
+    }
+
+    [Fact]
+    public void MathParser_ArrayRules_AreKeptAtTheirBoundaries()
+    {
+        var array = Assert.IsType<MathMatrixNode>(MathParser.Parse(
+            @"\begin{array}{c|*{2}{r}|} \hline a & b & c \\ \hline d & e & f \\ \end{array}"));
+
+        Assert.Equal("array(a & b & c ; d & e & f)", Describe(array));
+        Assert.Equal([MathColumnAlign.Center, MathColumnAlign.Right, MathColumnAlign.Right], array.ColumnAlignments);
+        Assert.Equal([0, 1, 0, 1], array.ColumnRules);
+        Assert.Equal([1, 1, 0], array.RowRules);
+    }
+
+    /// <summary>Writes a parsed formula as one compact line; ‹…› marks what is displayed as source.</summary>
+    private static string Describe(MathNode? node)
+    {
+        return node switch
+        {
+            null => "",
+            MathRowNode row => string.Concat(row.Children.Select(Describe)),
+            MathTextNode { FontStyle: MathFontStyle.Monospace } source => $"‹{source.Text}›",
+            MathTextNode text => text.Text,
+            MathSpaceNode => " ",
+            MathScriptNode script => Describe(script.Base) + Scripts(script.Superscript, script.Subscript),
+            MathBigOpNode bigOp => bigOp.Symbol + Scripts(bigOp.Upper, bigOp.Lower),
+            MathFractionNode fraction => $"({Describe(fraction.Numerator)})/({Describe(fraction.Denominator)})",
+            MathSqrtNode root => $"√({Describe(root.Radicand)})",
+            MathDelimitedNode pair => $"{pair.LeftDelimiter}{Describe(pair.Content)}{pair.RightDelimiter}".Replace(".", ""),
+            MathMatrixNode matrix =>
+                $"{matrix.Environment}({string.Join(" ; ", matrix.Rows.Select(row => string.Join(" & ", row.Select(Describe))))})",
+            MathStyleNode style => Describe(style.Content),
+            _ => throw new NotSupportedException(node.GetType().Name)
+        };
+
+        static string Scripts(MathNode? superscript, MathNode? subscript) =>
+            (superscript is null ? "" : $"^{{{Describe(superscript)}}}")
+            + (subscript is null ? "" : $"_{{{Describe(subscript)}}}");
+    }
+
     [Fact]
     public void MarkdownParser_BacktickFenceInsideDisplayMath_DoesNotSplitMathBlock()
     {
