@@ -133,8 +133,8 @@ internal static class MathLayoutEngine
     }
 
     /// <summary>
-    /// Stacks the lines of a formula like the lines of the text it's in, whose font rises to
-    /// <paramref name="textAscent"/> and drops to <paramref name="textDescent"/>, with a little space between tall ones.
+    /// Stacks the lines of a formula like the lines of the text it's in, which rise to
+    /// <paramref name="textAscent"/> and drop to <paramref name="textDescent"/>, with a little space between tall ones.
     /// The last line has a side of its own, so that it can end next to the text after it.
     /// </summary>
     public static MathBox StackLines(
@@ -147,14 +147,15 @@ internal static class MathLayoutEngine
         new LinesMathBox(lines, width, textAscent, textDescent, alignRight, alignLastRight);
 
     /// <summary>Lays out a formula's LaTeX itself, over as many lines as <paramref name="width"/> takes.</summary>
-    public static MathBox LayoutSource(string latex, double fontSize, IBrush foreground, double width) =>
+    public static MathBox LayoutSource(string latex, double fontSize, IBrush foreground, double width, double lineHeight) =>
         new SourceMathBox(new TextLayout(
             latex.ReplaceLineEndings(" "),
             new Typeface(MathMonoFont),
             fontSize,
             foreground,
             textWrapping: TextWrapping.Wrap,
-            maxWidth: width));
+            maxWidth: width,
+            lineHeight: lineHeight));
 
     private static MathBox LayoutNode(MathNode node, LayoutContext ctx) => node switch
     {

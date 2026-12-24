@@ -1676,8 +1676,11 @@ public partial class StrataMarkdown : ContentControl
 
     private static void ApplyFormattedInlines(SelectableTextBlock textBlock, InlineCollection inlines, double lineHeight)
     {
-        // A fixed text line height clips inline images instead of measuring their full height.
-        textBlock.LineHeight = inlines.Any(inline => inline is InlineUIContainer) ? double.NaN : lineHeight;
+        // A fixed text line height clips inline images instead of measuring their full height. Formulas keep it: the
+        // text block makes room for the tall ones.
+        textBlock.LineHeight = inlines.Any(inline => inline is InlineUIContainer and not InlineMathContainer)
+            ? double.NaN
+            : lineHeight;
         if (inlines.Count > 0)
             textBlock.Inlines = inlines;
     }
@@ -1757,7 +1760,7 @@ public partial class StrataMarkdown : ContentControl
                 if (pos > textStart)
                     inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos])));
 
-                inlines?.Add(CreateInlineMath(latex, sourceMarkdown, isDisplayMath, target.FontSize, target.FontFamily));
+                inlines?.Add(CreateInlineMath(latex, sourceMarkdown, isDisplayMath, target.FontSize));
                 pos = mathEnd;
                 textStart = pos;
                 continue;
@@ -2037,7 +2040,7 @@ public partial class StrataMarkdown : ContentControl
                         FontStyle = style
                     });
 
-                inlines?.Add(CreateInlineMath(nestedLatex, nestedSource, nestedDisplay, target.FontSize, target.FontFamily));
+                inlines?.Add(CreateInlineMath(nestedLatex, nestedSource, nestedDisplay, target.FontSize));
                 pos = nestedMathEnd;
                 textStart = pos;
                 continue;
@@ -4911,17 +4914,21 @@ public partial class StrataMarkdown : ContentControl
         string latex,
         string sourceMarkdown,
         bool displayStyle,
-        double fontSize,
-        FontFamily? textFontFamily)
+        double fontSize)
     {
         var effectiveSize = fontSize > 0 ? fontSize : 14d;
-        var canvas = new StrataMath.InlineMathCanvas(
-            latex,
-            displayStyle,
-            effectiveSize,
-            foreground: null,
-            textFontFamily ?? FontFamily.Default);
+        var canvas = new StrataMath.InlineMathCanvas(latex, displayStyle, effectiveSize, foreground: null);
         return new InlineMathContainer(latex, sourceMarkdown, canvas);
+    }
+
+    /// <summary>
+    /// How far a line of plain text reaches above and below its baseline, with the space that
+    /// <paramref name="lineHeight"/> leaves around it (<see cref="double.NaN"/> for the font's own line height).
+    /// </summary>
+    internal static (double Above, double Below) TextLineAround(TextMetrics text, double lineHeight)
+    {
+        var space = lineHeight > text.LineHeight ? lineHeight - text.Descent + text.Ascent : text.LineGap;
+        return (space / 2 - text.Ascent, space / 2 + text.Descent);
     }
 
     internal static bool HasInlineMath(InlineCollection inlines)
@@ -4933,6 +4940,10 @@ public partial class StrataMarkdown : ContentControl
         }
         return false;
     }
+
+    /// <summary>Whether a measured formula makes some of the text's lines taller than the others.</summary>
+    private static bool HasTallFormula(InlineCollection inlines) =>
+        inlines.Any(inline => inline is InlineMathContainer { IsTallerThanText: true });
 
     /// <summary>
     /// Extracts plain text for a character offset range <c>[start, end)</c> across <paramref name="inlines"/>,
@@ -5008,6 +5019,9 @@ public partial class StrataMarkdown : ContentControl
         public string Latex { get; }
 
         public string SourceMarkdown { get; }
+
+        /// <summary>Whether the formula needs a taller line than the text around it, once measured.</summary>
+        public bool IsTallerThanText => _canvas.IsTallerThanText;
 
         public void SetFontSize(double fontSize) => _canvas.SetFontSize(fontSize);
 
@@ -5098,7 +5112,7 @@ public partial class StrataMarkdown : ContentControl
                     if (inline is InlineCodeRun { CodeBackground: { } bg } codeRun)
                     {
                         var length = codeRun.Text?.Length ?? 0;
-                        foreach (var rect in GetCodeRangeRects(layout, charOffset, length))
+                        foreach (var rect in GetWordRects(tb, charOffset, length))
                         {
                             context.DrawRectangle(bg, null,
                                 rect,
@@ -5148,7 +5162,7 @@ public partial class StrataMarkdown : ContentControl
                     }
                     else if (ReferenceEquals(inline, _hoveredLink) && _hoveredLinkBrush is { } hover)
                     {
-                        foreach (var rect in GetCodeRangeRects(layout, charOffset, _hoveredLink.Text?.Length ?? 0))
+                        foreach (var rect in GetWordRects(tb, charOffset, _hoveredLink.Text?.Length ?? 0))
                             context.DrawRectangle(hover, null, rect.Inflate(new Thickness(3, 0)), CodeCornerRadius, CodeCornerRadius);
                     }
 
@@ -5168,10 +5182,19 @@ public partial class StrataMarkdown : ContentControl
             return new Rect(textBounds.X + 1, center - height / 2, Math.Max(0, textBounds.Width - 2), height);
         }
 
-        private static IEnumerable<Rect> GetCodeRangeRects(TextLayout layout, int start, int length)
+        /// <summary>The boxes behind a range of words, line by line. A tall formula doesn't stretch them.</summary>
+        private static IEnumerable<Rect> GetWordRects(SelectableTextBlock textBlock, int start, int length)
         {
-            foreach (var (rect, _) in GetRangeBoxes(layout, start, length))
-                yield return rect;
+            var typeface = new Typeface(textBlock.FontFamily, textBlock.FontStyle, textBlock.FontWeight);
+            var text = new TextMetrics(typeface.GlyphTypeface, textBlock.FontSize);
+            var (above, below) = TextLineAround(text, textBlock.LineHeight);
+            var isStretched = HasTallFormula(textBlock.Inlines!);
+            foreach (var (rect, baseline) in GetRangeBoxes(textBlock.TextLayout, start, length))
+            {
+                yield return isStretched && rect.Height > above + below
+                    ? new Rect(rect.X, baseline - above, rect.Width, above + below)
+                    : rect;
+            }
         }
 
         /// <summary>The boxes a range of text occupies, line by line, each with its line's baseline.</summary>

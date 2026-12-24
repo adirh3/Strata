@@ -951,10 +951,10 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
             var (window, md) = CreateHostedMarkdown("$a+b+c=d$, as is", ThemeVariant.Light);
             try
             {
-                window.SetRenderScaling(1.1);
-                for (var width = 170; width < 190; width++)
+                window.SetRenderScaling(1.25);
+                for (var width = 190; width < 215; width++)
                 {
-                    md.Width = width / 1.1;
+                    md.Width = width / 1.25;
                     Dispatcher.UIThread.RunJobs();
                     var formula = Assert.Single(md.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>());
                     var block = Assert.IsAssignableFrom<SelectableTextBlock>(formula.GetVisualParent());
@@ -1030,23 +1030,225 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     }
 
     [Fact]
-    public async Task InlineMath_FractionOfLowDigits_StaysLevelWithItsText()
+    public async Task TableCell_WithAMatrix_KeepsItsRowsOnScreenAndInCopies()
     {
         await fixture.Dispatch(() =>
         {
-            var (window, md) = CreateHostedMarkdown(@"$x$ and $x\frac{3}{4}$", ThemeVariant.Light);
+            const string matrix = @"$\begin{pmatrix} 1 \\ 2 \end{pmatrix}$";
+            const string table = $"| A | B |\n| --- | --- |\n| {matrix} | x |";
+            var (window, md) = CreateHostedMarkdown(table, ThemeVariant.Light);
             try
             {
-                // The bottom of a formula's control sits on the text's baseline
-                var heights = md.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>()
-                    .Select(formula => formula.Bounds.Height - Drawn(formula)[0].Area.Bottom)
-                    .ToList();
-                Assert.Equal(2, heights.Count);
-                Assert.Equal(heights[0], heights[1], 3);
+                var formula = Assert.Single(md.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>());
+                var drawn = Drawn(formula).ToDictionary(part => part.Text, part => part.Area);
+                Assert.True(drawn["2"].Top > drawn["1"].Bottom);
+
+                Assert.Contains($">{matrix}</td>", MarkdownClipboardFormatter.ToHtmlFragment(table));
+                Assert.Equal($"A\tB\n{matrix}\tx", MarkdownClipboardFormatter.ToPlainText(table));
             }
             finally
             {
                 window.Close();
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("So $x$ is")]
+    [InlineData("# So $x$ is")]
+    [InlineData(@"So $x\frac{3}{4}$ is")]
+    [InlineData(@"So $x\begin{pmatrix} 1 \\ 2 \\ 3 \end{pmatrix}$ is")]
+    [InlineData(@"So $x_{y_{\begin{pmatrix} 1 \\ 2 \end{pmatrix}}}$ is")]
+    public async Task InlineMath_SitsOnTheBaselineOfItsText(string markdown)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown(markdown, ThemeVariant.Light);
+            try
+            {
+                foreach (var scale in new[] { 1, 1.25, 1.5 })
+                {
+                    window.SetRenderScaling(scale);
+                    Dispatcher.UIThread.RunJobs();
+
+                    var formula = Assert.Single(md.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>());
+                    var text = Assert.IsAssignableFrom<SelectableTextBlock>(formula.GetVisualParent()).TextLayout;
+                    // Text is drawn on the pixel nearest to its baseline
+                    double baseline = (formula.Bounds.Top + Baselines(formula)[0]) * scale;
+                    Assert.Equal(Assert.Single(text.TextLines).Baseline * scale, baseline, 0.501);
+                    Assert.Equal(Math.Round(baseline), baseline, 3);
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("- one $x^2$\n- two\n- three $y$", "- one x\n- two\n- three y")]
+    [InlineData("## One $x^2$\ntwo\\\nthree $y$", "## One x\ntwo\\\nthree y")]
+    [InlineData("| one $x^2$ | $y$ |\n| --- | --- |\n| two | three |", "| one x | y |\n| --- | --- |\n| two | three |")]
+    public async Task InlineMath_AsTallAsItsText_LeavesTheLinesAsTheyWere(string withFormulas, string withWords)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown(withWords, ThemeVariant.Light);
+            md.StreamingRebuildThrottleMs = 0;
+            try
+            {
+                foreach (var scale in new[] { 1, 1.25 })
+                {
+                    window.SetRenderScaling(scale);
+                    md.Markdown = withWords;
+                    Dispatcher.UIThread.RunJobs();
+                    var lines = Lines();
+
+                    md.Markdown = withFormulas;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.NotEmpty(md.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>());
+                    Assert.Equal(lines, Lines());
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            List<(double Height, double Baseline)> Lines() => md.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .SelectMany(block => block.TextLayout.TextLines)
+                .Select(line => (line.Height, line.Baseline))
+                .ToList();
+        });
+    }
+
+    [Fact]
+    public async Task InlineMath_TallerThanItsText_MakesOnlyItsOwnLineTaller()
+    {
+        await fixture.Dispatch(() =>
+        {
+            const string matrix = @"\begin{pmatrix} 1 \\ 2 \\ 3 \end{pmatrix}";
+            var (window, md) = CreateHostedMarkdown(
+                $"- one $\\dfrac{{a}}{{b}}$\n- two ${matrix}$\n- three\n- four $x$", ThemeVariant.Light);
+            try
+            {
+                var block = Assert.Single(md.GetVisualDescendants().OfType<SelectableTextBlock>());
+                var formulas = block.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>().ToList();
+                var lines = Lines();
+                Assert.Equal(4, lines.Count);
+                Assert.Equal(block.LineHeight, lines[2].Height, 3);
+                Assert.Equal(block.LineHeight, lines[3].Height, 3);
+
+                // Both tall formulas are drawn inside their line, clear of the words above and below
+                for (var index = 0; index < 2; index++)
+                {
+                    var (top, height) = lines[index];
+                    Assert.All(Baselines(formulas[index]), baseline => Assert.InRange(
+                        formulas[index].Bounds.Top + baseline, top + block.FontSize * 0.7, top + height));
+                }
+
+                block.SelectAll();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(lines, Lines());
+
+                List<(double Top, double Height)> Lines()
+                {
+                    var top = 0d;
+                    var lines = new List<(double Top, double Height)>();
+                    foreach (var line in block.TextLayout.TextLines)
+                    {
+                        lines.Add((top, line.Height));
+                        top += line.Height;
+                    }
+
+                    return lines;
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("{0}")]
+    [InlineData(@"\sqrt{{{0}}}")] // can't be broken, so its LaTeX is shown
+    public async Task InlineMath_OverSeveralLines_SpacesThemLikeItsText(string latex)
+    {
+        await fixture.Dispatch(() =>
+        {
+            latex = string.Format(latex, string.Join('+', Enumerable.Repeat('a', 60)));
+            var (window, md) = CreateHostedMarkdown($"${latex}$", ThemeVariant.Light);
+            try
+            {
+                var formula = Assert.Single(md.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>());
+                var baselines = Baselines(formula).Distinct().ToList();
+                Assert.True(baselines.Count > 2);
+                Assert.All(baselines.Zip(baselines.Skip(1)), pair => Assert.Equal(
+                    TextBlock.GetLineHeight(formula), pair.Second - pair.First, 3));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task InlineCode_BesideATallFormula_KeepsItsBackgroundAsTallAsItsText()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown(
+                "$x$ `code`\n\n> $\\begin{pmatrix} 1 \\\\ 2 \\\\ 3 \\end{pmatrix}$ `code`", ThemeVariant.Light);
+            try
+            {
+                var backgrounds = md.GetVisualDescendants().OfType<StrataMarkdown.InlineCodeLayer>()
+                    .Select(layer => DrawingsIn(layer.Render).Select(part => part.Drawing).OfType<GeometryDrawing>().First().GetBounds())
+                    .ToList();
+                Assert.Equal(2, backgrounds.Count);
+                Assert.Equal(backgrounds[0].Height, backgrounds[1].Height, 3);
+                Assert.True(backgrounds[1].Top > backgrounds[0].Top + 5);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task InlineMath_WordsInAFormula_UseTheFontOfItsText()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown(@"So $\text{if}$", ThemeVariant.Light);
+            md.StreamingRebuildThrottleMs = 0;
+            try
+            {
+                foreach (var font in new[] { "Georgia", "Verdana" })
+                {
+                    window.FontFamily = new FontFamily(font);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(font, FontOfTheWords());
+
+                    md.Markdown = $@"So $\text{{if}}$ in {font}";
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(font, FontOfTheWords());
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            string FontOfTheWords()
+            {
+                var formula = Assert.Single(md.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>());
+                var words = Assert.Single(DrawingsIn(formula.Render));
+                return Assert.IsType<GlyphRunDrawing>(words.Drawing).GlyphRun!.GlyphTypeface.PlatformTypeface.FamilyName;
             }
         });
     }
@@ -1254,20 +1456,20 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
             var (window, md) = CreateHostedMarkdown("Inline $x^2$ and:\n\n$$\n\\sum_{i=1}^n i\n$$", ThemeVariant.Light);
             try
             {
-                int invalidatedCount = 0;
-                foreach (var visual in md.GetVisualDescendants())
+                var canvases = md.GetVisualDescendants().OfType<Control>()
+                    .Where(visual => visual is StrataMath.InlineMathCanvas or StrataMath.MathCanvas)
+                    .ToList();
+                Assert.Equal(2, canvases.Count);
+                foreach (var visual in md.GetVisualDescendants().ToList())
                 {
-                    if (StrataMath.TryInvalidateMathVisual(visual))
-                        invalidatedCount++;
+                    var isMath = canvases.Contains(visual) || visual is StrataMath;
+                    Assert.Equal(isMath, StrataMath.TryInvalidateMathVisual(visual));
+                    if (isMath)
+                        Assert.False(((Control)visual).IsMeasureValid);
+
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.All(canvases, canvas => Assert.True(canvas.IsMeasureValid));
                 }
-
-                // At least: InlineMathCanvas + StrataMath + MathCanvas
-                Assert.True(invalidatedCount >= 3, $"Expected >= 3 math visuals invalidated, got {invalidatedCount}");
-                Assert.False(StrataMath.TryInvalidateMathVisual(new TextBlock()));
-
-                Dispatcher.UIThread.RunJobs();
-                using var bitmap = new RenderTargetBitmap(new PixelSize(640, 240), new Vector(96, 96));
-                bitmap.Render(md);
             }
             finally
             {
@@ -1381,27 +1583,44 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
         Drawn(context => box.Draw(context, originX: 0, baselineY: 0));
 
     /// <summary>What a formula draws, in drawing order: each piece of text with the area it takes.</summary>
-    private static List<(string Text, Rect Area)> Drawn(Action<DrawingContext> draw)
+    private static List<(string Text, Rect Area)> Drawn(Action<DrawingContext> draw) =>
+        GlyphsIn(draw)
+            .Select(part => (part.Glyphs.Characters.ToString(), part.Glyphs.Bounds.TransformToAABB(part.Place)))
+            .ToList();
+
+    /// <summary>How far below the top of a formula each piece of its text has its baseline.</summary>
+    private static List<double> Baselines(StrataMath.InlineMathCanvas formula) =>
+        GlyphsIn(formula.Render).Select(part => part.Place.Transform(part.Glyphs.BaselineOrigin).Y).ToList();
+
+    private static IEnumerable<(GlyphRun Glyphs, Matrix Place)> GlyphsIn(Action<DrawingContext> draw)
+    {
+        foreach (var (part, place) in DrawingsIn(draw))
+        {
+            if (part is GlyphRunDrawing { GlyphRun: { } glyphs })
+                yield return (glyphs, place);
+        }
+    }
+
+    private static List<(Drawing Drawing, Matrix Place)> DrawingsIn(Action<DrawingContext> draw)
     {
         var drawing = new DrawingGroup();
         using (var context = drawing.Open())
             draw(context);
 
-        var drawn = new List<(string Text, Rect Area)>();
+        var drawn = new List<(Drawing, Matrix)>();
         Collect(drawing, Matrix.Identity);
         return drawn;
 
         void Collect(Drawing part, Matrix transform)
         {
-            if (part is GlyphRunDrawing { GlyphRun: { } glyphs })
+            if (part is not DrawingGroup group)
             {
-                drawn.Add((glyphs.Characters.ToString(), glyphs.Bounds.TransformToAABB(transform)));
+                drawn.Add((part, transform));
+                return;
             }
-            else if (part is DrawingGroup group)
-            {
-                foreach (var child in group.Children)
-                    Collect(child, (group.Transform?.Value ?? Matrix.Identity) * transform);
-            }
+
+            foreach (var child in group.Children)
+                Collect(child, (group.Transform?.Value ?? Matrix.Identity) * transform);
         }
     }
 

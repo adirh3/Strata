@@ -156,12 +156,18 @@ public partial class StrataMarkdown
         /// <summary>
         /// Selected text only takes the selection's colour. Avalonia also lays it out at the block's own size and
         /// without its decorations, so a heading in one block with the text below it shrank as it was selected.
+        /// A text with a formula taller than its lines has each line as tall as what's on it.
         /// </summary>
         protected override TextLayout CreateTextLayout(string? text)
         {
             var start = Math.Min(SelectionStart, SelectionEnd);
             var end = Math.Max(SelectionStart, SelectionEnd);
-            if (start == end || SelectionForegroundBrush is not { } foreground || Inlines is not { Count: > 0 })
+            if (Inlines is not { Count: > 0 } inlines)
+                return base.CreateTextLayout(text);
+
+            var foreground = start == end ? null : SelectionForegroundBrush;
+            var hasTallFormula = !double.IsNaN(LineHeight) && HasTallFormula(inlines);
+            if (foreground is null && !hasTallFormula)
                 return base.CreateTextLayout(text);
 
             var selected = new List<ValueSpan<TextRunProperties>>();
@@ -171,7 +177,7 @@ public partial class StrataMarkdown
                 var from = Math.Max(start, offset);
                 offset += run.Length;
                 var length = Math.Min(end, offset) - from;
-                if (length > 0 && run.Properties is { } look)
+                if (foreground is not null && length > 0 && run.Properties is { } look)
                 {
                     selected.Add(new(from, length, new GenericTextRunProperties(
                         look.Typeface, look.FontRenderingEmSize, look.TextDecorations, foreground,
@@ -179,12 +185,22 @@ public partial class StrataMarkdown
                 }
             }
 
+            // Lines are no shorter than the paragraph's own font, even without a word in it: at the size whose lines
+            // are as tall as the block's, only the lines with a tall formula grow.
+            var typeface = new Typeface(FontFamily, FontStyle, FontWeight, FontStretch, FontVariations);
+            var fontSize = FontSize;
+            var lineHeight = LineHeight;
+            if (hasTallFormula)
+            {
+                fontSize *= Math.Max(1, lineHeight / new TextMetrics(typeface.GlyphTypeface, fontSize).LineHeight);
+                lineHeight = double.NaN;
+            }
+
             var paragraph = new GenericTextParagraphProperties(
                 FlowDirection, TextAlignment, firstLineInParagraph: true, alwaysCollapsible: false,
                 new GenericTextRunProperties(
-                    new Typeface(FontFamily, FontStyle, FontWeight, FontStretch, FontVariations),
-                    FontSize, TextDecorations, Foreground, fontFeatures: FontFeatures),
-                TextWrapping, LineHeight, 0, LetterSpacing);
+                    typeface, fontSize, TextDecorations, Foreground, fontFeatures: FontFeatures),
+                TextWrapping, lineHeight, 0, LetterSpacing);
             var max = GetMaxSizeFromConstraint();
             return new TextLayout(
                 new InlinesTextSource(_textRuns!, selected), paragraph, TextTrimming, max.Width, max.Height, MaxLines);

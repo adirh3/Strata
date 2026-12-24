@@ -306,8 +306,8 @@ public class StrataMath : TemplatedControl
 
     /// <summary>
     /// Lightweight direct-drawing inline math control used inside <see cref="StrataMarkdown"/>
-    /// <see cref="Avalonia.Controls.Documents.InlineUIContainer"/> spans with zero template overhead
-    /// and symmetric math-axis padding for pixel-accurate baseline alignment.
+    /// <see cref="Avalonia.Controls.Documents.InlineUIContainer"/> spans with zero template overhead,
+    /// drawn on the baseline of the text around it.
     /// </summary>
     internal sealed class InlineMathCanvas : Control
     {
@@ -315,7 +315,6 @@ public class StrataMath : TemplatedControl
         private bool _displayStyle;
         private double _fontSize = 14.0;
         private IBrush? _foreground;
-        private FontFamily _textFontFamily = FontFamily.Default;
         private double _lineWidth = double.PositiveInfinity;
         private TextWrapping _textWrapping;
         private FlowDirection _textDirection;
@@ -326,7 +325,7 @@ public class StrataMath : TemplatedControl
         private double _width;
         private double _baselineY;
 
-        public InlineMathCanvas(string latex, bool displayStyle, double fontSize, IBrush? foreground, FontFamily textFontFamily)
+        public InlineMathCanvas(string latex, bool displayStyle, double fontSize, IBrush? foreground)
         {
             FlowDirection = FlowDirection.LeftToRight;
             IsHitTestVisible = false;
@@ -334,11 +333,13 @@ public class StrataMath : TemplatedControl
             _displayStyle = displayStyle;
             _fontSize = fontSize;
             _foreground = foreground;
-            _textFontFamily = textFontFamily;
             AutomationProperties.SetName(this, latex);
         }
 
         public string Latex => _latex;
+
+        /// <summary>Whether the formula needs a taller line than the text around it.</summary>
+        public bool IsTallerThanText { get; private set; }
 
         public void SetFontSize(double fontSize)
         {
@@ -427,6 +428,17 @@ public class StrataMath : TemplatedControl
 
         private double HorizontalPadding => Math.Max(1.5, _fontSize * 0.10);
 
+        /// <summary>The metrics of the font around the formula, at the formula's size.</summary>
+        private TextMetrics TextAround
+        {
+            get
+            {
+                var typeface = new Typeface(
+                    TextElement.GetFontFamily(this), TextElement.GetFontStyle(this), TextElement.GetFontWeight(this));
+                return new TextMetrics(typeface.GlyphTypeface, _fontSize);
+            }
+        }
+
         private MathLayoutEngine.MathBox EnsureLayout()
         {
             if (_box is null)
@@ -437,7 +449,7 @@ public class StrataMath : TemplatedControl
                     _fontSize,
                     displayMode: _displayStyle,
                     ResolveBrush(),
-                    _textFontFamily);
+                    TextElement.GetFontFamily(this));
                 _fitted = null;
             }
 
@@ -453,16 +465,18 @@ public class StrataMath : TemplatedControl
             double padding = HorizontalPadding * 2;
             double scale = LayoutHelper.GetLayoutScale(this);
             _width = LayoutHelper.RoundLayoutValueUp(box.Width + padding, scale);
-            using var text = new TextLayout(_punctuation, new Typeface(_textFontFamily), _fontSize, foreground: null);
-            if (_textWrapping == TextWrapping.NoWrap || _width + text.Width <= _lineWidth)
+            using var punctuation = new TextLayout(
+                _punctuation, new Typeface(TextElement.GetFontFamily(this)), _fontSize, foreground: null);
+            if (_textWrapping == TextWrapping.NoWrap || _width + punctuation.Width <= _lineWidth)
                 return box;
 
             // The lines take the whole width but for the punctuation, so the other words stay above and below them
-            double room = text.Width * 1.15; // it can be bold
+            double room = punctuation.Width * 1.15; // it can be bold
             double fullWidth = Math.Floor((_lineWidth - room) * scale) / scale;
             double lineWidth = fullWidth - padding;
             var lines = box.BreakLines(lineWidth);
             double widest = lines.Max(line => line.Width);
+            double lineHeight = TextBlock.GetLineHeight(this);
             if (widest <= lineWidth)
             {
                 _width = fullWidth;
@@ -474,7 +488,7 @@ public class StrataMath : TemplatedControl
             else if (_textWrapping == TextWrapping.Wrap)
             {
                 _width = Math.Max(0, fullWidth);
-                return MathLayoutEngine.LayoutSource(_latex, _fontSize, ResolveBrush(), Math.Max(1, lineWidth));
+                return MathLayoutEngine.LayoutSource(_latex, _fontSize, ResolveBrush(), Math.Max(1, lineWidth), lineHeight);
             }
             else
             {
@@ -482,12 +496,14 @@ public class StrataMath : TemplatedControl
                 lineWidth = widest;
             }
 
+            var text = TextAround;
+            double stretch = lineHeight > text.LineHeight ? lineHeight / text.LineHeight : 1;
             bool isRightToLeft = _textDirection == FlowDirection.RightToLeft;
             return MathLayoutEngine.StackLines(
                 lines,
                 lineWidth,
-                text.Baseline,
-                text.Height - text.Baseline,
+                text.Baseline * stretch,
+                (text.LineHeight - text.Baseline) * stretch,
                 alignRight: isRightToLeft,
                 alignLastRight: isRightToLeft == (_punctuation.Length == 0));
         }
@@ -503,21 +519,28 @@ public class StrataMath : TemplatedControl
         {
             _fitted = null;
             var box = EnsureLayout();
-            double topPad = 1.0;
+            double scale = LayoutHelper.GetLayoutScale(this);
+            var text = TextAround;
+            var (above, below) = StrataMarkdown.TextLineAround(text, TextBlock.GetLineHeight(this));
 
-            // Avalonia's InlineUIContainer with BaselineAlignment.Baseline places the control's
-            // bottom edge directly on the surrounding text line's typographic baseline (leaving the
-            // prose font's descender zone + line leading below Bounds.Bottom). Letting typical
-            // descenders (letters, subscripts, inline fractions) extend naturally into that zone
-            // keeps the math baseline dead-level with surrounding prose; only unusually deep inline
-            // boxes (e.g. inline matrices) reserve extra height so they never collide with the next line.
-            double maxNaturalDescent = Math.Max(6.9, _fontSize * 0.55);
-            double extraDescent = Math.Max(0, box.Descent - maxNaturalDescent);
-            double ascentHeight = Math.Ceiling(box.Ascent + topPad);
-            double height = Math.Max(Math.Ceiling(_fontSize * 0.85), ascentHeight + extraDescent);
+            // A formula that fits in a line of text takes no more room than the text itself, which leaves the line as
+            // it is, and is drawn past its own bounds where it needs to. A taller one takes the room it needs. Its
+            // baseline is on a whole pixel, like the text's.
+            IsTallerThanText = box.Ascent > above || box.Descent > below;
+            double descent;
+            if (IsTallerThanText)
+            {
+                _baselineY = LayoutHelper.RoundLayoutValueUp(box.Ascent + _fontSize * 0.1, scale);
+                descent = box.Descent;
+            }
+            else
+            {
+                _baselineY = Math.Floor(-text.Ascent * scale) / scale;
+                descent = Math.Floor(text.Descent * scale) / scale;
+            }
 
-            _baselineY = height - extraDescent;
-            return new Size(_width, height);
+            TextBlock.SetBaselineOffset(this, _baselineY);
+            return new Size(_width, _baselineY + descent);
         }
 
         public override void Render(DrawingContext context) =>
