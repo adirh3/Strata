@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Rendering;
@@ -115,10 +116,16 @@ public partial class StrataMarkdown
         protected override AutomationPeer OnCreateAutomationPeer() => new TaskAwarePeer(this);
 
         /// <summary>
-        /// Tells the formulas about the text around them, for the ones too wide for a line of it.
+        /// Measures the text for whole pixels, and tells its formulas about the text around them, for the ones too wide
+        /// for a line of it.
         /// </summary>
         protected override Size MeasureOverride(Size availableSize)
         {
+            // A table rounds its columns to whole pixels once they're measured. A text that needed the rest of a pixel
+            // would then wrap onto a line there's no height for, and its last words or formula would disappear.
+            var scale = LayoutHelper.GetLayoutScale(this);
+            availableSize = availableSize.WithWidth(Math.Floor(availableSize.Width * scale + 0.001) / scale);
+
             if (Inlines is { } inlines)
             {
                 var lineWidth = availableSize.Deflate(Padding).Width;

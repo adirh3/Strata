@@ -899,6 +899,42 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     }
 
     [Fact]
+    public async Task TableCell_InAColumnRoundedToThePixel_KeepsItsLastWordsAndFormula()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown(
+                "| a | b | c |\n|---|---|---|\n| x | So that works | y |\n| x | So now $a=bc$, | y |", ThemeVariant.Light);
+            try
+            {
+                window.SetRenderScaling(1.1);
+                for (var width = 665; width < 695; width++)
+                {
+                    md.Width = width / 1.1;
+                    Dispatcher.UIThread.RunJobs();
+
+                    var cells = md.GetVisualDescendants().OfType<SelectableTextBlock>()
+                        .Where(block => block.Inlines is { Count: > 0 } || block.Text!.StartsWith("So"))
+                        .ToList();
+                    Assert.Equal(2, cells.Count);
+                    Assert.All(cells, cell =>
+                    {
+                        var length = cell.Inlines is { Count: > 0 } inlines
+                            ? inlines.Sum(inline => inline is Run run ? run.Text!.Length : 1)
+                            : cell.Text!.Length;
+                        var lastLine = cell.TextLayout.TextLines[^1];
+                        Assert.InRange(lastLine.FirstTextSourceIndex + lastLine.Length, length, int.MaxValue);
+                    });
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
     public async Task InlineMath_FractionOfLowDigits_StaysLevelWithItsText()
     {
         await fixture.Dispatch(() =>
