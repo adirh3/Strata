@@ -292,20 +292,15 @@ public class StrataMathUnitTests
         Assert.NotNull(node);
     }
 
-    [Fact]
-    public void MathParser_DeeplyNestedInput_RespectsDepthGuardWithoutStackOverflow()
+    [Theory]
+    [InlineData("{", "}", 8000)]
+    [InlineData(@"\frac{1}{", "}", 1600)]
+    [InlineData(@"\begin{pmatrix} a & ", @" \end{pmatrix}", 450)]
+    public void MathParser_DeeplyNestedInput_RespectsDepthGuardWithoutStackOverflow(string open, string close, int depth)
     {
-        string deep = string.Concat(Enumerable.Repeat(@"\frac{1}{", 200)) + "x" + new string('}', 200);
-        var node = MathParser.Parse(deep);
-        Assert.NotNull(node);
+        string latex = string.Concat(Enumerable.Repeat(open, depth)) + "x" + string.Concat(Enumerable.Repeat(close, depth));
 
-        string deepBraces = new string('{', 100) + "x + y" + new string('}', 100);
-        Assert.NotNull(MathParser.Parse(deepBraces));
-
-        string deepEnvs = string.Concat(Enumerable.Repeat(@"\begin{pmatrix} a & ", 40))
-            + "b"
-            + string.Concat(Enumerable.Repeat(@" \end{pmatrix}", 40));
-        Assert.NotNull(MathParser.Parse(deepEnvs));
+        Assert.Equal($"‹{latex}›", Describe(MathParser.Parse(latex)));
     }
 
     [Theory]
@@ -335,6 +330,9 @@ public class StrataMathUnitTests
     [InlineData("x = 50 % y", "x=50%y")]
     [InlineData("x % note\n+ y", "x+y")]
     [InlineData("a}+b", "a}+b")]
+    [InlineData("x'^2+x^{2'}", "x^{′2}+x^{2^{′}}")]
+    [InlineData(@"\begin{pmatrix} a \\ b \end{pmat", "pmatrix(a ; b)")]
+    [InlineData(@"\underbrace{a+b}_{c}^2 + \overbrace{x}^n", "stack(UnderBrace(a+b); ^{2}_{c})+stack(OverBrace(x); ^{n})")]
     [InlineData(@"\big{(}x\big{)}", "(x)")]
     [InlineData(@"\hspace*{1em}x", " x")]
     public void MathParser_ValidOrRecoverableLatex_KeepsEveryTerm(string latex, string expected)
@@ -352,14 +350,34 @@ public class StrataMathUnitTests
         Assert.Equal(expected, Describe(MathParser.Parse(latex)));
     }
 
+    [Theory]
+    // An argument that never closes doesn't take the rest of the formula with it.
+    [InlineData(@"E = mc^2 + \color{red x + y", @"E=mc^{2}+‹\color{red x + y›")]
+    [InlineData(@"x + \label{eq y = 1", @"x+‹\label{eq y = 1›")]
+    [InlineData(@"\begin{array}{c x + y", @"‹\begin{array}{c x + y›")]
+    [InlineData(@"\begin{alignedat}{2 x &= 1", @"‹\begin{alignedat}{2 x &= 1›")]
+    // A closing tag for something else would move what follows it.
+    [InlineData(@"\begin{pmatrix} a \\ b \end{bmatrix} + c", @"‹\begin{pmatrix} a \\ b \end{bmatrix} + c›")]
+    [InlineData(@"x \end{matrix} + y", @"‹x \end{matrix} + y›")]
+    [InlineData(@"x \end{matrix + y", @"‹x \end{matrix + y›")]
+    // The second script could belong to the base or to the first one.
+    [InlineData("a + 2^2^n", "‹a + 2^2^n›")]
+    [InlineData("x_1_2", "‹x_1_2›")]
+    [InlineData("x^2'", "‹x^2'›")]
+    [InlineData(@"\sqrt[2^2^n]{x}", @"‹\sqrt[2^2^n]{x}›")]
+    public void MathParser_InvalidLatex_StaysReadableAsSource(string latex, string expected)
+    {
+        Assert.Equal(expected, Describe(MathParser.Parse(latex)));
+    }
+
     [Fact]
     public void MathParser_InputPastItsLimits_IsShownAsSourceInsteadOfTruncated()
     {
         string tooLong = string.Concat(Enumerable.Repeat("x+", 9000)) + "y";
         Assert.Equal($"‹{tooLong}›", Describe(MathParser.Parse(tooLong)));
 
-        string tooDeep = new string('{', 100) + "x + y" + new string('}', 100);
-        Assert.Equal($"‹{tooDeep}›", Describe(MathParser.Parse(tooDeep)));
+        string tooWide = @"\begin{matrix}" + new string('&', 200) + string.Concat(Enumerable.Repeat(@"a\\", 200)) + @"\end{matrix}";
+        Assert.Equal($"‹{tooWide}›", Describe(MathParser.Parse(tooWide)));
     }
 
     [Fact]
@@ -400,6 +418,8 @@ public class StrataMathUnitTests
             MathMatrixNode matrix =>
                 $"{matrix.Environment}({string.Join(" ; ", matrix.Rows.Select(row => string.Join(" & ", row.Select(Describe))))})",
             MathStyleNode style => Describe(style.Content),
+            MathAccentNode accent => $"{accent.Kind}({Describe(accent.Content)})",
+            MathStackNode stack => $"stack({Describe(stack.Base)}; {Scripts(stack.Above, stack.Below)})",
             _ => throw new NotSupportedException(node.GetType().Name)
         };
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using System.Text;
@@ -16,6 +17,7 @@ internal static class MathParser
 {
     private const int MaxDepth = 64;
     private const int MaxInputLength = 16384;
+    private const int MaxMatrixCells = 10_000;
 
     private static readonly Dictionary<string, (string Glyph, MathAtomKind Kind)> SymbolTable = CreateSymbolTable();
     private static readonly HashSet<string> FunctionNames = CreateFunctionNames();
@@ -152,7 +154,7 @@ internal static class MathParser
         private readonly string _src;
         private readonly int _lastLineBreak;
         private int _pos;
-        private bool _depthExceeded;
+        private bool _isUnreadable;
         private string? _environment;
 
         public ParserState(string src)
@@ -164,17 +166,22 @@ internal static class MathParser
         private bool Eof => _pos >= _src.Length;
         private char Peek => _pos < _src.Length ? _src[_pos] : '\0';
 
-        /// <summary>Whether part of the input was left out of the parsed nodes.</summary>
-        public bool IsIncomplete => _depthExceeded || !Eof;
+        /// <summary>Whether the parsed nodes leave out or misplace part of the input.</summary>
+        public bool IsIncomplete => _isUnreadable || !Eof;
+
+        /// <summary>Has the whole input shown as source instead, so there is nothing left to read.</summary>
+        private void GiveUp()
+        {
+            _isUnreadable = true;
+            _pos = _src.Length;
+        }
 
         private bool IsTooDeep(int depth)
         {
             if (depth < MaxDepth)
                 return false;
 
-            // The whole input is shown as source instead, so there is nothing left to read.
-            _depthExceeded = true;
-            _pos = _src.Length;
+            GiveUp();
             return true;
         }
 
@@ -357,16 +364,6 @@ internal static class MathParser
             while (true)
             {
                 SkipWhitespaceAndComments();
-                if (Eof) break;
-
-                char c = Peek;
-                if (c == '\'')
-                {
-                    _pos++;
-                    primeCount++;
-                    continue;
-                }
-
                 if (IsCommandAt(_pos, "limits") || IsCommandAt(_pos, "nolimits"))
                 {
                     bool forceLimits = ReadCommandName() == "limits";
@@ -375,23 +372,24 @@ internal static class MathParser
                     continue;
                 }
 
-                if (c == '^')
+                char script = Peek;
+                if (script is not ('^' or '_' or '\''))
+                    break;
+
+                // Like LaTeX, don't guess whether "2^2^n" means (2^2)^n or 2^(2^n)
+                if ((script == '_' ? sub : sup) is not null)
                 {
-                    _pos++;
-                    var parsedSup = ParseRequiredArgument(depth + 1);
-                    sup = sup is null ? parsedSup : CombineNodes(sup, parsedSup);
-                    continue;
+                    GiveUp();
+                    break;
                 }
 
-                if (c == '_')
-                {
-                    _pos++;
-                    var parsedSub = ParseRequiredArgument(depth + 1);
-                    sub = sub is null ? parsedSub : CombineNodes(sub, parsedSub);
-                    continue;
-                }
-
-                break;
+                _pos++;
+                if (script == '\'')
+                    primeCount++;
+                else if (script == '^')
+                    sup = ParseRequiredArgument(depth + 1);
+                else
+                    sub = ParseRequiredArgument(depth + 1);
             }
 
             if (primeCount > 0)
@@ -410,10 +408,17 @@ internal static class MathParser
             if (sup is null && sub is null)
                 return baseNode;
 
-            // An operator that already has limits, as in "{\sum_a}_b", keeps them and takes the new ones as scripts
-            return baseNode is MathBigOpNode { Lower: null, Upper: null } op
-                ? op with { Lower = sub, Upper = sup }
-                : new MathScriptNode(baseNode, sup, sub);
+            return baseNode switch
+            {
+                // An operator that already has limits, as in "{\sum_a}_b", keeps them and takes the new ones as scripts
+                MathBigOpNode { Lower: null, Upper: null } op => op with { Lower = sub, Upper = sup },
+
+                // The label of a brace stands beyond its tip, not beside it
+                MathAccentNode { Kind: MathAccentKind.UnderBrace or MathAccentKind.OverBrace } =>
+                    new MathStackNode(baseNode, Above: sup, Below: sub),
+
+                _ => new MathScriptNode(baseNode, sup, sub)
+            };
         }
 
         private MathNode ParseGroup(int depth)
@@ -488,7 +493,8 @@ internal static class MathParser
             var nested = new ParserState(_src[(_pos + 1)..(end - 1)]);
             _pos = end;
             var content = nested.ParseSequence(depth + 1);
-            _depthExceeded |= nested.IsIncomplete;
+            if (nested.IsIncomplete)
+                GiveUp();
             return content;
         }
 
@@ -603,10 +609,13 @@ internal static class MathParser
                     : ReadSource(start);
             }
 
-            // Stray \end{...}: it draws nothing, and is usually the half of a closing tag that has streamed in
+            // The start of a closing tag that is still streaming in draws nothing. Any other \end here closes
+            // something that isn't open, so there is no telling where the terms around it belong.
             if (cmd == "end")
             {
-                TryReadBraceText(out _);
+                if (!IsStartOfTagName(_src.AsSpan(_pos).Trim()))
+                    GiveUp();
+                _pos = _src.Length;
                 return null;
             }
 
@@ -806,16 +815,23 @@ internal static class MathParser
 
             if (name is "array" or "aligned" or "gathered" or "alignedat")
                 SkipBracketOption(IsPosition);
-            if (name is "alignedat" or "alignat" or "alignat*")
-                TryReadBraceText(out _); // number of equation columns, already visible from the "&" separators
+
+            // The columns of an array, or a number of equations that the "&" separators already show
+            string? columnSpec = null;
+            if (name is "array" or "alignedat" or "alignat" or "alignat*")
+            {
+                SkipWhitespaceAndComments();
+                if (Peek == '{' && !TryReadBraceText(out columnSpec))
+                    return ReadEnvironmentSource(name, start);
+            }
 
             IReadOnlyList<MathColumnAlign>? alignments = format.Alignments;
             List<int>? columnRules = null;
-            if (name == "array" && TryReadBraceText(out var spec))
+            if (name == "array" && columnSpec is not null)
             {
                 var columns = new List<MathColumnAlign>();
                 columnRules = [0];
-                if (!new ParserState(spec).TryParseColumns(columns, columnRules, depth))
+                if (!new ParserState(columnSpec).TryParseColumns(columns, columnRules, depth))
                     return ReadEnvironmentSource(name, start);
                 if (columns.Count > 0)
                     alignments = columns;
@@ -873,6 +889,10 @@ internal static class MathParser
                 rows.Add(row);
                 rowRules.Add(0);
             }
+
+            // One long row of "&" and many short rows would ask for millions of empty cells
+            if (rows.Count * rows.Max(cells => cells.Count) > MaxMatrixCells)
+                GiveUp();
 
             return new MathMatrixNode(
                 name,
@@ -1038,19 +1058,22 @@ internal static class MathParser
             return -1;
         }
 
-        /// <summary>Reads a "{...}" text argument, or returns false without consuming anything.</summary>
-        private bool TryReadBraceText(out string text)
+        /// <summary>
+        /// Reads a "{...}" text argument, or returns false without consuming anything. One that never closes
+        /// isn't read either, because it would swallow the rest of the formula.
+        /// </summary>
+        private bool TryReadBraceText([NotNullWhen(true)] out string? text)
         {
             int start = _pos;
             SkipWhitespaceAndComments();
-            if (Peek == '{')
+            if (Peek == '{' && FindGroupEnd(_pos) >= 0)
             {
                 text = ReadRawBraceText();
                 return true;
             }
 
             _pos = start;
-            text = string.Empty;
+            text = null;
             return false;
         }
 
@@ -1212,6 +1235,23 @@ internal static class MathParser
             int close = _src.IndexOf('}', open);
             return close > 0
                 && _src.AsSpan(open + 1, close - open - 1).Trim().Equals(name.AsSpan(), StringComparison.Ordinal);
+        }
+
+        /// <summary>Whether the input stops in the middle of a tag, as in <c>\end{pmat</c>.</summary>
+        private static bool IsStartOfTagName(ReadOnlySpan<char> argument)
+        {
+            if (argument.IsEmpty)
+                return true;
+            if (argument[0] != '{')
+                return false;
+
+            foreach (char c in argument[1..])
+            {
+                if (!char.IsAsciiLetter(c) && c != '*')
+                    return false;
+            }
+
+            return true;
         }
 
         private static MathNode ClassifyCharacter(string element)
