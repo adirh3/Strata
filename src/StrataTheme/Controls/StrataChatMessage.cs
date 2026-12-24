@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Input;
@@ -424,6 +425,13 @@ public partial class StrataChatMessage : TemplatedControl
     public static readonly StyledProperty<bool> RevealActionsOnClickProperty =
         AvaloniaProperty.Register<StrataChatMessage, bool>(nameof(RevealActionsOnClick));
 
+    /// <summary>
+    /// The message's own menu, opened by a right-click, a long press or More. A host that answers those itself (a phone,
+    /// where a long press selects text) turns it off, and the message then builds none. On by default.
+    /// </summary>
+    public static readonly StyledProperty<bool> HasContextMenuProperty =
+        AvaloniaProperty.Register<StrataChatMessage, bool>(nameof(HasContextMenu), true);
+
     public static readonly RoutedEvent<StrataCopyRequestedEventArgs> CopyRequestedEvent =
         RoutedEvent.Register<StrataChatMessage, StrataCopyRequestedEventArgs>(nameof(CopyRequested), RoutingStrategies.Bubble);
 
@@ -496,6 +504,7 @@ public partial class StrataChatMessage : TemplatedControl
         StrataTextSelection.IsSelectionScopeProperty.OverrideDefaultValue<StrataChatMessage>(true);
         RoleProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.OnRoleChanged());
         CanForkProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.InvalidateContextMenu());
+        HasContextMenuProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.OnHasContextMenuChanged());
         CanReplyProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) => c.OnCanReplyChanged());
         CanShareProperty.Changed.AddClassHandler<StrataChatMessage>((c, _) =>
         {
@@ -610,7 +619,7 @@ public partial class StrataChatMessage : TemplatedControl
     /// Reply glyph (a curved arrow pointing back), drawn as a vector so it renders on every platform.
     /// Public so hosts can reuse it in their own reply affordances (e.g. a quote in the composer).
     /// </summary>
-    public static Geometry ReplyIconGeometry { get; } = Geometry.Parse(
+    public static Geometry ReplyIconGeometry => Geometry.Parse(
         "M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z");
 
     /// <summary>
@@ -624,11 +633,14 @@ public partial class StrataChatMessage : TemplatedControl
     public bool AreActionsRevealed { get => GetValue(AreActionsRevealedProperty); set => SetValue(AreActionsRevealedProperty, value); }
     /// <summary>Also toggle the reveal on a primary mouse click, for hosts that don't use a hover bar.</summary>
     public bool RevealActionsOnClick { get => GetValue(RevealActionsOnClickProperty); set => SetValue(RevealActionsOnClickProperty, value); }
+
+    /// <inheritdoc cref="HasContextMenuProperty"/>
+    public bool HasContextMenu { get => GetValue(HasContextMenuProperty); set => SetValue(HasContextMenuProperty, value); }
     public bool CanShare { get => GetValue(CanShareProperty); set => SetValue(CanShareProperty, value); }
     public string ShareLabel { get => GetValue(ShareLabelProperty); set => SetValue(ShareLabelProperty, value); }
 
     /// <summary>Vector share icon, independent of platform icon fonts.</summary>
-    public static Geometry ShareIconGeometry { get; } = Geometry.Parse(
+    public static Geometry ShareIconGeometry => Geometry.Parse(
         "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11A2.99 2.99 0 0 0 21 5a3 3 0 1 0-5.91.7L8.04 9.81a3 3 0 1 0 0 4.38l7.12 4.16c-.04.21-.06.43-.06.65A2.9 2.9 0 1 0 18 16.08z");
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
@@ -814,18 +826,7 @@ public partial class StrataChatMessage : TemplatedControl
         StopStreamPulse();
 
         DetachTemplatePartHandlers();
-        if (_contextMenu is not null)
-        {
-            _contextMenu.Opening -= OnContextMenuOpening;
-            _contextMenu.Closing -= OnContextMenuClosing;
-            _contextMenu.Opened -= OnContextMenuOpened;
-            _contextMenu.Closed -= OnContextMenuClosed;
-        }
-        if (_bubble is not null)
-        {
-            _bubble.RemoveHandler(PointerPressedEvent, InterceptRightClickPress);
-            _bubble.RemoveHandler(PointerReleasedEvent, InterceptRightClickRelease);
-        }
+        DetachContextMenuHandlers();
         DetachContentObservers();
         base.OnDetachedFromVisualTree(e);
     }
@@ -956,9 +957,49 @@ public partial class StrataChatMessage : TemplatedControl
     private void OnSaveButtonClick(object? sender, RoutedEventArgs e) { e.Handled = true; ConfirmEdit(); }
     private void OnCancelButtonClick(object? sender, RoutedEventArgs e) { e.Handled = true; CancelEdit(); }
 
+    private void OnHasContextMenuChanged()
+    {
+        PseudoClasses.Set(":no-menu", !HasContextMenu);
+        if (HasContextMenu)
+        {
+            if (_isAttachedToVisualTree)
+                AttachContextMenu();
+            return;
+        }
+
+        if (_contextMenu is not { } menu)
+            return;
+        menu.Close();
+        DetachContextMenuHandlers();
+        _contextMenu = null;
+        _contextMenuBuilt = false;
+        foreach (var owner in new Control?[] { this, _bubble, _moreButton }.Concat(_contextMenuTargets))
+        {
+            if (ReferenceEquals(owner?.ContextMenu, menu))
+                owner!.ContextMenu = null;
+        }
+        _contextMenuTargets.Clear();
+    }
+
+    private void DetachContextMenuHandlers()
+    {
+        if (_contextMenu is not null)
+        {
+            _contextMenu.Opening -= OnContextMenuOpening;
+            _contextMenu.Closing -= OnContextMenuClosing;
+            _contextMenu.Opened -= OnContextMenuOpened;
+            _contextMenu.Closed -= OnContextMenuClosed;
+        }
+        if (_bubble is not null)
+        {
+            _bubble.RemoveHandler(PointerPressedEvent, InterceptRightClickPress);
+            _bubble.RemoveHandler(PointerReleasedEvent, InterceptRightClickRelease);
+        }
+    }
+
     private void AttachContextMenu()
     {
-        if (_bubble is null)
+        if (_bubble is null || !HasContextMenu)
             return;
 
         _contextMenu ??= new ContextMenu();
@@ -1357,7 +1398,7 @@ public partial class StrataChatMessage : TemplatedControl
     /// branch/fork glyph, so a path keeps the menu item from falling back to an empty box.
     /// Public so hosts can render the same glyph in their own fork affordances.
     /// </summary>
-    public static Geometry ForkIconGeometry { get; } = Geometry.Parse(
+    public static Geometry ForkIconGeometry => Geometry.Parse(
         "M9.4 6a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0-5.2 0zM10.9 6a1.1 1.1 0 1 1 2.2 0a1.1 1.1 0 1 1-2.2 0z" +
         "M4.4 18a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0-5.2 0zM5.9 18a1.1 1.1 0 1 1 2.2 0a1.1 1.1 0 1 1-2.2 0z" +
         "M14.4 18a2.6 2.6 0 1 0 5.2 0a2.6 2.6 0 1 0-5.2 0zM15.9 18a1.1 1.1 0 1 1 2.2 0a1.1 1.1 0 1 1-2.2 0z" +
@@ -1525,7 +1566,8 @@ public partial class StrataChatMessage : TemplatedControl
     internal void ShowSelectionReply(SelectableTextBlock textBlock, Point releasePoint)
     {
         HideSelectionReply();
-        if (!HasSelectionActions || IsEditing || !_isAttachedToVisualTree)
+        // Words selected by touch have a bar of their own.
+        if (!HasSelectionActions || IsEditing || !_isAttachedToVisualTree || StrataTextSelection.HasTouchSelection(this))
             return;
 
         var selectedText = StrataTextSelection.GetActiveSelectedText(this) ?? textBlock.SelectedText;
@@ -2048,7 +2090,7 @@ public partial class StrataChatMessage : TemplatedControl
     internal bool CanRebindTranscriptMessage =>
         !IsEditing && !IsStreaming && !AreActionsRevealed && !IsReplySource
         && _touchPressPointer is null && _pendingCopies == 0 && _copyFeedbackReset is null && _selectionReplyPopup is null
-        && _marks?.Layer is null && _contextMenu is not { IsOpen: true } && _contextMenu?.Items.Count == 0
+        && _marks?.Layer is null && _contextMenu is null or { IsOpen: false, Items.Count: 0 }
         && _contextMenuSelectionSource is null && _contextMenuLinkOwner is null;
 
     internal void RefreshTranscriptMessage() => OnContentChanged();

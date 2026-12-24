@@ -80,6 +80,7 @@
                                  FontSize="12"
                                  FontWeight="SemiBold"
                                  Foreground="{DynamicResource Brush.TextPrimary}"
+                                 TextWrapping="NoWrap"
                                  TextTrimming="CharacterEllipsis"
                                  MaxWidth="180" />
                       <StackPanel Name="PART_MetaRow" Orientation="Horizontal" Spacing="6">

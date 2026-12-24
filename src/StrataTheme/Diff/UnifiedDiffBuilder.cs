@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using StrataTheme.Controls;
 
@@ -85,6 +86,30 @@ public static class UnifiedDiffBuilder
         return new DiffDocument(hunks, added, removed, HasAccurateLineNumbers: false);
     }
 
+    /// <summary>
+    /// A document as text, from which <see cref="BuildFromUnifiedDiff"/> makes the same one, so what was compared in one
+    /// place can be drawn in another. A hunk with a name instead of its place in the file is written <c>@@ name</c>.
+    /// </summary>
+    public static string ToUnifiedDiff(DiffDocument document)
+    {
+        if (document.Hunks.Count == 0)
+            return document.EmptyStateText ?? string.Empty;
+
+        var text = new StringBuilder();
+        foreach (var hunk in document.Hunks)
+        {
+            text.Append(hunk.Header is { } header && HunkHeaderRegex.IsMatch(header) ? header : $"@@ {hunk.Header}").Append('\n');
+            foreach (var line in hunk.Lines)
+            {
+                text.Append(line.Kind switch { DiffLineKind.Added => '+', DiffLineKind.Removed => '-', _ => ' ' })
+                    .Append(line.Text)
+                    .Append('\n');
+            }
+        }
+
+        return text.ToString();
+    }
+
     public static DiffDocument BuildFromUnifiedDiff(string? unifiedDiff)
     {
         if (string.IsNullOrWhiteSpace(unifiedDiff))
@@ -93,6 +118,7 @@ public static class UnifiedDiffBuilder
         var hunks = new List<DiffHunk>();
         var added = 0;
         var removed = 0;
+        var hasPlaces = true;
 
         var lines = NormalizeLineEndings(unifiedDiff).Split('\n');
         List<DiffLine>? currentLines = null;
@@ -123,6 +149,14 @@ public static class UnifiedDiffBuilder
                 {
                     oldLineNumber = int.Parse(match.Groups["oldStart"].Value);
                     newLineNumber = int.Parse(match.Groups["newStart"].Value);
+                }
+                else if (rawLine.StartsWith("@@ ", StringComparison.Ordinal))
+                {
+                    // Named, not placed: its lines count from its own first.
+                    currentHeader = rawLine[3..] is { Length: > 0 } name ? name : null;
+                    oldLineNumber = 1;
+                    newLineNumber = 1;
+                    hasPlaces = false;
                 }
                 else
                 {
@@ -170,7 +204,7 @@ public static class UnifiedDiffBuilder
         if (hunks.Count == 0)
             return new DiffDocument([], 0, 0, HasAccurateLineNumbers: true, EmptyStateText: unifiedDiff.Trim());
 
-        return new DiffDocument(hunks, added, removed, HasAccurateLineNumbers: true);
+        return new DiffDocument(hunks, added, removed, hasPlaces);
     }
 
     private static void FlushCurrentHunk(List<DiffHunk> hunks, string? header, List<DiffLine>? lines)

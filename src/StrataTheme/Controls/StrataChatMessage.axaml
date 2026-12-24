@@ -435,6 +435,9 @@
                          ^:assistant /template/ Button#PART_MoreButton">
           <Setter Property="IsVisible" Value="True" />
         </Style>
+        <Style Selector="^:no-menu /template/ Button#PART_MoreButton">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
         <Style Selector="^:assistant /template/ TextBlock.strata-message-label,
                          ^:assistant:copied /template/ Path#PART_CopyIcon,
                          ^:assistant:not(:copied) /template/ Path#PART_CopiedIcon">
@@ -719,6 +722,7 @@
                     BasedOn="{StaticResource {x:Type controls:StrataChatMessage}}">
         <Setter Property="IsEditable" Value="False" />
         <Setter Property="CanRegenerate" Value="False" />
+        <Setter Property="HasContextMenu" Value="False" />
         <Setter Property="Template">
           <ControlTemplate>
             <StackPanel Name="PART_Root" Spacing="0" Background="Transparent">

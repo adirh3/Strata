@@ -23,6 +23,36 @@ public class StrataQuestionCardTouchModeTests
         _fixture = fixture;
     }
 
+    /// <summary>Answered, its one line stands among the work as tall as that work's own chips.</summary>
+    [Fact]
+    public async Task TouchMode_AnAnsweredQuestionIsAsTallAsAChip_AndClosesWithAFinger()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var card = new StrataQuestionCard
+            {
+                Question = "Where?", OptionsList = new List<string> { "Here", "There" },
+                IsAnswered = true, SelectedAnswer = "Here", TouchMode = true,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top
+            };
+            var window = new Window { Width = 412, Height = 600 };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/")) { Source = new Uri("avares://StrataTheme/StrataTheme.axaml") });
+            window.Show();
+            window.Content = card;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(40, card.Bounds.Height);
+
+            card.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PART_ExpandButton")
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var close = card.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PART_CollapseButton");
+            Assert.True(close.Bounds is { Width: >= 40, Height: >= 40 }, $"{close.Bounds.Size}");
+            window.Close();
+        });
+    }
+
     [Fact]
     public async Task TouchMode_MakesOptionsAndReplyFingerTargets_AndRevertsWhenOff()
     {

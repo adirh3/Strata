@@ -191,7 +191,7 @@ public class StrataChatMessageTests
                 Assert.Contains(controls, control => control is TextBlock { Name: "PART_Timestamp", Text: "11:08" });
                 Assert.Equal("A message with the host's own actions.", ChatContentExtractor.ExtractText(message.Content));
                 Assert.InRange(controls.Length, 5, 15);
-                Assert.NotNull(message.ContextMenu);
+                Assert.Null(message.ContextMenu);
                 Assert.False(message.IsEditable);
             }
             finally { window.Close(); }
@@ -864,6 +864,57 @@ public class StrataChatMessageTests
 
             Assert.Equal("brave", text.SelectedText);
             Assert.Null(SelectionReplyPopup(message));
+            window.Close();
+        });
+    }
+
+    /// <summary>A message wraps its words, and what is in it inherits that. A line cut there would end after a word or two.</summary>
+    [Fact]
+    public async Task InAMessage_ALineThatRunsOutOfRoomIsCutAtItsEnd()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var file = new StrataFileAttachment { FileName = "Budget for the trip in the last week of spring.xlsx" };
+            var sources = new StrataThink { Label = "3 sources", Meta = "docs.example.com, everythingaboutsprings.example.com" };
+            var window = new Window { Width = 340, Height = 400 };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/")) { Source = new Uri("avares://StrataTheme/StrataTheme.axaml") });
+            window.Show();
+            window.Content = new StrataChatMessage { Role = StrataChatRole.Assistant, Content = new StackPanel { Children = { file, sources } } };
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            AssertCutAtItsEnd(file, "PART_FileName");
+            AssertCutAtItsEnd(sources, "PART_MetaText");
+            window.Close();
+
+            static void AssertCutAtItsEnd(Control owner, string name)
+            {
+                var text = owner.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == name);
+                var line = Assert.Single(text.TextLayout.TextLines);
+                Assert.True(line.HasCollapsed);
+                Assert.True(line.Length >= text.Text!.Length, $"The line is only {line.Length} of its {text.Text.Length} characters.");
+            }
+        });
+    }
+
+    [Fact]
+    public async Task AHostThatAnswersMenusItself_TurnsTheMessagesOwnOff()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var (window, message, text) = ShowSelectableMessage("Hello", canReply: true);
+            Assert.Same(message.ContextMenu, text.ContextMenu);
+            Assert.True(FindButton(message, "PART_MoreButton").IsVisible);
+
+            message.HasContextMenu = false;
+            Assert.Null(message.ContextMenu);
+            Assert.Null(text.ContextMenu);
+            Assert.False(FindButton(message, "PART_MoreButton").IsVisible);
+
+            message.HasContextMenu = true;
+            Assert.NotNull(message.ContextMenu);
+            Assert.Same(message.ContextMenu, text.ContextMenu);
+            Assert.True(FindButton(message, "PART_MoreButton").IsVisible);
             window.Close();
         });
     }
