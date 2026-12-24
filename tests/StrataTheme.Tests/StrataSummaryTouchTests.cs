@@ -115,4 +115,82 @@ public sealed class StrataSummaryTouchTests(AvaloniaFixture fixture)
                 _ => ((StrataTerminalPreview)step).IsExpanded,
             };
         });
+
+    /// <summary>
+    /// The detail of a step's chip gives way first and then its name, so neither runs off a narrow screen or takes the
+    /// chevron along. Where the name fits it isn't trimmed.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AChipWithALongNameStaysWithinANarrowScreen(bool isExpanded) =>
+        fixture.Dispatch(() =>
+        {
+            var chip = new StrataThink
+            {
+                Label = "Generate a random number", Meta = "Get-Random -Minimum 1000 -Maximum 9999 · 358 ms",
+                Icon = StrataIcons.Terminal, Content = "Details", MaxWidth = 760, IsExpanded = isExpanded
+            };
+            var window = new Window { Width = 300, Height = 700 };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
+            {
+                Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
+            });
+            window.Content = new StackPanel { Margin = new Thickness(16, 100), Children = { chip } };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(IsLabelTrimmed());
+                var pill = Part<Border>("PART_Pill");
+                var chevron = Part<StrataLineIcon>("PART_ExpandIcon");
+                Assert.InRange(Right(chevron), 0, pill.Bounds.Width);
+                Assert.InRange(Right(Part<TextBlock>("PART_LabelText")), 0, Right(chevron) - chevron.Bounds.Width);
+
+                window.Width = 900;
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(IsLabelTrimmed());
+            }
+            finally { window.Close(); }
+
+            T Part<T>(string name) where T : Control => chip.GetVisualDescendants().OfType<T>().Single(part => part.Name == name);
+            bool IsLabelTrimmed() => Part<TextBlock>("PART_LabelText").TextLayout.TextLines[0].HasCollapsed;
+            double Right(Control part) => part.TranslatePoint(new Point(part.Bounds.Width, 0), Part<Border>("PART_Pill"))!.Value.X;
+        });
+
+    /// <summary>A card at work or opened from it has room for a longer name than a chip, and shows all of it.</summary>
+    [Fact]
+    public Task ACardAtWorkShowsItsWholeName() =>
+        fixture.Dispatch(() =>
+        {
+            var card = new StrataThink
+            {
+                Label = "Checking every one of the forty-two files", Meta = "1/2 done", Icon = StrataIcons.Terminal,
+                PreviewContent = "Now", Content = "Details", MaxWidth = 760, ActivityRevealDelay = TimeSpan.Zero
+            };
+            var window = new Window { Width = 900, Height = 700 };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
+            {
+                Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
+            });
+            window.Content = new StackPanel { Margin = new Thickness(16, 100), Children = { card } };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                card.IsActive = true;
+                // Its width would otherwise still be on its way.
+                card.GetVisualDescendants().OfType<Border>().Single(part => part.Name == "PART_Pill").Transitions = null;
+                var label = card.GetVisualDescendants().OfType<TextBlock>().Single(part => part.Name == "PART_LabelText");
+                foreach (var isExpanded in new[] { false, true })
+                {
+                    card.IsExpanded = isExpanded;
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    Assert.False(label.TextLayout.TextLines[0].HasCollapsed);
+                    Assert.True(label.Bounds.Width > 360, $"The name has {label.Bounds.Width:0} px.");
+                }
+            }
+            finally { window.Close(); }
+        });
 }

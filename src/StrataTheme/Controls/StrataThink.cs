@@ -44,6 +44,7 @@ public class StrataThink : TemplatedControl
     private TapReleaseHandler? _pillTap;
     private TouchOpening? _touchOpening;
     private Control? _headerRow;
+    private TextBlock? _labelText;
     private Control? _sizeParent;
     private Transitions? _savedPillTransitions;
     private CancellationTokenSource? _expandedRevealCts;
@@ -218,6 +219,7 @@ public class StrataThink : TemplatedControl
         _header = e.NameScope.Find<Border>("PART_Header");
         _contentHost = e.NameScope.Find<Border>("PART_ContentHost");
         _headerRow = e.NameScope.Find<Control>("PART_HeaderRow");
+        _labelText = e.NameScope.Find<TextBlock>("PART_LabelText");
 
         if (_header is not null)
             _header.PointerPressed += OnHeaderPointerPressed;
@@ -487,21 +489,50 @@ public class StrataThink : TemplatedControl
         // Measure the row's natural width, without the label stretch a narrowed pill uses.
         if (_isCollapsedWidthClamped)
             SetCollapsedWidthClamped(false);
+        FitLabel(double.PositiveInfinity);
 
         _headerRow.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var horizontalChrome = _pill.Padding.Left + _pill.Padding.Right
-            + _pill.BorderThickness.Left + _pill.BorderThickness.Right
-            + (_header?.Padding.Left ?? 0) + (_header?.Padding.Right ?? 0);
-        var width = Math.Max(56, _headerRow.DesiredSize.Width + horizontalChrome);
+        var width = Math.Max(56, _headerRow.DesiredSize.Width + HorizontalChrome);
 
         if (Parent is Control parent && parent.Bounds.Width > 1 && width > parent.Bounds.Width)
         {
             // Keep the collapsed pill inside the available transcript width; the label then trims.
             width = parent.Bounds.Width;
             SetCollapsedWidthClamped(true);
+            FitLabel(width);
         }
 
         _pill.Width = width;
+    }
+
+    private double HorizontalChrome => _pill is null ? 0
+        : _pill.Padding.Left + _pill.Padding.Right
+          + _pill.BorderThickness.Left + _pill.BorderThickness.Right
+          + (_header?.Padding.Left ?? 0) + (_header?.Padding.Right ?? 0);
+
+    /// <summary>
+    /// The detail beside a label gives way first (see <see cref="UpdatePseudoClasses"/>). A label that doesn't fit a pill
+    /// this wide even without it trims as well, rather than push the chevron out. Any other label's column trims it.
+    /// </summary>
+    private void FitLabel(double pillWidth)
+    {
+        if (_labelText is null || _headerRow is not Grid { ColumnDefinitions.Count: > 4 } row)
+            return;
+
+        var room = double.PositiveInfinity;
+        if (row.ColumnDefinitions[4].Width.IsStar)
+        {
+            room = pillWidth - HorizontalChrome;
+            foreach (var column in row.ColumnDefinitions)
+                room -= column.Width.IsAbsolute ? column.Width.Value : 0;
+            foreach (var child in row.Children)
+                room -= child is TextBlock ? 0 : child.DesiredSize.Width;
+            room = room < _labelText.DesiredSize.Width ? Math.Max(0, room) : double.PositiveInfinity;
+        }
+
+        var label = row.ColumnDefinitions[2];
+        if (Math.Abs(label.MaxWidth - room) > 0.5)
+            label.MaxWidth = room;
     }
 
     private void SetCollapsedWidthClamped(bool clamped)
@@ -517,6 +548,7 @@ public class StrataThink : TemplatedControl
 
         var width = GetAvailableWidth();
         width = Math.Min(width, GetExpandedMaxWidth());
+        FitLabel(width);
 
         if (width > 1 && (double.IsNaN(_pill.Width) || Math.Abs(_pill.Width - width) > 0.5))
             _pill.Width = width;
