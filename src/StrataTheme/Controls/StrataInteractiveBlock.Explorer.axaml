@@ -343,6 +343,12 @@
     <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
   </Style>
 
+  <!-- Decisions: compact chips on cards, rows, details and the comparison. -->
+  <Style Selector="controls|StrataInteractiveBlock ToggleButton.interactive-chip.explorer-action">
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+  </Style>
+
   <!-- Table -->
   <Style Selector="controls|StrataInteractiveBlock Border.explorer-table">
     <Setter Property="Background" Value="{DynamicResource Brush.Surface1}" />
@@ -606,5 +612,8 @@
   </Style>
   <Style Selector="controls|StrataInteractiveBlock.touch ToggleButton.explorer-compare-wide">
     <Setter Property="MinHeight" Value="48" />
+  </Style>
+  <Style Selector="controls|StrataInteractiveBlock.touch ToggleButton.interactive-chip.explorer-action">
+    <Setter Property="MinHeight" Value="44" />
   </Style>
 </Styles>

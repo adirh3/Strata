@@ -143,8 +143,20 @@ public static class InteractiveSubmission
                     ? $"Help me decide between these options from \"{explorer.Title}\":"
                     : $"Continue with my selection from \"{explorer.Title}\":");
                 foreach (var item in picked)
+                {
                     foreach (var line in model.DescribeItemForModel(item))
                         text.AppendLine(line);
+                    if (model.ActionsFor(item).Count > 0)
+                        text.AppendLine(model.ChosenAction(state, item) is { } chosen
+                            ? $"  Action: {chosen.Label} [action: {chosen.Id}]"
+                            : "  Action: none chosen");
+                }
+                var decisions = picked.Select(item => (item.Id, Action: model.ChosenAction(state, item)))
+                    .Where(entry => entry.Action is not null)
+                    .ToDictionary(entry => entry.Id, entry => entry.Action!.Id, StringComparer.Ordinal);
+                if (decisions.Count > 0)
+                    text.AppendLine("Chosen actions by option id: "
+                        + System.Text.Json.JsonSerializer.Serialize(decisions, InteractiveJsonContext.Default.DictionaryStringString));
                 if (action == "compare" && filters.Count > 0)
                     text.AppendLine("While comparing, I filtered for: " + string.Join("; ", filters));
                 break;

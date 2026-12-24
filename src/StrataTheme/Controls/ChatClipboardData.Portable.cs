@@ -175,8 +175,10 @@ internal static partial class MarkdownClipboardFormatter
                 break;
             case InteractiveExplorer explorer:
                 var model = InteractiveExplorerModel.For(explorer);
-                AppendRow(result, new[] { labels["option"] }.Concat(model.Attributes.Select(attribute => attribute.Label)));
-                AppendRow(result, Enumerable.Repeat("---", model.Attributes.Count + 1));
+                var decided = model.HasActions;
+                AppendRow(result, new[] { labels["option"] }.Concat(model.Attributes.Select(attribute => attribute.Label))
+                    .Concat(decided ? [labels["action"]] : []));
+                AppendRow(result, Enumerable.Repeat("---", model.Attributes.Count + (decided ? 2 : 1)));
                 foreach (var item in explorer.Items)
                 {
                     var name = (state.SelectedIds.Contains(item.Id) ? "\u2713 " : "") + item.Label
@@ -185,7 +187,7 @@ internal static partial class MarkdownClipboardFormatter
                     {
                         var value = model.Value(item, attribute);
                         return value.IsEmpty ? "\u2014" : model.FormatWithScale(value, attribute, labels);
-                    })));
+                    })).Concat(decided ? [model.ChosenAction(state, item)?.Label ?? "\u2014"] : []));
                 }
                 result.Append('\n');
                 foreach (var item in explorer.Items.Where(item => !string.IsNullOrWhiteSpace(item.Summary) || !string.IsNullOrWhiteSpace(item.Url)))

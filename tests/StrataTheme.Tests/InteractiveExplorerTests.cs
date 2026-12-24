@@ -117,12 +117,105 @@ public class InteractiveExplorerTests(AvaloniaFixture fixture)
     [InlineData("""{"choices":{"panel":["Plasma"]}}""")]
     [InlineData("""{"choices":{"dv":["false"]}}""")]
     [InlineData("""{"choices":{"price":["999"]}}""")]
-    [InlineData("""{"selectedIds":["lg","samsung","tcl","sony","hisense"]}""")]
     [InlineData("""{"selectedIds":["unknown"]}""")]
-    public void SavedStateCannotReferenceUnknownSettingsOrExceedTheComparison(string json)
+    [InlineData("""{"selectedIds":["lg"],"itemActions":{"lg":"post"}}""")]
+    public void SavedStateCannotReferenceUnknownSettingsOrActions(string json)
     {
         var definition = Definition();
         Assert.Throws<FormatException>(() => InteractiveState.Parse(json).Validate(definition));
+    }
+
+    internal const string PrQueueJson = """
+        {"id":"pr_queue","title":"PR queue","description":"Six pull requests waiting on a decision.",
+         "actions":[{"id":"post","label":"Post drafts"},{"id":"wait","label":"Keep wait"},{"id":"skip","label":"Skip"}],
+         "attributes":[{"id":"repo","label":"Repo","type":"text"},{"id":"age","label":"Age","type":"number","unit":"days","better":"lower"},{"id":"drafts","label":"Draft replies","type":"number"}],
+         "items":[
+          {"id":"lis18340816","label":"lis!18340816","subtitle":"Retry policy for ingestion","summary":"Two reviewer threads answered in drafts.","values":{"repo":"lis","age":3,"drafts":2}},
+          {"id":"mfl18323299","label":"mfl!18323299","subtitle":"Telemetry rename","values":{"repo":"mfl","age":9,"drafts":1}},
+          {"id":"liw1205282","label":"liw!1205282","subtitle":"Billing export fix","values":{"repo":"liw","age":1,"drafts":3}},
+          {"id":"liw1206970","label":"liw!1206970","subtitle":"Docs only","values":{"repo":"liw","age":2,"drafts":0},"actions":[{"id":"skip","label":"Skip"}]},
+          {"id":"liw1206851","label":"liw!1206851","subtitle":"Flaky test quarantine","values":{"repo":"liw","age":5,"drafts":1}},
+          {"id":"liw1201958","label":"liw!1201958","subtitle":"Old config cleanup","values":{"repo":"liw","age":21,"drafts":4}}]}
+        """;
+
+    private static InteractiveExplorer PrQueue() => (InteractiveExplorer)InteractiveDefinition.Parse("explorer", PrQueueJson);
+
+    [Fact]
+    public void SelectionHasNoLimitAndExplorersWithoutActionsSendWhatTheyAlwaysDid()
+    {
+        var definition = Definition();
+        var model = InteractiveExplorerModel.For(definition);
+        Assert.False(model.HasActions);
+        Assert.Empty(model.ActionsFor(definition.Items[0]));
+        var all = new InteractiveState { SelectedIds = ["lg", "samsung", "tcl", "sony", "hisense"] };
+        all.Validate(definition);
+        var use = InteractiveSubmission.Build(definition, all, "use");
+        Assert.Contains("- Hisense U8 [id: hisense]", use);
+        Assert.DoesNotContain("Action", use);
+        Assert.Equal("Continue with 5 selected", InteractiveReceiptFormatter.Describe(definition, all, "use").Title);
+        // Saved without decisions, a state keeps the exact JSON (and so the fingerprints) it had before them.
+        Assert.DoesNotContain("itemActions", all.ToJson());
+    }
+
+    [Theory]
+    [InlineData("""{"actions":[{"id":"a","label":""}]}""")]
+    [InlineData("""{"actions":[{"id":"a","label":"A"},{"id":"a","label":"B"}]}""")]
+    [InlineData("""{"actions":[{"id":"1","label":"1"},{"id":"2","label":"2"},{"id":"3","label":"3"},{"id":"4","label":"4"},{"id":"5","label":"5"},{"id":"6","label":"6"},{"id":"7","label":"7"},{"id":"8","label":"8"},{"id":"9","label":"9"}]}""")]
+    public void ActionsNeedUniqueIdsAndShortLabels(string actions)
+    {
+        var json = """{"id":"x","title":"X","items":[{"id":"a","label":"A"}],""" + actions[1..];
+        Assert.Throws<FormatException>(() => InteractiveDefinition.Parse("explorer", json));
+    }
+
+    [Fact]
+    public void DecisionsBelongToPickedOptionsAndReachTheModelAndTheReceipt()
+    {
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        try
+        {
+            var definition = PrQueue();
+            var model = InteractiveExplorerModel.For(definition);
+            Assert.True(model.HasActions);
+            Assert.Equal("cards", model.DefaultView);
+            Assert.Equal(["skip"], model.ActionsFor(definition.Items[3]).Select(action => action.Id));
+            Assert.Equal(3, model.ActionsFor(definition.Items[0]).Count);
+
+            var state = new InteractiveState
+            {
+                SelectedIds = ["lis18340816", "mfl18323299", "liw1205282", "liw1206970", "liw1206851", "liw1201958"],
+                ItemActions = { ["lis18340816"] = "post", ["mfl18323299"] = "wait", ["liw1206970"] = "skip", ["liw1201958"] = "skip" }
+            };
+            var restored = InteractiveState.Parse(state.ToJson());
+            restored.Validate(definition);
+            Assert.Equal(state.ItemActions, restored.ItemActions);
+            // A decision the option does not offer, or for an option that is not picked, is refused.
+            Assert.Throws<FormatException>(() => (restored with { ItemActions = new() { ["liw1206970"] = "post" } }).Validate(definition));
+            Assert.Throws<FormatException>(() => (restored with { SelectedIds = ["mfl18323299"] }).Validate(definition));
+
+            var use = InteractiveSubmission.Build(definition, state, "use");
+            Assert.Contains("- lis!18340816 [id: lis18340816]", use);
+            Assert.Contains("  Action: Post drafts [action: post]", use);
+            Assert.Contains("  Action: none chosen", use);
+            Assert.Contains("""Chosen actions by option id: {"lis18340816":"post","mfl18323299":"wait","liw1206970":"skip","liw1201958":"skip"}""", use);
+
+            var receipt = InteractiveReceiptFormatter.Describe(definition, state, "use");
+            Assert.Equal("Continue with 6 selected", receipt.Title);
+            Assert.StartsWith("lis!18340816: Post drafts \u00b7 mfl!18323299: Keep wait \u00b7 liw!1205282", receipt.Summary);
+            Assert.Contains("Action: Skip", receipt.Detail);
+            var hebrew = InteractiveReceiptFormatter.Describe(definition, state, "use", "he");
+            Assert.Contains("פעולה: Post drafts", hebrew.Detail);
+
+            // Changing a decision changes what the action sends, so a sent action can be sent again.
+            var changed = state with { ItemActions = new(state.ItemActions) { ["mfl18323299"] = "post" } };
+            Assert.NotEqual(state.SentFingerprint(definition, "use"), changed.SentFingerprint(definition, "use"));
+
+            var markdown = MarkdownClipboardFormatter.ToPortableMarkdown($"```explorer\n{PrQueueJson}\n```",
+                new Dictionary<string, string> { ["pr_queue"] = state.ToJson() });
+            Assert.Contains("| Option | Repo | Age | Draft replies | Action |", markdown);
+            Assert.Contains("| \u2713 lis!18340816 | lis | 3 days | 2 | Post drafts |", markdown);
+        }
+        finally { CultureInfo.CurrentCulture = culture; }
     }
 
     [Fact]
@@ -453,7 +546,7 @@ public class InteractiveExplorerTests(AvaloniaFixture fixture)
     }
 
     [Fact]
-    public async Task ComparisonHoldsFourAndNarrowFiltersOfferToFindMore()
+    public async Task PickingHasNoLimitWhileTheComparisonHoldsFourAndNarrowFiltersOfferToFindMore()
     {
         await fixture.Dispatch(async () =>
         {
@@ -484,13 +577,102 @@ public class InteractiveExplorerTests(AvaloniaFixture fixture)
                 Assert.False(Has(control, "ExplorerMoreCallout"));
                 foreach (var id in new[] { "lg", "samsung", "tcl", "sony" })
                     Find<ToggleButton>(control, "ExplorerCompare_" + id).IsChecked = true;
+                Assert.True(Find<Button>(control, "ExplorerCompare").IsEnabled);
                 var fifth = Find<ToggleButton>(control, "ExplorerCompare_hisense");
                 fifth.IsChecked = true;
                 Settle(window);
-                Assert.False(fifth.IsChecked);
-                Assert.Equal(4, InteractiveState.Parse(control.StateJson!).SelectedIds.Count);
+                Assert.True(fifth.IsChecked);
+                Assert.Equal(5, InteractiveState.Parse(control.StateJson!).SelectedIds.Count);
+                // Five picked: continuing still works, and Compare says why it waits instead of hiding.
+                Assert.True(Find<Button>(control, "Action_use").IsEnabled);
+                var compare = Find<Button>(control, "ExplorerCompare");
+                Assert.True(compare.IsVisible);
+                Assert.False(compare.IsEnabled);
+                var hint = InteractiveLabels.English.Format("compareTooMany", 4);
+                Assert.Equal(hint, ToolTip.GetTip(compare));
+                Assert.True(ToolTip.GetShowOnDisabled(compare));
                 Assert.Contains(control.GetVisualDescendants().OfType<TextBlock>(),
-                    text => text.Text == InteractiveLabels.English.Format("compareLimit", 4));
+                    text => text.Text == "5 selected \u00b7 " + hint && text.IsEffectivelyVisible);
+                Assert.True((await control.SubmitAsync("use")).Accepted);
+                Assert.Equal(["more", "use"], actions);
+
+                fifth.IsChecked = false;
+                Settle(window);
+                Assert.True(compare.IsEnabled);
+                Click(compare);
+                Assert.True(Has(control, "ExplorerCompareView"));
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public async Task ChoosingADecisionOnACardOrInTheDetailsPicksTheOption()
+    {
+        await fixture.Dispatch(async () =>
+        {
+            var control = new StrataInteractiveBlock { Definition = PrQueue(), IsHosted = true, CanSubmit = true };
+            var sent = new List<string>();
+            control.Requested += (_, request) =>
+            {
+                if (request.Action is not null)
+                    sent.Add(InteractiveSubmission.Build(request.Definition, InteractiveState.Parse(request.StateJson), request.Action));
+                request.Completion = Task.FromResult(new InteractiveActionResult(true));
+            };
+            var window = StrataInteractiveBlockTests.Show(control);
+            try
+            {
+                InteractiveState Saved() => InteractiveState.Parse(control.StateJson!);
+                // An option with its own decisions offers only those.
+                Assert.True(Has(control, "ExplorerAction_liw1206970_skip"));
+                Assert.False(Has(control, "ExplorerAction_liw1206970_post"));
+                Assert.Equal("liw!1206970: Skip",
+                    Avalonia.Automation.AutomationProperties.GetName(Find<ToggleButton>(control, "ExplorerAction_liw1206970_skip")));
+
+                var post = Find<ToggleButton>(control, "ExplorerAction_lis18340816_post");
+                post.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                post.IsChecked = true;
+                Settle(window);
+                Assert.False(Has(control, "ExplorerDetail"));
+                Assert.Equal(["lis18340816"], Saved().SelectedIds);
+                Assert.Equal("post", Saved().ItemActions["lis18340816"]);
+                Assert.True(Find<ToggleButton>(control, "ExplorerCompare_lis18340816").IsChecked);
+                Assert.Contains("selected", Find<Button>(control, "ExplorerCard_lis18340816").Classes);
+
+                // The details offer the same decisions and a running count, in step with the card.
+                Click(Find<Button>(control, "ExplorerCard_mfl18323299"));
+                Assert.True(Has(control, "ExplorerDetail"));
+                Assert.Equal("1 selected", Find<TextBlock>(control, "ExplorerDetailSelected").Text);
+                Find<ToggleButton>(control, "ExplorerDetailAction_mfl18323299_wait").IsChecked = true;
+                Settle(window);
+                Assert.Equal("2 selected", Find<TextBlock>(control, "ExplorerDetailSelected").Text);
+                Assert.True(Find<ToggleButton>(control, "ExplorerDetailCompare_mfl18323299").IsChecked);
+                Find<ToggleButton>(control, "ExplorerDetailAction_mfl18323299_skip").IsChecked = true;
+                Settle(window);
+                Assert.False(Find<ToggleButton>(control, "ExplorerDetailAction_mfl18323299_wait").IsChecked);
+                Assert.Equal("skip", Saved().ItemActions["mfl18323299"]);
+                // Choosing the same decision again clears it and leaves the option picked.
+                Find<ToggleButton>(control, "ExplorerDetailAction_mfl18323299_skip").IsChecked = false;
+                Settle(window);
+                Assert.False(Saved().ItemActions.ContainsKey("mfl18323299"));
+                Assert.Contains("mfl18323299", Saved().SelectedIds);
+                Click(Find<Button>(control, "ExplorerBack"));
+                Assert.False(Find<ToggleButton>(control, "ExplorerAction_mfl18323299_skip").IsChecked);
+
+                foreach (var id in new[] { "liw1205282", "liw1206970", "liw1206851", "liw1201958" })
+                    Find<ToggleButton>(control, "ExplorerCompare_" + id).IsChecked = true;
+                Find<ToggleButton>(control, "ExplorerAction_liw1201958_skip").IsChecked = true;
+                Settle(window);
+                Assert.Equal(6, Saved().SelectedIds.Count);
+                Assert.True(Find<Button>(control, "Action_use").IsEnabled);
+                Assert.True((await control.SubmitAsync("use")).Accepted);
+                Assert.Contains("""Chosen actions by option id: {"lis18340816":"post","liw1201958":"skip"}""", sent.Single());
+
+                // Unpicking an option drops its decision.
+                Find<ToggleButton>(control, "ExplorerCompare_lis18340816").IsChecked = false;
+                Settle(window);
+                Assert.False(Saved().ItemActions.ContainsKey("lis18340816"));
+                Assert.False(Find<ToggleButton>(control, "ExplorerAction_lis18340816_post").IsChecked);
             }
             finally { window.Close(); }
         });

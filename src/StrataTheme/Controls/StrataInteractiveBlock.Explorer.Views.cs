@@ -128,7 +128,13 @@ public partial class StrataInteractiveBlock
                 }
             };
         }
-        var bar = ExplorerTopBar(null, pager);
+        // The running count stays in the bar, so picking options while reading always shows how many are picked.
+        _explorerSelectedCount = Text(null, "explorer-position");
+        _explorerSelectedCount.Name = "ExplorerDetailSelected";
+        _explorerSelectedCount.TextWrapping = TextWrapping.NoWrap;
+        _explorerSelectedCount.HorizontalAlignment = HorizontalAlignment.Center;
+        UpdateExplorerSelectedCount();
+        var bar = ExplorerTopBar(_explorerSelectedCount, pager);
         root.Children.Add(bar);
         landmark = bar;
 
@@ -152,6 +158,11 @@ public partial class StrataInteractiveBlock
         if (WebAddress(item.Url) is { } address)
             actions.Children.Add(ExplorerSourceButton(item, address, compact: false));
         info.Children.Add(actions);
+        if (ExplorerActionChips(item, "detail") is { } decisions)
+        {
+            var heading = Text(_labels["action"], "explorer-spec-key");
+            info.Children.Add(new StackPanel { Spacing = 6, Margin = new Thickness(0, 6, 0, 0), Children = { heading, decisions } });
+        }
 
         if (ExplorerShowsMedia)
         {
@@ -292,6 +303,10 @@ public partial class StrataInteractiveBlock
         landmark = bar;
 
         var rows = new List<(string Label, Func<InteractiveExplorerItem, Control> Cell)>();
+        // Decisions lead, so choosing what to do sits beside the comparison; they are not a difference.
+        var decided = items.Any(item => model.ActionsFor(item).Count > 0);
+        if (decided)
+            rows.Add((_labels["action"], item => ExplorerActionChips(item, "compare") ?? (Control)Text("\u2014", "explorer-muted")));
         foreach (var attribute in model.Attributes)
         {
             var values = items.Select(item => model.Value(item, attribute)).ToList();
@@ -386,7 +401,7 @@ public partial class StrataInteractiveBlock
             table = viewer;
         }
         root.Children.Add(table);
-        if (rows.Count == 0)
+        if (rows.Count == (decided ? 1 : 0))
             root.Children.Add(Text(_labels["noDifferences"], "interactive-hint"));
         return root;
     }
