@@ -508,61 +508,47 @@ internal static class StrataExcerptLocator
 
     /// <summary>
     /// Where <paramref name="excerpt"/> sits in <paramref name="content"/> (text blocks and display formulas in reading
-    /// order): within one block, or, for a selection that crossed blocks (its parts joined by a blank line), part by part
-    /// in consecutive ones. Positions are in each block's selectable text; a display formula has none, so it gets no span.
-    /// Empty when the excerpt is not there.
+    /// order), one span for each block it reaches. Positions are in each block's selectable text; a display formula has
+    /// none, so it gets no span. Empty when the excerpt is not there.
     /// </summary>
     public static List<Span> Locate(IReadOnlyList<Control> content, string? excerpt)
     {
         var needle = Normalize(excerpt).Text.TrimEnd('\u2026').Trim();
-        if (needle.Length == 0 || content.Count == 0)
+        if (needle.Length == 0)
             return [];
 
-        var texts = content.Select(static piece => piece is SelectableTextBlock block
-            ? Normalize(StrataTextSelection.GetSelectableText(block), block.Inlines)
-            : Normalize((piece as StrataMath)?.SourceMarkdown)).ToArray();
+        // One text, as a selection across the content reads: the parts with words in them, a blank line apart.
+        // The excerpt can't be split at its blank lines instead: a block of paragraphs or code has some of its own.
+        var text = new System.Text.StringBuilder();
+        var parts = new List<(SelectableTextBlock? Block, int Offset, List<int> Positions)>(content.Count);
+        foreach (var piece in content)
+        {
+            var block = piece as SelectableTextBlock;
+            var words = block is null
+                ? Normalize((piece as StrataMath)?.SourceMarkdown)
+                : Normalize(StrataTextSelection.GetSelectableText(block), block.Inlines);
+            if (words.Text.Length == 0)
+                continue;
+            if (text.Length > 0)
+                text.Append("\n\n");
+            parts.Add((block, text.Length, words.Positions));
+            text.Append(words.Text);
+        }
+
+        var start = text.ToString().IndexOf(needle, StringComparison.Ordinal);
+        if (start < 0)
+            return [];
+
         var spans = new List<Span>();
-        for (var index = 0; index < content.Count; index++)
+        foreach (var (block, offset, positions) in parts)
         {
-            var start = texts[index].Text.IndexOf(needle, StringComparison.Ordinal);
-            if (start >= 0)
-            {
-                AddSpan(index, start, needle.Length);
-                return spans;
-            }
+            var first = Math.Max(start - offset, 0);
+            var last = Math.Min(start + needle.Length - offset, positions.Count) - 1;
+            if (block is not null && first <= last)
+                spans.Add(new Span(block, positions[first], positions[last] + 1));
         }
 
-        var parts = needle.Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length < 2)
-            return [];
-
-        for (var first = 0; first + parts.Length <= content.Count; first++)
-        {
-            spans.Clear();
-            var part = 0;
-            for (; part < parts.Length; part++)
-            {
-                var text = texts[first + part];
-                // The first part ends its block and the last starts its own; the ones between are whole blocks.
-                var start = part == 0
-                    ? text.Text.LastIndexOf(parts[part], StringComparison.Ordinal)
-                    : text.Text.IndexOf(parts[part], StringComparison.Ordinal);
-                if (start < 0)
-                    break;
-                AddSpan(first + part, start, parts[part].Length);
-            }
-
-            if (part == parts.Length)
-                return spans;
-        }
-
-        return [];
-
-        void AddSpan(int index, int start, int length)
-        {
-            if (content[index] is SelectableTextBlock block)
-                spans.Add(new Span(block, texts[index].Positions[start], texts[index].Positions[start + length - 1] + 1));
-        }
+        return spans;
     }
 
     /// <summary>

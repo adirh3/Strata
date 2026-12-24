@@ -672,6 +672,10 @@ public class StrataChatMessageTests
             Assert.Equal("focused.", first.Text![across[0].Start..across[0].End]);
             Assert.Equal("Test the", third.Text![across[2].Start..across[2].End]);
 
+            // An empty block between two others, as a table cell can be, adds nothing to a selection across them.
+            Assert.Equal([first, third], StrataExcerptLocator.Locate(
+                [first, new SelectableTextBlock(), third], "focused.\n\nTest the").Select(static span => span.Block));
+
             // A quote cut short at the host's limit still finds its opening.
             Assert.Single(StrataExcerptLocator.Locate(blocks, "Keep each method\u2026"));
             Assert.Empty(StrataExcerptLocator.Locate(blocks, "not in this message"));
@@ -681,9 +685,11 @@ public class StrataChatMessageTests
 
     [Theory]
     // A quote holds a formula as LaTeX, where the text only has its drawing, and a long one may end inside it.
-    [InlineData("The area $x^2$ grows fast.", "The area $x\u2026", 10)]
-    [InlineData("Result:\n\n$$x^2$$\n\nso it holds.", "Result:\n\n$$x\u2026", 7)]
-    public async Task CommentHighlights_MarkTheWordsOfAQuoteWithAFormula(string source, string opening, int openingEnd)
+    [InlineData("The area $x^2$ grows fast.", "The area $x\u2026", "The area \uFFFC")]
+    [InlineData("Result:\n\n$$x^2$$\n\nso it holds.", "Result:\n\n$$x\u2026", "Result:")]
+    // Paragraphs in a row share one block of text, with a blank line inside it.
+    [InlineData("First.\n\nSecond.\n\n$$x^2$$\n\nso it holds.", "First.\n\nSecond.\n\n$$x\u2026", "First.\n\nSecond.")]
+    public async Task CommentHighlights_MarkTheWordsOfAQuoteWithAFormula(string source, string opening, string marked)
     {
         await _fixture.Dispatch(() =>
         {
@@ -706,12 +712,14 @@ public class StrataChatMessageTests
 
                 var marks = markdown.CommentHighlightLayer!.Marks;
                 Assert.All(markdown.GetVisualDescendants().OfType<SelectableTextBlock>(), text => Assert.Equal(
-                    text.TextLayout.HitTestTextRange(0, StrataTextSelection.GetSelectableText(text).Length),
+                    text.TextLayout.HitTestTextRange(0, StrataTextSelection.GetSelectableText(text).Length)
+                        .Where(static line => line.Width > 0),
                     marks.Where(mark => ReferenceEquals(mark.Block, text)).Select(static mark => mark.BlockRect)));
 
                 var span = Assert.Single(StrataExcerptLocator.Locate(
                     StrataTextSelection.TextAndFormulasIn(markdown), opening));
-                Assert.Equal((0, openingEnd), (span.Start, span.End));
+                Assert.Equal(marked,
+                    StrataTextSelection.GetSelectableText(span.Block)[span.Start..span.End].Replace("\r", ""));
             }
             finally
             {
