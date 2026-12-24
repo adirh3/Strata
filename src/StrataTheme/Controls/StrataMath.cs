@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -10,7 +11,9 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 
@@ -309,8 +312,14 @@ public class StrataMath : TemplatedControl
         private double _fontSize = 14.0;
         private IBrush? _foreground;
         private FontFamily _textFontFamily = FontFamily.Default;
+        private double _lineWidth = double.PositiveInfinity;
+        private TextWrapping _textWrapping;
+        private FlowDirection _textDirection;
+        private string _punctuation = string.Empty;
         private MathNode? _parsedNode;
         private MathLayoutEngine.MathBox? _box;
+        private MathLayoutEngine.MathBox? _fitted;
+        private double _width;
         private double _baselineY;
 
         public InlineMathCanvas(string latex, bool displayStyle, double fontSize, IBrush? foreground, FontFamily textFontFamily)
@@ -342,6 +351,22 @@ public class StrataMath : TemplatedControl
             _foreground = foreground;
             _box = null;
             InvalidateVisual();
+        }
+
+        /// <summary>
+        /// Tells the formula about the text it's in: how wide a line can be, and the punctuation right after it, which
+        /// stays next to it.
+        /// </summary>
+        public void SetTextAround(double lineWidth, TextWrapping textWrapping, FlowDirection textDirection, string punctuation)
+        {
+            if (_lineWidth.Equals(lineWidth) && _textWrapping == textWrapping && _textDirection == textDirection
+                && _punctuation == punctuation)
+                return;
+            _lineWidth = lineWidth;
+            _textWrapping = textWrapping;
+            _textDirection = textDirection;
+            _punctuation = punctuation;
+            InvalidateMeasure();
         }
 
         internal void InvalidateLayout()
@@ -396,25 +421,84 @@ public class StrataMath : TemplatedControl
             return Brushes.Black;
         }
 
+        private double HorizontalPadding => Math.Max(1.5, _fontSize * 0.10);
+
         private MathLayoutEngine.MathBox EnsureLayout()
         {
-            if (_box is not null)
-                return _box;
+            if (_box is null)
+            {
+                _parsedNode ??= MathParser.Parse(_latex);
+                _box = MathLayoutEngine.Layout(
+                    _parsedNode,
+                    _fontSize,
+                    displayMode: _displayStyle,
+                    ResolveBrush(),
+                    _textFontFamily);
+                _fitted = null;
+            }
 
-            _parsedNode ??= MathParser.Parse(_latex);
-            _box = MathLayoutEngine.Layout(
-                _parsedNode,
-                _fontSize,
-                displayMode: _displayStyle,
-                ResolveBrush(),
-                _textFontFamily);
-            return _box;
+            return _fitted ??= FitToLine(_box);
         }
+
+        /// <summary>
+        /// Keeps the formula on one line where it fits, otherwise ends lines after its operators, and shows its LaTeX
+        /// when it's still too wide.
+        /// </summary>
+        private MathLayoutEngine.MathBox FitToLine(MathLayoutEngine.MathBox box)
+        {
+            double padding = HorizontalPadding * 2;
+            double scale = LayoutHelper.GetLayoutScale(this);
+            _width = LayoutHelper.RoundLayoutValueUp(box.Width + padding, scale);
+            using var text = new TextLayout(_punctuation, new Typeface(_textFontFamily), _fontSize, foreground: null);
+            if (_textWrapping == TextWrapping.NoWrap || _width + text.Width <= _lineWidth)
+                return box;
+
+            // The lines take the whole width but for the punctuation, so the other words stay above and below them
+            double room = text.Width * 1.15; // it can be bold
+            double fullWidth = Math.Floor((_lineWidth - room) * scale) / scale;
+            double lineWidth = fullWidth - padding;
+            var lines = box.BreakLines(lineWidth);
+            double widest = lines.Max(line => line.Width);
+            if (widest <= lineWidth)
+            {
+                _width = fullWidth;
+            }
+            else if (_width <= _lineWidth)
+            {
+                return box;
+            }
+            else if (_textWrapping == TextWrapping.Wrap)
+            {
+                _width = Math.Max(0, fullWidth);
+                return MathLayoutEngine.LayoutSource(_latex, _fontSize, ResolveBrush(), Math.Max(1, lineWidth));
+            }
+            else
+            {
+                _width = Math.Ceiling(widest + padding + room);
+                lineWidth = widest;
+            }
+
+            bool isRightToLeft = _textDirection == FlowDirection.RightToLeft;
+            return MathLayoutEngine.StackLines(
+                lines,
+                lineWidth,
+                text.Baseline,
+                text.Height - text.Baseline,
+                alignRight: isRightToLeft,
+                alignLastRight: isRightToLeft == (_punctuation.Length == 0));
+        }
+
+        /// <summary>
+        /// Takes no notice of the width on offer: <see cref="SetTextAround"/> gave it already. A text block measures its
+        /// controls again for the width it ends up with, and a formula cut to that would have it laid out endlessly.
+        /// </summary>
+        protected override Size MeasureCore(Size availableSize) =>
+            base.MeasureCore(availableSize.WithWidth(double.PositiveInfinity));
 
         protected override Size MeasureOverride(Size availableSize)
         {
+            _fitted = null;
             var box = EnsureLayout();
-            double hPad = Math.Max(1.5, _fontSize * 0.10);
             double topPad = 1.0;
 
             // Avalonia's InlineUIContainer with BaselineAlignment.Baseline places the control's
@@ -429,15 +513,11 @@ public class StrataMath : TemplatedControl
             double height = Math.Max(Math.Ceiling(_fontSize * 0.85), ascentHeight + extraDescent);
 
             _baselineY = height - extraDescent;
-            return new Size(Math.Ceiling(box.Width + hPad * 2), height);
+            return new Size(_width, height);
         }
 
-        public override void Render(DrawingContext context)
-        {
-            var box = EnsureLayout();
-            double hPad = Math.Max(1.5, _fontSize * 0.10);
-            box.Draw(context, hPad, _baselineY);
-        }
+        public override void Render(DrawingContext context) =>
+            EnsureLayout().Draw(context, HorizontalPadding, _baselineY);
     }
 
     /// <summary>Direct-drawing canvas hosted inside <see cref="StrataMath"/>'s template.</summary>

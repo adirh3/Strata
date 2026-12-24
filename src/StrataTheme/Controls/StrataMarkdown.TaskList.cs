@@ -115,6 +115,38 @@ public partial class StrataMarkdown
         protected override AutomationPeer OnCreateAutomationPeer() => new TaskAwarePeer(this);
 
         /// <summary>
+        /// Tells the formulas about the text around them, for the ones too wide for a line of it.
+        /// </summary>
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            if (Inlines is { } inlines)
+            {
+                var lineWidth = availableSize.Deflate(Padding).Width;
+                for (var index = 0; index < inlines.Count; index++)
+                    if (inlines[index] is InlineMathContainer math)
+                        math.SetTextAround(lineWidth, TextWrapping, FlowDirection, PunctuationAfter(inlines, index));
+            }
+
+            return base.MeasureOverride(availableSize);
+        }
+
+        /// <summary>
+        /// The punctuation right after a formula. There's none to keep next to it when something touches its other side,
+        /// such as an opening bracket: the room left for the one would take the other.
+        /// </summary>
+        private static string PunctuationAfter(InlineCollection inlines, int index)
+        {
+            if (index > 0 && inlines[index - 1] is Run { Text: [.., var before] } && !char.IsWhiteSpace(before))
+                return string.Empty;
+            if (index + 1 >= inlines.Count || inlines[index + 1] is not Run { Text: { } after })
+                return string.Empty;
+            var length = 0;
+            while (length < after.Length && char.IsPunctuation(after[length]))
+                length++;
+            return after[..length];
+        }
+
+        /// <summary>
         /// Selected text only takes the selection's colour. Avalonia also lays it out at the block's own size and
         /// without its decorations, so a heading in one block with the text below it shrank as it was selected.
         /// </summary>

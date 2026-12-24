@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Headless;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -772,6 +773,131 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
         });
     }
 
+    [Theory]
+    [InlineData("SUM=0")]
+    [InlineData(@"\color{red}{SUM}=0")]
+    [InlineData(@"\left[ SUM \right]")]
+    public async Task InlineMath_TooWideForItsText_BreaksAfterItsOperators(string latex)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown($"${latex.Replace("SUM", LongSum)}$", ThemeVariant.Light);
+            try
+            {
+                md.Width = 1200;
+                Dispatcher.UIThread.RunJobs();
+                var formula = Assert.Single(md.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>());
+                var onOneLine = Drawn(formula);
+                var sides = 1200 - formula.GetVisualParent()!.Bounds.Width;
+                var roomItNeeds = formula.Bounds.Width + sides;
+                Assert.Empty(LineEnds(onOneLine));
+
+                md.Width = 310;
+                Dispatcher.UIThread.RunJobs();
+
+                var drawn = Drawn(formula);
+                Assert.Equal(string.Concat(onOneLine.Select(part => part.Text)), string.Concat(drawn.Select(part => part.Text)));
+                Assert.NotEmpty(LineEnds(drawn));
+                Assert.All(LineEnds(drawn), end => Assert.Contains(end, "+="));
+                Assert.All(drawn, part => Assert.InRange(part.Area.Right, 0, formula.Bounds.Width));
+                Assert.InRange(formula.Bounds.Right, 0, 310);
+
+                formula.SetForeground(Brushes.Red);
+                Assert.Equal(drawn, Drawn(formula));
+
+                md.Width = roomItNeeds;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(onOneLine, Drawn(formula));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task InlineMath_OverSeveralLines_KeepsOnlyItsPunctuationBesideIt()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown($"So ${LongSum}$, as is", ThemeVariant.Light);
+            try
+            {
+                md.Width = 1200;
+                Dispatcher.UIThread.RunJobs();
+                var formula = Assert.Single(md.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>());
+                var block = Assert.IsAssignableFrom<SelectableTextBlock>(formula.GetVisualParent());
+                var roomForAllButTheComma = 1200 - block.Bounds.Width + formula.Bounds.Width;
+
+                foreach (var width in new[] { roomForAllButTheComma, 310 })
+                {
+                    md.Width = width;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(
+                        [0, "So ".Length, "So \uFFFC, ".Length],
+                        block.TextLayout.TextLines.Select(line => line.FirstTextSourceIndex));
+                    // The comma follows the formula's last term, and not the room beside it
+                    Assert.InRange(formula.Bounds.Width - Drawn(formula)[^1].Area.Right, 0, 3);
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task InlineMath_RoundedUpToThePixel_KeepsItsPunctuationBesideIt()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown("$a+b+c=d$, as is", ThemeVariant.Light);
+            try
+            {
+                window.SetRenderScaling(1.1);
+                for (var width = 170; width < 190; width++)
+                {
+                    md.Width = width / 1.1;
+                    Dispatcher.UIThread.RunJobs();
+                    var formula = Assert.Single(md.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>());
+                    var block = Assert.IsAssignableFrom<SelectableTextBlock>(formula.GetVisualParent());
+                    Assert.DoesNotContain(block.TextLayout.TextLines, line => line.FirstTextSourceIndex == 1);
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task InlineMath_TooWideWithNowhereToBreak_ShowsItsLatex()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var latex = $@"\sqrt{{{LongSum}}}";
+            var (window, md) = CreateHostedMarkdown($"${latex}$", ThemeVariant.Light);
+            try
+            {
+                md.Width = 310;
+                Dispatcher.UIThread.RunJobs();
+
+                var formula = Assert.Single(md.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>());
+                var drawn = Drawn(formula);
+                Assert.Equal(latex, string.Concat(drawn.Select(part => part.Text)));
+                Assert.All(drawn, part => Assert.InRange(part.Area.Right, 0, formula.Bounds.Width));
+                Assert.InRange(formula.Bounds.Right, 0, 310);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Fact]
     public async Task InlineMath_FractionOfLowDigits_StaysLevelWithItsText()
     {
@@ -1049,6 +1175,28 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
         await fixture.Dispatch(() => Assert.True(Laid(@"\frac{3}{2}").Ascent > Laid(@"\frac{1}{2}").Ascent));
     }
 
+    [Theory]
+    [InlineData("a:=b+c", "a:=|b+|c")]
+    [InlineData(@"\left(-x+y\right)", "(\u2212x+|y)")]
+    public async Task MathLayoutEngine_NarrowLines_EndOnlyAfterAnOperatorOrRelation(string latex, string lines)
+    {
+        await fixture.Dispatch(() => Assert.Equal(
+            lines,
+            string.Join('|', Laid(latex).BreakLines(1).Select(line => string.Concat(Drawn(line).Select(part => part.Text))))));
+    }
+
+    [Fact]
+    public async Task MathLayoutEngine_LinesOfFractions_StayApart()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var lines = Laid(@"\frac{1}{2}+\frac{3}{4}").BreakLines(1);
+            var stacked = MathLayoutEngine.StackLines(
+                lines, width: 100, textAscent: 12, textDescent: 4, alignRight: false, alignLastRight: false);
+            Assert.True(stacked.Ascent > lines[0].Ascent + lines[0].Descent + lines[1].Ascent);
+        });
+    }
+
     [Fact]
     public async Task MathLayoutEngine_ComplexExpressions_MeasureAndRenderToBitmapWithoutErrors()
     {
@@ -1081,10 +1229,23 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
         });
     }
 
+    /// <summary>A sum too wide for a narrow column.</summary>
+    private static readonly string LongSum = string.Join("+", Enumerable.Range(10, 15).Select(index => $"a_{{{index}}}"));
+
     private static MathLayoutEngine.MathBox Laid(string latex) => MathLayoutEngine.Layout(
         MathParser.Parse(latex), 14, displayMode: false, Brushes.Black, FontFamily.Default);
 
+    /// <summary>The text each line of a formula ends with, but for the last.</summary>
+    private static List<string> LineEnds(List<(string Text, Rect Area)> drawn) =>
+        drawn.Zip(drawn.Skip(1))
+            .Where(pair => pair.Second.Area.Left < pair.First.Area.Left)
+            .Select(pair => pair.First.Text)
+            .ToList();
+
     internal static List<(string Text, Rect Area)> Drawn(StrataMath.InlineMathCanvas formula) => Drawn(formula.Render);
+
+    private static List<(string Text, Rect Area)> Drawn(MathLayoutEngine.MathBox box) =>
+        Drawn(context => box.Draw(context, originX: 0, baselineY: 0));
 
     /// <summary>What a formula draws, in drawing order: each piece of text with the area it takes.</summary>
     private static List<(string Text, Rect Area)> Drawn(Action<DrawingContext> draw)

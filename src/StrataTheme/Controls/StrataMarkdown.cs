@@ -5012,6 +5012,9 @@ public partial class StrataMarkdown : ContentControl
         public void SetFontSize(double fontSize) => _canvas.SetFontSize(fontSize);
 
         public void SetForeground(IBrush? foreground) => _canvas.SetForeground(foreground);
+
+        public void SetTextAround(double lineWidth, TextWrapping textWrapping, FlowDirection textDirection, string punctuation) =>
+            _canvas.SetTextAround(lineWidth, textWrapping, textDirection, punctuation);
     }
 
     /// <summary>

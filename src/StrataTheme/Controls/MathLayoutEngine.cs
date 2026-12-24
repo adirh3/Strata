@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 
 namespace StrataTheme.Controls;
 
@@ -51,7 +52,16 @@ internal static class MathLayoutEngine
 
         /// <summary>Draws the box with its left edge at <paramref name="originX"/> and math baseline at <paramref name="baselineY"/>.</summary>
         public abstract void Draw(DrawingContext ctx, double originX, double baselineY);
+
+        /// <summary>
+        /// Splits the box into lines of at most <paramref name="width"/>, where it has places to end one. A part
+        /// without any keeps its width, so a line can still be wider.
+        /// </summary>
+        public virtual IReadOnlyList<MathBox> BreakLines(double width) => [this];
     }
+
+    /// <summary>A box placed in a row. A line can end just before it when it follows an operator or a relation.</summary>
+    private readonly record struct RowItem(MathBox Box, double X, bool CanStartLine = false);
 
     internal readonly record struct LayoutContext(
         double BaseFontSize,
@@ -122,6 +132,30 @@ internal static class MathLayoutEngine
         return LayoutNode(node, ctx);
     }
 
+    /// <summary>
+    /// Stacks the lines of a formula like the lines of the text it's in, whose font rises to
+    /// <paramref name="textAscent"/> and drops to <paramref name="textDescent"/>, with a little space between tall ones.
+    /// The last line has a side of its own, so that it can end next to the text after it.
+    /// </summary>
+    public static MathBox StackLines(
+        IReadOnlyList<MathBox> lines,
+        double width,
+        double textAscent,
+        double textDescent,
+        bool alignRight,
+        bool alignLastRight) =>
+        new LinesMathBox(lines, width, textAscent, textDescent, alignRight, alignLastRight);
+
+    /// <summary>Lays out a formula's LaTeX itself, over as many lines as <paramref name="width"/> takes.</summary>
+    public static MathBox LayoutSource(string latex, double fontSize, IBrush foreground, double width) =>
+        new SourceMathBox(new TextLayout(
+            latex.ReplaceLineEndings(" "),
+            new Typeface(MathMonoFont),
+            fontSize,
+            foreground,
+            textWrapping: TextWrapping.Wrap,
+            maxWidth: width));
+
     private static MathBox LayoutNode(MathNode node, LayoutContext ctx) => node switch
     {
         MathRowNode row => LayoutRow(row, ctx),
@@ -150,7 +184,7 @@ internal static class MathLayoutEngine
         if (row.Children.Count == 1)
             return LayoutNode(row.Children[0], ctx);
 
-        var items = new List<(MathBox Box, double X)>(row.Children.Count);
+        var items = new List<RowItem>(row.Children.Count);
         double cursorX = 0;
         double maxAscent = 0;
         double maxDescent = 0;
@@ -186,7 +220,9 @@ internal static class MathLayoutEngine
                 continue;
             }
 
-            items.Add((box, cursorX));
+            // Where TeX ends a line of inline math: after a binary operator or a relation, but not between two relations
+            bool canStartLine = prevKind is MathAtomKind.BinaryOp or MathAtomKind.Relation && kind != MathAtomKind.Relation;
+            items.Add(new RowItem(box, cursorX, canStartLine));
             cursorX += box.Width;
             if (box.Ascent > maxAscent) maxAscent = box.Ascent;
             if (box.Descent > maxDescent) maxDescent = box.Descent;
@@ -525,23 +561,23 @@ internal static class MathLayoutEngine
         MathBox? leftBox = leftDelim != "." ? CreateScaledDelimiterBox(leftDelim, delimAscent, delimDescent, ctx) : null;
         MathBox? rightBox = rightDelim != "." ? CreateScaledDelimiterBox(rightDelim, delimAscent, delimDescent, ctx) : null;
 
-        var items = new List<(MathBox Box, double X)>(3);
+        var items = new List<RowItem>(3);
         double x = 0;
         double pad = fs * 0.06;
 
         if (leftBox is not null)
         {
-            items.Add((leftBox, x));
+            items.Add(new RowItem(leftBox, x));
             x += leftBox.Width + pad;
         }
 
-        items.Add((content, x));
+        items.Add(new RowItem(content, x));
         x += content.Width;
 
         if (rightBox is not null)
         {
             x += pad;
-            items.Add((rightBox, x));
+            items.Add(new RowItem(rightBox, x));
             x += rightBox.Width;
         }
 
@@ -1070,9 +1106,9 @@ internal static class MathLayoutEngine
 
     private sealed class HorizontalMathBox : MathBox
     {
-        private readonly IReadOnlyList<(MathBox Box, double X)> _items;
+        private readonly IReadOnlyList<RowItem> _items;
 
-        public HorizontalMathBox(IReadOnlyList<(MathBox Box, double X)> items, double width, double ascent, double descent)
+        public HorizontalMathBox(IReadOnlyList<RowItem> items, double width, double ascent, double descent)
         {
             _items = items;
             Width = width;
@@ -1084,10 +1120,132 @@ internal static class MathLayoutEngine
         {
             for (int i = 0; i < _items.Count; i++)
             {
-                var (box, x) = _items[i];
+                var (box, x, _) = _items[i];
                 box.Draw(ctx, originX + x, baselineY);
             }
         }
+
+        public override IReadOnlyList<MathBox> BreakLines(double width)
+        {
+            var items = new List<RowItem>();
+            AddItemsTo(items, 0, canStartLine: false);
+
+            // Lines fill up from the last one, so the short line comes first: the text after the formula follows a
+            // full line, and never a lone last term.
+            var lines = new List<MathBox>();
+            for (int end = items.Count; end > 0;)
+            {
+                int start = end;
+                double right = 0;
+                for (int i = end - 1; i >= 0; i--)
+                {
+                    var (box, x, canStartLine) = items[i];
+                    right = Math.Max(right, x + box.Width);
+                    if (i > 0 && !canStartLine)
+                        continue;
+                    if (start < end && right - x > width)
+                        break;
+                    start = i;
+                }
+
+                lines.Insert(0, CreateLine(items.GetRange(start, end - start)));
+                end = start;
+            }
+
+            return lines;
+        }
+
+        /// <summary>Adds the row's items, and those of the rows inside it: colours, styles, braces and delimiters.</summary>
+        private void AddItemsTo(List<RowItem> items, double offset, bool canStartLine)
+        {
+            for (int i = 0; i < _items.Count; i++)
+            {
+                var item = _items[i];
+                bool startsLine = i == 0 ? canStartLine : item.CanStartLine;
+                if (item.Box is HorizontalMathBox row)
+                    row.AddItemsTo(items, offset + item.X, startsLine);
+                else
+                    items.Add(new RowItem(item.Box, offset + item.X, startsLine));
+            }
+        }
+
+        private static HorizontalMathBox CreateLine(List<RowItem> items)
+        {
+            double left = items[0].X;
+            double width = 0, ascent = 0, descent = 0;
+            for (int i = 0; i < items.Count; i++)
+            {
+                var (box, x, _) = items[i];
+                items[i] = new RowItem(box, x - left);
+                width = Math.Max(width, x - left + box.Width);
+                ascent = Math.Max(ascent, box.Ascent);
+                descent = Math.Max(descent, box.Descent);
+            }
+
+            return new HorizontalMathBox(items, width, ascent, descent);
+        }
+    }
+
+    /// <summary>A formula over several lines. Its baseline is the last line's, which the text after it continues.</summary>
+    private sealed class LinesMathBox : MathBox
+    {
+        private readonly (MathBox Line, double X, double Rise)[] _lines;
+
+        public LinesMathBox(
+            IReadOnlyList<MathBox> lines,
+            double width,
+            double textAscent,
+            double textDescent,
+            bool alignRight,
+            bool alignLastRight)
+        {
+            _lines = new (MathBox, double, double)[lines.Count];
+            Width = width;
+            Descent = lines[^1].Descent;
+            double tallLineGap = (textAscent + textDescent) * 0.1;
+            double rise = 0;
+            for (int i = lines.Count - 1; i >= 0; i--)
+            {
+                var line = lines[i];
+                bool isLast = i == lines.Count - 1;
+                if (!isLast)
+                {
+                    var below = lines[i + 1];
+                    rise += Math.Max(
+                        Math.Max(textAscent, below.Ascent) + Math.Max(textDescent, line.Descent),
+                        below.Ascent + tallLineGap + line.Descent);
+                }
+
+                bool atRight = isLast ? alignLastRight : alignRight;
+                _lines[i] = (line, atRight ? width - line.Width : 0, rise);
+            }
+
+            Ascent = rise + Math.Max(textAscent, lines[0].Ascent);
+        }
+
+        public override void Draw(DrawingContext ctx, double originX, double baselineY)
+        {
+            foreach (var (line, x, rise) in _lines)
+                line.Draw(ctx, originX + x, baselineY - rise);
+        }
+    }
+
+    /// <summary>LaTeX shown as written, on lines whose last baseline is the box's.</summary>
+    private sealed class SourceMathBox : MathBox
+    {
+        private readonly TextLayout _source;
+
+        public SourceMathBox(TextLayout source)
+        {
+            _source = source;
+            var lastLine = source.TextLines[^1];
+            Width = source.Width;
+            Ascent = source.Height - lastLine.Height + lastLine.Baseline;
+            Descent = lastLine.Height - lastLine.Baseline;
+        }
+
+        public override void Draw(DrawingContext ctx, double originX, double baselineY) =>
+            _source.Draw(ctx, new Point(originX, baselineY - Ascent));
     }
 
     private sealed class ScriptMathBox : MathBox
