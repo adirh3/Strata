@@ -609,14 +609,45 @@ public sealed class StrataTextSelectionTouchTests(AvaloniaFixture fixture)
             var (window, _, blocks) = await ShowAsync();
             try
             {
-                var point = At(blocks[1], "clearly");
-                blocks[1].RaiseEvent(new ContextRequestedEventArgs(new PointerEventArgs(
-                    InputElement.PointerReleasedEvent, blocks[1], NewMouse(), window, WindowPoint(blocks[1], point), 0,
-                    new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.RightButtonReleased), KeyModifiers.None)));
-                Dispatcher.UIThread.RunJobs();
+                RightClick(window, blocks[1], At(blocks[1], "clearly"));
 
                 Assert.Equal("clearly", StrataTextSelection.GetTouchSelectionText());
                 Assert.True(StrataTextSelection.GetTouchSelectionLayer()!.IsBarShown);
+            }
+            finally
+            {
+                StrataTextSelection.ClearTouchSelection();
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task ARightClick_KeepsTheFormulasSelectAllTook_NotTheOnesThatCameSince()
+    {
+        await fixture.Dispatch(async () =>
+        {
+            const string source = "$$a$$\n\nResult\n\n$$x^2$$";
+            var markdown = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 };
+            var host = new Border { Margin = new Thickness(16), Child = markdown };
+            StrataTextSelection.SetIsSelectionScope(host, true);
+            StrataTextSelection.SetIsLongPressSelectionEnabled(host, true);
+            var window = ShowWindow(host);
+            try
+            {
+                var block = await WaitForBlockAsync(markdown);
+                window.UpdateLayout();
+                StrataTextSelection.SelectAll(host);
+                markdown.Markdown += "\n\n$$y$$";
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                RightClick(window, block, At(block, "Result"));
+                Assert.Equal(source, StrataTextSelection.GetTouchSelectionText());
+
+                var layer = StrataTextSelection.GetTouchSelectionLayer()!;
+                Click(layer.BarButtons.Single(button => Label(button) == "Select All"));
+                Assert.Equal(source + "\n\n$$y$$", StrataTextSelection.GetTouchSelectionText());
             }
             finally
             {
@@ -829,6 +860,14 @@ public sealed class StrataTextSelectionTouchTests(AvaloniaFixture fixture)
 
     private static void PressOn(Interactive target, Window window, IPointer pointer, Point windowPoint) =>
         target.RaiseEvent(new PointerPressedEventArgs(target, pointer, window, windowPoint, 0, Down, KeyModifiers.None, 1));
+
+    private static void RightClick(Window window, SelectableTextBlock block, Point point)
+    {
+        block.RaiseEvent(new ContextRequestedEventArgs(new PointerEventArgs(
+            InputElement.PointerReleasedEvent, block, NewMouse(), window, WindowPoint(block, point), 0,
+            new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.RightButtonReleased), KeyModifiers.None)));
+        Dispatcher.UIThread.RunJobs();
+    }
 
     private static void Tap(Window window, SelectableTextBlock block, Point point)
     {

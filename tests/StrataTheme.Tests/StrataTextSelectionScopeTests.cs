@@ -625,6 +625,36 @@ public sealed class StrataTextSelectionScopeTests(AvaloniaFixture fixture)
     }
 
     [Fact]
+    public async Task Drag_GoesOnIntoTextThatCameSince_AsInAReplyStillBeingWritten()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown
+            {
+                Markdown = "Result:\n\n$$x^2$$\n\nso it holds",
+                IsInline = true,
+                StreamingRebuildThrottleMs = 0
+            };
+            var window = Show(markdown);
+            try
+            {
+                var texts = markdown.GetVisualDescendants().OfType<SelectableTextBlock>().ToList();
+                var pointer = Press(window, texts[0], 3);
+                Move(window, pointer, texts[0], PointAt(window, texts[1], 5));
+
+                markdown.Markdown += "\n\n$$b$$\n\nfor every one.";
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var added = markdown.GetVisualDescendants().OfType<SelectableTextBlock>().Last();
+                Move(window, pointer, texts[0], PointAt(window, added, 9));
+                Release(window, pointer, texts[0], PointAt(window, added, 9));
+                AssertSelected(markdown, "ult:\n\n$$x^2$$\n\nso it holds\n\n$$b$$\n\nfor every");
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
     public async Task Formulas_AreSelectedAcrossMessages_ButStayOutOfTheirNeighbours()
     {
         await fixture.Dispatch(() =>
@@ -821,16 +851,25 @@ public sealed class StrataTextSelectionScopeTests(AvaloniaFixture fixture)
 
     private static void Drag(Window window, SelectableTextBlock from, int start, SelectableTextBlock to, int end)
     {
-        from.Focus();
-        var pointer = NewPointer();
-        from.RaiseEvent(new PointerPressedEventArgs(from, pointer, window, PointAt(window, from, start), 0,
-            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
-            KeyModifiers.None));
-        from.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, from, pointer, window, PointAt(window, to, end), 1,
-            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other),
-            KeyModifiers.None));
+        var pointer = Press(window, from, start);
+        Move(window, pointer, from, PointAt(window, to, end));
         Release(window, pointer, from, PointAt(window, to, end));
     }
+
+    private static IPointer Press(Window window, SelectableTextBlock text, int index)
+    {
+        text.Focus();
+        var pointer = NewPointer();
+        text.RaiseEvent(new PointerPressedEventArgs(text, pointer, window, PointAt(window, text, index), 0,
+            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
+            KeyModifiers.None));
+        return pointer;
+    }
+
+    private static void Move(Window window, IPointer pointer, SelectableTextBlock source, Point position) =>
+        source.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, source, pointer, window, position, 1,
+            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other),
+            KeyModifiers.None));
 
     private static void Release(Window window, IPointer pointer, SelectableTextBlock source, Point position)
     {

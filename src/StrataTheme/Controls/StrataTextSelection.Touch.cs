@@ -370,9 +370,9 @@ public sealed partial class StrataTextSelection
         private IDisposable? _copiedEnd;
         private bool _ended;
 
-        // Select all chose everything, so the formulas around the words come along and a document shown in parts copies
-        // whole; moving an end lets that go.
-        private bool _selectsDocument;
+        // What Select all took, so the formulas around the words come along and a document shown in parts copies whole;
+        // moving an end lets that go.
+        private List<Control>? _all;
 
         public static TouchSession? Active { get; private set; }
 
@@ -451,8 +451,15 @@ public sealed partial class StrataTextSelection
                     .ToList();
                 if (points.Count > 0)
                 {
-                    session._selectsDocument = selected[0].AllOf is { } all
-                                               && (ReferenceEquals(all, root) || all.IsVisualAncestorOf(root));
+                    if (selected[0] is { AllOf: { } all, Content: { } taken }
+                        && (ReferenceEquals(all, root) || all.IsVisualAncestorOf(root)))
+                    {
+                        // A formula that came since, as in a reply still being written, wasn't selected.
+                        var first = session._content.FindIndex(taken.Contains);
+                        var last = session._content.FindLastIndex(taken.Contains);
+                        session._all = session._content[first..(last + 1)];
+                    }
+
                     // The mouse's selection hands its words over: the touch selection holds them now.
                     ClearSelection(root);
                     session.Start(points.Min(), points.Max());
@@ -473,7 +480,7 @@ public sealed partial class StrataTextSelection
             if (end <= new TextPoint(0, 0))
                 return false;
 
-            session._selectsDocument = true;
+            session._all = session._content;
             session.Start(new TextPoint(0, 0), end);
             return true;
         }
@@ -564,7 +571,7 @@ public sealed partial class StrataTextSelection
                 var from = index == start.Block ? start.Offset : 0;
                 var to = index == end.Block ? end.Offset : TouchTextLength(block);
                 if (to > from)
-                    yield return new TextRange(block, from, to) { AllOf = _selectsDocument ? _root : null, Content = _content };
+                    yield return new TextRange(block, from, to) { AllOf = _all is null ? null : _root, Content = _all ?? _content };
             }
         }
 
@@ -647,7 +654,8 @@ public sealed partial class StrataTextSelection
 
             var (start, end) = Ordered();
             // Dragging over every word still leaves out a formula before or after them.
-            var leavesFormula = !_selectsDocument && (_content[0] is StrataMath || _content[^1] is StrataMath);
+            var leavesFormula = _all?.Count != _content.Count
+                                && (_content[0] is StrataMath || _content[^1] is StrataMath);
             if (leavesFormula || start != new TextPoint(0, 0) || end != EndOfText())
                 actions.Add(new(labels["selectAllText"], StrataIcons.SelectAll, SelectAll));
             _overlay.BuildBar(actions);
@@ -665,7 +673,7 @@ public sealed partial class StrataTextSelection
         {
             _first = new TextPoint(0, 0);
             _second = EndOfText();
-            _selectsDocument = true;
+            _all = _content;
             Paint();
             RebuildBar();
             Place();
@@ -710,7 +718,7 @@ public sealed partial class StrataTextSelection
         {
             var isMarkdown = ranges.Any(static range => range.Block.FindAncestorOfType<StrataMarkdown>() is not null);
             var document = GetTouchDocumentText(_root);
-            if (_selectsDocument && document is not null)
+            if (_all is not null && document is not null)
                 return isMarkdown ? MarkdownClipboardFormatter.ToPlainText(document) : document;
             if (isMarkdown)
                 return MarkdownClipboardFormatter.ToPlainText(
@@ -1120,7 +1128,7 @@ public sealed partial class StrataTextSelection
             }
 
             if ((_first, _second) != before)
-                _selectsDocument = false;
+                _all = null;
             Paint();
             Place();
         }
