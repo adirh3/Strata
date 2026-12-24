@@ -102,10 +102,20 @@ public class ChatClipboardDataTests
     [Theory]
     [InlineData(@"$\alpha$ in C:\Temp", @"$\alpha$ in C:\Temp")]
     [InlineData(@"\\server or a\|b", @"\\\server or a\\\|b")]
+    [InlineData(@"$\begin{matrix} |x| \\ y \end{matrix}$ on \\server", @"$\begin{matrix} \|x\| \\ y \end{matrix}$ on \\\server")]
     public void EscapeTableCell_DoublesOnlyABackslashThatWouldEscape(string cell, string escaped)
     {
         Assert.Equal(escaped, MarkdownClipboardFormatter.EscapeTableCell(cell));
         Assert.Equal([cell], MarkdownParser.TrimCells(MarkdownParser.SplitTableCells($"| {escaped} |")));
+    }
+
+    [Fact]
+    public void EscapeTableCell_KeepsTheDoubleBarsOfANorm()
+    {
+        var escaped = MarkdownClipboardFormatter.EscapeTableCell(@"$\|x\|_2$");
+
+        Assert.Equal(@"$\Vert x\Vert_2$", escaped);
+        Assert.Equal([escaped], MarkdownParser.TrimCells(MarkdownParser.SplitTableCells($"| {escaped} |")));
     }
 
     [Fact]

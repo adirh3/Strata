@@ -979,43 +979,53 @@ public sealed class MarkdownParser
         }
 
         var cells = new List<string>();
-        var cell = new StringBuilder();
-        var inCode = false;
+        var cellStart = 0;
         for (var index = 0; index < trimmed.Length; index++)
         {
-            var character = trimmed[index];
-            if (character == '\\' && index + 1 < trimmed.Length)
+            if (trimmed[index] == '\\')
             {
-                var next = trimmed[index + 1];
-                if (next == '|' || next == '\\' && !inCode)
-                {
-                    cell.Append(next);
-                    index++;
-                    continue;
-                }
-                if (next == '\\')
-                {
-                    cell.Append('\\').Append('\\');
-                    index++;
-                    continue;
-                }
+                index++;
             }
-            if (character == '|')
+            else if (trimmed[index] == '|')
             {
-                cells.Add(cell.ToString());
-                cell.Clear();
-                inCode = false;
-            }
-            else
-            {
-                if (character == '`' && (inCode || index == 0 || trimmed[index - 1] != '\\'))
-                    inCode = !inCode;
-                cell.Append(character);
+                cells.Add(UnescapeTableCell(trimmed.AsSpan(cellStart..index)));
+                cellStart = index + 1;
             }
         }
-        if (cell.Length > 0 || trimmed.Length == 0 || trimmed[^1] != '|')
-            cells.Add(cell.ToString());
+        if (cellStart < trimmed.Length)
+            cells.Add(UnescapeTableCell(trimmed.AsSpan(cellStart)));
         return cells.ToArray();
+    }
+
+    /// <summary>
+    /// Takes the backslash off an escaped pipe, and off an escaped backslash in words. Code is literal, and in a
+    /// formula two backslashes start a new row.
+    /// </summary>
+    private static string UnescapeTableCell(ReadOnlySpan<char> cell)
+    {
+        var result = new StringBuilder(cell.Length);
+        var inCode = false;
+        var formulaEnd = 0;
+        for (var index = 0; index < cell.Length; index++)
+        {
+            var character = cell[index];
+            if (!inCode && index >= formulaEnd && MathDelimiterParser.TryFindInlineMath(cell, index, out var end, out _, out _))
+                formulaEnd = end;
+
+            if (character == '\\' && index + 1 < cell.Length && cell[index + 1] is '|' or '\\')
+            {
+                index++;
+                if (cell[index] == '\\' && (inCode || index < formulaEnd))
+                    result.Append('\\');
+                result.Append(cell[index]);
+                continue;
+            }
+
+            if (character == '`' && (inCode || index == 0 || cell[index - 1] != '\\'))
+                inCode = !inCode;
+            result.Append(character);
+        }
+        return result.ToString();
     }
 
     /// <summary>Trims each cell string in-place, avoiding LINQ Select/ToArray allocation.</summary>

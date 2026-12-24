@@ -299,6 +299,13 @@ internal static partial class MarkdownClipboardFormatter
         var inCode = false;
         for (var index = 0; index < normalized.Length; index++)
         {
+            if (!inCode && MathDelimiterParser.TryFindInlineMath(normalized, index, out var formulaEnd, out _, out _))
+            {
+                result.Append(EscapeFormulaBars(normalized[index..formulaEnd]));
+                index = formulaEnd - 1;
+                continue;
+            }
+
             var character = normalized[index];
             if (character == '`' && (inCode || index == 0 || normalized[index - 1] != '\\'))
                 inCode = !inCode;
@@ -312,4 +319,16 @@ internal static partial class MarkdownClipboardFormatter
         }
         return result.ToString();
     }
+
+    /// <summary>
+    /// Escapes the bars of a formula in a table cell. The double bar <c>\|</c> would read as a single one there,
+    /// so it's written with its other name.
+    /// </summary>
+    private static string EscapeFormulaBars(string formula) =>
+        Regex.Replace(formula, @"\\\\|\\\|(?<letter>[A-Za-z])?|\|", match => match.Value switch
+        {
+            @"\\" => match.Value,
+            "|" => @"\|",
+            _ => match.Groups["letter"] is { Success: true } letter ? @"\Vert " + letter.Value : @"\Vert"
+        });
 }
