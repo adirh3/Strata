@@ -773,6 +773,28 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     }
 
     [Fact]
+    public async Task InlineMath_FractionOfLowDigits_StaysLevelWithItsText()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown(@"$x$ and $x\frac{3}{4}$", ThemeVariant.Light);
+            try
+            {
+                // The bottom of a formula's control sits on the text's baseline
+                var heights = md.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>()
+                    .Select(formula => formula.Bounds.Height - Drawn(formula)[0].Area.Bottom)
+                    .ToList();
+                Assert.Equal(2, heights.Count);
+                Assert.Equal(heights[0], heights[1], 3);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
     public async Task StrataMarkdown_CurrencyAndInlineCode_DoNotCreateInlineMathContainers()
     {
         await fixture.Dispatch(() =>
@@ -1016,6 +1038,18 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     }
 
     [Fact]
+    public async Task MathLayoutEngine_GroupStartingWithASign_KeepsTheSpaceAfterIt()
+    {
+        await fixture.Dispatch(() => Assert.Equal(Laid("-a + b = c").Width, Laid("{-a + b} = c").Width, 3));
+    }
+
+    [Fact]
+    public async Task MathLayoutEngine_DigitThatHangsBelowTheLine_KeepsClearOfTheFractionBar()
+    {
+        await fixture.Dispatch(() => Assert.True(Laid(@"\frac{3}{2}").Ascent > Laid(@"\frac{1}{2}").Ascent));
+    }
+
+    [Fact]
     public async Task MathLayoutEngine_ComplexExpressions_MeasureAndRenderToBitmapWithoutErrors()
     {
         await fixture.Dispatch(() =>
@@ -1045,6 +1079,36 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
                 }
             }
         });
+    }
+
+    private static MathLayoutEngine.MathBox Laid(string latex) => MathLayoutEngine.Layout(
+        MathParser.Parse(latex), 14, displayMode: false, Brushes.Black, FontFamily.Default);
+
+    internal static List<(string Text, Rect Area)> Drawn(StrataMath.InlineMathCanvas formula) => Drawn(formula.Render);
+
+    /// <summary>What a formula draws, in drawing order: each piece of text with the area it takes.</summary>
+    private static List<(string Text, Rect Area)> Drawn(Action<DrawingContext> draw)
+    {
+        var drawing = new DrawingGroup();
+        using (var context = drawing.Open())
+            draw(context);
+
+        var drawn = new List<(string Text, Rect Area)>();
+        Collect(drawing, Matrix.Identity);
+        return drawn;
+
+        void Collect(Drawing part, Matrix transform)
+        {
+            if (part is GlyphRunDrawing { GlyphRun: { } glyphs })
+            {
+                drawn.Add((glyphs.Characters.ToString(), glyphs.Bounds.TransformToAABB(transform)));
+            }
+            else if (part is DrawingGroup group)
+            {
+                foreach (var child in group.Children)
+                    Collect(child, (group.Transform?.Value ?? Matrix.Identity) * transform);
+            }
+        }
     }
 
     private static (Window Window, StrataMarkdown Markdown) CreateHostedMarkdown(string markdown, ThemeVariant theme)

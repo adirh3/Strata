@@ -423,7 +423,7 @@ public class StrataMath : TemplatedControl
             // descenders (letters, subscripts, inline fractions) extend naturally into that zone
             // keeps the math baseline dead-level with surrounding prose; only unusually deep inline
             // boxes (e.g. inline matrices) reserve extra height so they never collide with the next line.
-            double maxNaturalDescent = Math.Max(5.5, _fontSize * 0.45);
+            double maxNaturalDescent = Math.Max(6.9, _fontSize * 0.55);
             double extraDescent = Math.Max(0, box.Descent - maxNaturalDescent);
             double ascentHeight = Math.Ceiling(box.Ascent + topPad);
             double height = Math.Max(Math.Ceiling(_fontSize * 0.85), ascentHeight + extraDescent);

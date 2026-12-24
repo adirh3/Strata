@@ -191,7 +191,9 @@ internal static class MathLayoutEngine
             if (box.Ascent > maxAscent) maxAscent = box.Ascent;
             if (box.Descent > maxDescent) maxDescent = box.Descent;
 
-            prevKind = isUnarySign ? MathAtomKind.Open : GetTrailingAtomKind(child);
+            // Nothing separates a sign from its number, but a group that starts with one ends like any other
+            var trailingKind = GetTrailingAtomKind(child);
+            prevKind = isUnarySign && trailingKind == MathAtomKind.BinaryOp ? MathAtomKind.Open : trailingKind;
         }
 
         return new HorizontalMathBox(items, Math.Max(0, cursorX), maxAscent, maxDescent);
@@ -890,6 +892,8 @@ internal static class MathLayoutEngine
             if (char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c))
             {
                 ascRatio = Math.Max(ascRatio, 0.74);
+                if (c is '3' or '4' or '5' or '7' or '9') // Georgia's drop below the line
+                    descRatio = Math.Max(descRatio, 0.18);
             }
             else if (c is 'b' or 'd' or 'f' or 'h' or 'k' or 'l' or 't'
                      or '\u03B2' or '\u03B4' or '\u03B8' or '\u03BB' or '\u03BE' or '\u03B6'
