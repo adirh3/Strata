@@ -42,6 +42,7 @@ public class StrataThink : TemplatedControl
     private Border? _contentHost;
     private TapReleaseHandler? _headerTap;
     private TapReleaseHandler? _pillTap;
+    private TouchOpening? _touchOpening;
     private Control? _headerRow;
     private Control? _sizeParent;
     private Transitions? _savedPillTransitions;
@@ -222,7 +223,7 @@ public class StrataThink : TemplatedControl
             _header.PointerPressed += OnHeaderPointerPressed;
         if (_pill is not null)
             _pill.PointerPressed += OnPillPointerPressed;
-        _headerTap = _header is null ? null : new TapReleaseHandler(_header, ActivateHeader, fingersOnly: true);
+        _headerTap = _header is null ? null : new TapReleaseHandler(_header, ActivateByFinger, fingersOnly: true);
         _pillTap = _pill is null ? null : new TapReleaseHandler(_pill, OpenFromPill, fingersOnly: true);
 
         if (_pill is not null && !UsesCardWidth)
@@ -321,7 +322,16 @@ public class StrataThink : TemplatedControl
     private void OpenFromPill()
     {
         if (!IsExpanded)
-            ActivateHeader();
+            ActivateByFinger();
+    }
+
+    private void ActivateByFinger()
+    {
+        var wasExpanded = IsExpanded;
+        ActivateHeader();
+        // In a chat the card opens where it is; revealing it whole could carry its header away.
+        if (IsExpanded != wasExpanded && TouchOpening.Begin(ref _touchOpening, this, IsExpanded))
+            CancelExpandedReveal();
     }
 
     private void ActivateHeader()
@@ -425,6 +435,7 @@ public class StrataThink : TemplatedControl
     private void OnIsExpandedChanged()
     {
         CancelExpandedReveal();
+        TouchOpening.End(ref _touchOpening);
 
         if (!IsExpanded)
         {

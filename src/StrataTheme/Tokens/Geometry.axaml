@@ -61,14 +61,20 @@
   <x:Double x:Key="Size.WorkRowChevron">11</x:Double>
   <!-- Around a row's opened details: from the left, the row's padding, its icon and the gap after it. -->
   <Thickness x:Key="Padding.WorkRowDetail">29,0,8,8</Thickness>
+  <Thickness x:Key="Padding.WorkRowNote">29,2,0,2</Thickness>
   <!-- Rows of a card that aren't steps: one at work now, one of a plan, a changed file. -->
   <x:Double x:Key="Size.WorkPreviewRow">30</x:Double>
   <x:Double x:Key="Size.WorkPlanStep">31</x:Double>
+  <x:Double x:Key="Size.WorkPlanRing">12</x:Double>
   <x:Double x:Key="Size.WorkFileRow">30</x:Double>
   <!-- How tall a card's steps, folded work and an opened thought grow before they scroll by themselves. An app
        for touch leaves them unbounded, so they scroll with the page. -->
   <x:Double x:Key="Size.WorkListHeight">420</x:Double>
   <x:Double x:Key="Size.WorkThoughtHeight">240</x:Double>
+  <x:Double x:Key="Size.WorkConsoleHeight">260</x:Double>
+  <!-- How far a step's details, and a command with its console, open. They grow into it, so it is always a number. -->
+  <x:Double x:Key="Size.WorkStepHeight">600</x:Double>
+  <x:Double x:Key="Size.WorkCommandHeight">680</x:Double>
   <CornerRadius x:Key="Radius.WorkSummary">14</CornerRadius>
   <Thickness x:Key="Padding.WorkSummary">8,5,10,5</Thickness>
   <!-- The hairline under the summary's icon, and the folded work hanging from it. -->

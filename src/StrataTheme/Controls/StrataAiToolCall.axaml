@@ -172,7 +172,7 @@
         </Style>
         <Style Selector="^:expanded:has-params /template/ Border#PART_Detail, ^:expanded:has-info /template/ Border#PART_Detail">
           <Setter Property="IsVisible" Value="True" />
-          <Setter Property="MaxHeight" Value="600" />
+          <Setter Property="MaxHeight" Value="{DynamicResource Size.WorkStepHeight}" />
           <Setter Property="Opacity" Value="1" />
           <Setter Property="RenderTransform" Value="translateY(0) scaleY(1)" />
         </Style>

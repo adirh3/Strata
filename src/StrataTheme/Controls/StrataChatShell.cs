@@ -1043,6 +1043,27 @@ public class StrataChatShell : TemplatedControl
         return true;
     }
 
+    /// <summary>
+    /// Scrolls down until <paramref name="row"/> shows whole or its top rests on the reading line. It isn't the
+    /// reader's scroll, so what the chat follows stays as it was.
+    /// </summary>
+    internal void RevealFromTop(Control row)
+    {
+        if (_scrollViewer is not { } scroller || row.TranslatePoint(default, scroller) is not { } top)
+            return;
+
+        var bottom = top.Y + row.Bounds.Height;
+        // A list that scrolls by itself shows no more of the row than fits it, wherever the chat is.
+        foreach (var list in row.GetVisualAncestors().TakeWhile(ancestor => ancestor != scroller).OfType<ScrollViewer>())
+            if (list.TranslatePoint(new Point(0, list.Bounds.Height), scroller) is { } end)
+                bottom = Math.Min(bottom, end.Y);
+
+        var hidden = bottom + Math.Max(0, ReadingLineGap) - (scroller.Viewport.Height - _bottomChromeInset);
+        var distance = Math.Min(hidden, top.Y - ReadingLineInset);
+        if (distance > ChatScrollPolicy.FractionalEpsilon)
+            ScrollToVerticalOffset(scroller.Offset.Y + distance);
+    }
+
     internal void OnViewportInput(bool reachedEnd)
     {
         if (_isProgrammaticScroll) return;

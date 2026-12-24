@@ -17,6 +17,49 @@ public sealed class StrataTerminalPreviewOutputTests
         _fixture = fixture;
     }
 
+    /// <summary>Unbounded, a console can't scroll to what a running command prints, so its latest lines are what shows.</summary>
+    [Fact]
+    public async Task AnUnboundedConsoleShowsARunningCommandsLatestLinesAndAllOfThemOnceItEnds()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var card = new StrataTerminalPreview
+            {
+                Command = "dotnet test",
+                Output = "one\ntwo\n",
+                IsExpanded = true,
+                MaxOutputHeight = double.PositiveInfinity,
+            };
+            var window = new Window { Width = 400, Height = 800 };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
+            {
+                Source = new Uri("avares://StrataTheme/Controls/StrataTerminalPreview.axaml"),
+            });
+            window.Content = card;
+            window.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                card.ApplyTemplate();
+                Dispatcher.UIThread.RunJobs();
+                var shown = card.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "PART_OutputText");
+                Assert.Equal("one\ntwo\n", shown.Text);
+
+                card.Output = string.Concat(Enumerable.Range(1, 40).Select(line => $"line {line}\n"));
+                Assert.Equal(
+                    "[Earlier output omitted]\n" + string.Join('\n', Enumerable.Range(29, 12).Select(line => $"line {line}")),
+                    shown.Text);
+
+                card.Status = StrataAiToolCallStatus.Completed;
+                Assert.Equal(card.Output, shown.Text);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Fact]
     public async Task AppliedTemplate_LargeOutput_RendersBoundedTailWithoutChangingOutput()
     {

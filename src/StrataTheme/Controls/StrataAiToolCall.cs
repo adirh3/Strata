@@ -51,6 +51,7 @@ public class StrataAiToolCall : TemplatedControl
 {
     private Border? _header;
     private TapReleaseHandler? _headerTap;
+    private TouchOpening? _touchOpening;
     private Border? _root;
     private StrataToolDetails? _details;
     private ContextMenu? _contextMenu;
@@ -142,7 +143,11 @@ public class StrataAiToolCall : TemplatedControl
     static StrataAiToolCall()
     {
         StatusProperty.Changed.AddClassHandler<StrataAiToolCall>((control, _) => control.UpdateState());
-        IsExpandedProperty.Changed.AddClassHandler<StrataAiToolCall>((control, _) => control.UpdateState());
+        IsExpandedProperty.Changed.AddClassHandler<StrataAiToolCall>((control, _) =>
+        {
+            TouchOpening.End(ref control._touchOpening);
+            control.UpdateState();
+        });
         InputParametersProperty.Changed.AddClassHandler<StrataAiToolCall>((control, _) => control.UpdateState());
         MoreInfoProperty.Changed.AddClassHandler<StrataAiToolCall>((control, _) => control.UpdateState());
         ProgressProperty.Changed.AddClassHandler<StrataAiToolCall>((control, _) => control.UpdateState());
@@ -297,7 +302,7 @@ public class StrataAiToolCall : TemplatedControl
 
         if (_header is not null)
             _header.PointerPressed += OnHeaderPointerPressed;
-        _headerTap = _header is null ? null : new TapReleaseHandler(_header, ActivateHeader, fingersOnly: true);
+        _headerTap = _header is null ? null : new TapReleaseHandler(_header, ActivateByFinger, fingersOnly: true);
 
         AttachContextMenu();
 
@@ -357,6 +362,15 @@ public class StrataAiToolCall : TemplatedControl
             IsExpanded = false;
             e.Handled = true;
         }
+    }
+
+    private void ActivateByFinger()
+    {
+        var wasExpanded = IsExpanded;
+        ActivateHeader();
+        // A step that holds nothing opens onto nothing.
+        if (IsExpanded != wasExpanded && (PseudoClasses.Contains(":has-params") || PseudoClasses.Contains(":has-info")))
+            TouchOpening.Begin(ref _touchOpening, this, IsExpanded);
     }
 
     private void ActivateHeader()

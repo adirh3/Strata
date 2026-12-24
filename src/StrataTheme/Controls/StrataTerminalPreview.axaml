@@ -23,6 +23,7 @@
         <Setter Property="Focusable" Value="True" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="VerticalAlignment" Value="Top" />
+        <Setter Property="MaxOutputHeight" Value="{DynamicResource Size.WorkConsoleHeight}" />
         <Setter Property="Template">
           <ControlTemplate>
             <!-- A row like any other step, with the command beside its name, that opens onto its console. -->
@@ -147,7 +148,7 @@
                                   IsVisible="False"
                                   HorizontalScrollBarVisibility="Disabled"
                                   VerticalScrollBarVisibility="Auto"
-                                  MaxHeight="260">
+                                  MaxHeight="{TemplateBinding MaxOutputHeight}">
                       <TextBlock Name="PART_OutputText"
                                  FontFamily="{DynamicResource Font.FamilyMono}"
                                  FontSize="{DynamicResource Font.SizeWorkSmall}"
@@ -185,7 +186,7 @@
         </Style>
         <Style Selector="^:expanded /template/ Border#PART_TerminalBody">
           <Setter Property="IsVisible" Value="True" />
-          <Setter Property="MaxHeight" Value="680" />
+          <Setter Property="MaxHeight" Value="{DynamicResource Size.WorkCommandHeight}" />
           <Setter Property="Opacity" Value="1" />
           <Setter Property="RenderTransform" Value="translateY(0) scaleY(1)" />
         </Style>
