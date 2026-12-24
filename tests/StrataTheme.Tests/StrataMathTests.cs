@@ -416,12 +416,17 @@ public class StrataMathUnitTests
     // Only a fence as long as the one that opened the code ends it.
     [InlineData("````markdown\n```latex\n$$x^2$$\n```\n````\n# After", "CodeBlock(```latex⏎$$x^2$$⏎```) Heading(After)")]
     [InlineData("~~~text\n$$x^2$$\n\n```\n$$y^2$$\n~~~\n# After", "CodeBlock($$x^2$$⏎⏎```⏎$$y^2$$) Heading(After)")]
+    [InlineData("- Run\n   ~~~sh\n   ls\n   ~~~\n- Then", "Bullet(Run) CodeBlock(   ls) Bullet(Then)")]
+    // Python and compilers underline code with tildes, further from the margin.
+    [InlineData("  File \"a.py\"\n    x = c[\"a\"] + 1\n        ~^^^^^\n\t~~~~\n    ~~~~\nKeyError\n# Why?",
+        "Paragraph(File \"a.py\"⏎    x = c[\"a\"] + 1⏎        ~^^^^^⏎\t~~~~⏎    ~~~~⏎KeyError) Heading(Why?)")]
     // The first delimiter decides, so a block never runs on to a later one across the answer.
     [InlineData("$$\nx = 1\n$$ where x is real.\n\nThen:\n\n$$\ny = 2\n$$",
         "Paragraph($$⏎x = 1⏎$$ where x is real.) Paragraph(Then:) Math(y = 2)")]
     [InlineData("\\[\nx = 1\n\\].\n\n\\[\ny = 2\n\\]", "Paragraph(\\[⏎x = 1⏎\\].) Math(y = 2)")]
     [InlineData("$$\nOne tier up:\n\n$$$\n\n$$\ny = 2\n$$", "Paragraph($$⏎One tier up:) Paragraph($$$) Math(y = 2)")]
     [InlineData("\\[\nx = 1\n\n\\[\ny = 2\n\\]", "Paragraph(\\[⏎x = 1) Math(y = 2)")]
+    [InlineData("$$\nx = 1\n \ny = 2", "Paragraph($$⏎x = 1) Paragraph(y = 2)")]
     [InlineData("\\[\na \\\\[2pt]\nb\n\\]", "Math(a \\\\[2pt]⏎b)")]
     // Words between price signs stay words, formulas may spell their terms out.
     [InlineData("$$ Great deal $$", "Paragraph($$ Great deal $$)")]
@@ -435,6 +440,9 @@ public class StrataMathUnitTests
     [InlineData("$$\nx = 5\\$$$", "Math(x = 5\\$)")]
     // A formula inside a paragraph keeps its lines together, whatever they look like.
     [InlineData("$$\nx = a\n+ c\n$$, where x is real.\n- After", "Paragraph($$⏎x = a⏎+ c⏎$$, where x is real.) Bullet(After)")]
+    [InlineData("So $$x = a\n- b$$ holds.", "Paragraph(So $$x = a⏎- b$$ holds.)")]
+    [InlineData("Budget $$\n- a\n- b$$", "Paragraph(Budget $$) Bullet(a) Bullet(b$$)")]
+    [InlineData("With x = 1 $$\n---\ny = 2 $$", "Paragraph(With x = 1 $$) HorizontalRule() Paragraph(y = 2 $$)")]
     [InlineData("The result is $$\nx = 1\n$$\nwhere y = 2", "Paragraph(The result is $$⏎x = 1⏎$$⏎where y = 2)")]
     [InlineData("Between $5\n- first\n- and $6", "Paragraph(Between $5) Bullet(first) Bullet(and $6)")]
     [InlineData("$$\n$$", "Paragraph($$⏎$$)")]
@@ -534,12 +542,15 @@ public class StrataMathUnitTests
         Assert.Contains("+ b", math.Content);
     }
 
-    [Fact]
-    public void MarkdownParser_ManyUnclosedBlockOpeners_StaysLinearTime()
+    [Theory]
+    [InlineData("$$100 budget line ")]
+    [InlineData(@"\[100 budget line ")]
+    [InlineData(@"\(100 budget line ")]
+    public void MarkdownParser_ManyUnclosedOpeners_StaysLinearTime(string opener)
     {
         var sb = new System.Text.StringBuilder();
-        for (int i = 0; i < 2000; i++)
-            sb.Append("$$100 budget line ").Append(i).Append('\n');
+        for (int i = 0; i < 20_000; i++)
+            sb.Append(opener).Append(i).Append('\n');
         var md = sb.ToString();
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -549,6 +560,17 @@ public class StrataMathUnitTests
 
         Assert.DoesNotContain(blocks, b => b.Kind == MdBlockKind.Math);
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"Expected linear-time parsing, took {sw.Elapsed}");
+    }
+
+    [Fact]
+    public void BacktickRunsThatNeverPair_AreReadInLinearTime()
+    {
+        var markdown = "`" + string.Concat(Enumerable.Repeat("a``", 20_000)) + " and $x$";
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.True(MathDelimiterParser.ContainsMath(markdown));
+
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(2), $"Took {stopwatch.Elapsed}");
     }
 
     // ─── Clipboard Export ───────────────────────────────────────
@@ -609,6 +631,8 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData("20$-30$ par tête, (20$) et (30$)", "")]
     [InlineData("20$CA et 30$CA", "")]
     [InlineData("$.50/$.75 each", "")]
+    [InlineData("Plans cost $5-$", "")]
+    [InlineData("Look in $HOME/$", "")]
     [InlineData("US$/HK$ parity", "")]
     [InlineData("A ($) and B ($)", "")]
     [InlineData("The \"$\" and \"$\" signs", "")]
@@ -622,6 +646,15 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData("$HOME$PATH, $MY_VAR$OTHER", "")]
     [InlineData("**$AAPL** and **$MSFT**", "")]
     [InlineData("AS $$\nBEGIN\n  RETURN x = 1;\nEND;\n$$ LANGUAGE plpgsql;", "")]
+    [InlineData(@"Copy \\srv1\c$\temp\a.txt to \\srv2\c$\temp\a.txt, for $5 or \\10.0.0.2\it-dept$", "")]
+    [InlineData(@"Open \\$server\c$\temp, \\$env:HOST\$drive$\temp or \\srv\d$\backup\old$", "")]
+    [InlineData("Build $(SRC)/$(OBJ), $(A)$(B)$(C), $HOME$(pwd) and $x=$(cmd)", "")]
+    [InlineData("Run $(cat $x)$y, $a[$b]$c, ${a[$i]}$b and $@$#", "")]
+    [InlineData(@"Print $x%$y, $x!$y, '$a'$b, $a||$b and $x\n$y", "")]
+    [InlineData("Call $.get/$.post", "")]
+    // Regular expressions, and the delimiters themselves
+    [InlineData(@"Match ^abc$|^def$, ^(a|b)$|^(c|d)$, \.js$|\.ts$ or /^a$/ and /^b$/", "")]
+    [InlineData(@"Write $...$, $$...$$, \(...\) or \[ … \]", "")]
     // Words would lose their spaces
     [InlineData("$net income$ and \\(see section two\\)", "")]
     [InlineData("$O(n log n)$", "")]
@@ -632,11 +665,13 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData(@"Career \[[edit](/wiki/Foo_bar)\] and life \[[edit](#life_=)\]", "")]
     [InlineData(@"\[x^2\], \[x = 5\], \[\alpha\], \[ x + 1 \] and \[ \mathcal{F}[f](k) \]", @"x^2 | x = 5 | \alpha | x + 1 | \mathcal{F}[f](k)")]
     // Formulas touching text, or made of a single sign
-    [InlineData(@"3$\sigma$, 2$x$, 5$\times$, 2$(n+1)$, 90$°$", @"\sigma | x | \times | (n+1) | °")]
+    [InlineData(@"3$\sigma$, 2$x$, 5$\times$, 2$(n+1)$, 90$°$, 25$°$C", @"\sigma | x | \times | (n+1) | ° | °")]
     [InlineData("the $n$th, $x^*$s and $|V|$th", "n | x^* | |V|")]
+    [InlineData(@"$v$(m/s), the $(n+1)$th, $a[i]$s and $|\psi\rangle$", @"v | (n+1) | a[i] | |\psi\rangle")]
     [InlineData("a $($ or $+$ sign", "( | +")]
     [InlineData("$x=1,$则", "x=1,")]
     [InlineData(@"\$$x$", "x")]
+    [InlineData(@"$a \\\alpha\beta$ and $0^-$", @"a \\\alpha\beta | 0^-")]
     // Formulas without LaTeX syntax
     [InlineData("$2x - 1$, $2 x$, $3 × 4$, $10 - 5$, $𝑥 + 𝑦$", "2x - 1 | 2 x | 3 × 4 | 10 - 5 | 𝑥 + 𝑦")]
     [InlineData("$[0, 1)$, $(0, 1]$, $]0, 1[$", "[0, 1) | (0, 1] | ]0, 1[")]

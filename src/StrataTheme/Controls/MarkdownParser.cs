@@ -256,7 +256,7 @@ public sealed class MarkdownParser
             // Check for fenced code blocks — trim leading whitespace so indented fences
             // (e.g. inside list items) are recognized. A shorter fence inside belongs to the code.
             var trimmedSpan = lineSpan.TrimStart();
-            var fence = CodeFenceAt(trimmedSpan);
+            var fence = CodeFenceAt(lineSpan);
             if (inCodeBlock ? fence.StartsWith(codeFence) : !fence.IsEmpty)
             {
                 FlushParagraphBlock(paragraphBuffer, blocks, paragraphStart, absoluteLineStart);
@@ -552,7 +552,7 @@ public sealed class MarkdownParser
     /// <summary>
     /// The code span that starts at a position. A run of backticks is closed by the next run of the same
     /// length, so code between two backticks can hold single ones. Without such a run in the paragraph,
-    /// the first backtick pairs with the next one.
+    /// the first backtick pairs with the next one, and so does what is left of the run it pairs with.
     /// </summary>
     internal static bool TryMatchCodeSpan(ReadOnlySpan<char> text, int start, out int end, out ReadOnlySpan<char> code)
     {
@@ -563,7 +563,8 @@ public sealed class MarkdownParser
 
         var fence = BacktickRun(text, start);
         var nextBacktick = fence > 1 ? start + 1 : -1;
-        for (var position = start + fence; position < text.Length;)
+        var isRestOfRun = start > 0 && text[start - 1] == '`';
+        for (var position = start + fence; position < text.Length && !(isRestOfRun && nextBacktick >= 0);)
         {
             var next = text[position..].IndexOfAny('`', '\n');
             if (next < 0)
@@ -604,11 +605,16 @@ public sealed class MarkdownParser
 
     /// <summary>
     /// The backticks or tildes that start a code fence on a line, or nothing. The code ends at the next
-    /// line that starts with as many of them.
+    /// line that starts with as many of them. Tildes only count up to three spaces from the margin:
+    /// compilers and Python underline code with them, further in.
     /// </summary>
-    internal static ReadOnlySpan<char> CodeFenceAt(ReadOnlySpan<char> trimmedLine)
+    internal static ReadOnlySpan<char> CodeFenceAt(ReadOnlySpan<char> line)
     {
+        var trimmedLine = line.TrimStart();
         if (trimmedLine.IsEmpty || trimmedLine[0] is not ('`' or '~'))
+            return default;
+        var indentation = line[..^trimmedLine.Length];
+        if (trimmedLine[0] == '~' && (indentation.Length > 3 || indentation.Contains('\t')))
             return default;
         var length = trimmedLine.IndexOfAnyExcept(trimmedLine[0]);
         var fence = length < 0 ? trimmedLine : trimmedLine[..length];

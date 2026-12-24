@@ -60,7 +60,7 @@ public static class MathDelimiterParser
         for (var lineStart = 0; lineStart < text.Length;)
         {
             var nextLineStart = MarkdownParser.NextLineStart(text, lineStart);
-            var line = text[lineStart..nextLineStart].Trim();
+            var line = text[lineStart..nextLineStart];
             var fence = MarkdownParser.CodeFenceAt(line);
             if (!codeFence.IsEmpty)
             {
@@ -69,7 +69,7 @@ public static class MathDelimiterParser
             }
             else if (!fence.IsEmpty)
             {
-                if (line[fence.Length..].Trim().Equals("math", StringComparison.OrdinalIgnoreCase))
+                if (line.TrimStart()[fence.Length..].Trim().Equals("math", StringComparison.OrdinalIgnoreCase))
                     return true;
                 codeFence = fence;
             }
@@ -148,10 +148,10 @@ public static class MathDelimiterParser
         {
             rest = rest[1..];
             var length = rest.IndexOf('\n');
-            var line = (length < 0 ? rest : rest[..length]).TrimStart();
-            if (line.StartsWith("#") || !MarkdownParser.CodeFenceAt(line).IsEmpty)
+            var line = length < 0 ? rest : rest[..length];
+            if (line.TrimStart().StartsWith("#") || !MarkdownParser.CodeFenceAt(line).IsEmpty)
                 return false;
-            hasBlankLine |= line.IsEmpty && length >= 0;
+            hasBlankLine |= line.IsWhiteSpace() && length >= 0;
             rest = length < 0 ? default : rest[length..];
         }
 
@@ -274,7 +274,8 @@ public static class MathDelimiterParser
 
     /// <summary>
     /// Tells a formula between dollar signs from prices (<c>$5/$10</c>), variables
-    /// (<c>$HOME/$USER</c>, <c>${a}${b}</c>) and prose that happens to sit between two of them.
+    /// (<c>$HOME/$USER</c>, <c>${a}${b}</c>, <c>$(A)$(B)</c>), regular expressions (<c>^a$|^b$</c>) and prose
+    /// that happens to sit between two of them.
     /// </summary>
     private static bool IsDollarMath(
         ReadOnlySpan<char> content, ReadOnlySpan<char> after, bool isSingle, bool followsText)
@@ -283,24 +284,40 @@ public static class MathDelimiterParser
             return false;
 
         var next = after.IsEmpty ? '\0' : after[0];
-        if (char.IsAsciiDigit(next) || next == '{' || next == '.' && after.Length > 1 && char.IsAsciiDigit(after[1]))
+        if (char.IsAsciiDigit(next) || next is '{' or '@' or '#' || next == '(' && content[0] == '(' ||
+            next == '.' && after.Length > 1 && char.IsAsciiDigit(after[1]))
+        {
             return false;
+        }
 
         var traits = Describe(content);
         var hasSyntax = traits.HasFlag(Traits.Syntax);
         var hasWord = traits.HasFlag(Traits.Word);
         if (content.Length > 1 &&
-            (content[0] is ')' or ',' or ';' || traits.HasFlag(Traits.OpenParenthesis) && !hasSyntax))
+            (content[0] is ')' or ',' or ';' or '/' || content[0] == '.' && !char.IsAsciiDigit(content[1]) ||
+             traits.HasFlag(Traits.OpenParenthesis) && !hasSyntax))
         {
             return false;
         }
 
+        // The second price or variable is still to come: "$5-$10", "$HOME/$USER".
+        if (!hasSyntax && (hasWord || char.IsAsciiDigit(content[0])) && content[^1] is '-' or '–' or '—' or '/')
+            return false;
+
+        // A bar on its own opens a ket, except where a regular expression offers another choice.
+        if (content[0] == '|' && (content.StartsWith("|^") || followsText && content.Count('|') % 2 == 1))
+            return false;
+
         // Names keep their underscores, so one doesn't make a formula of "$MY_VAR$OTHER".
-        if ((char.IsAsciiLetter(next) || next == '_') &&
+        if ((char.IsAsciiLetter(next) || next is '_' or '(') &&
             (!CanEndTerm(content) || hasWord && content.IndexOfAny("\\^={}") < 0))
         {
             return false;
         }
+
+        // Over several lines a list is likelier: "Budget $$", "- a", "- b$$".
+        if (!hasSyntax && content.Contains('\n'))
+            return false;
 
         if (IsProse(content.TrimEnd(), isBracket: false, isStandalone: !char.IsWhiteSpace(content[0])))
             return false;
@@ -310,16 +327,20 @@ public static class MathDelimiterParser
                !hasWord && (char.IsLetter(content[0]) || content[0] == '(');
     }
 
-    /// <summary>Whether text may directly follow a formula that ends this way, as in <c>$n$th</c>.</summary>
-    private static bool CanEndTerm(ReadOnlySpan<char> content)
+    /// <summary>
+    /// Whether text may directly follow a formula that ends this way, as in <c>$n$th</c> or <c>$v$(m/s)</c>.
+    /// What sits between two variables ends with an operator, a quote or the second half of a pair.
+    /// </summary>
+    private static bool CanEndTerm(ReadOnlySpan<char> content) => content[^1] switch
     {
-        content = content.TrimEnd('\'');
-        if (content.IsEmpty)
-            return false;
-        var last = content[^1];
-        return char.IsLetterOrDigit(last) || last is ')' or ']' or '}' or '!' or '%' or '°' ||
-               content.EndsWith("^*") || last == '|' && content.Count('|') % 2 == 0;
-    }
+        ')' => content.Count('(') == content.Count(')'),
+        ']' => content.Count('[') == content.Count(']'),
+        '}' => content.Count('{') == content.Count('}'),
+        '|' => content[0] == '|' && content.Count('|') % 2 == 0,
+        '*' => content.EndsWith("^*"),
+        '°' => true,
+        var last => char.IsLetterOrDigit(last) && (content.Length == 1 || content[^2] != '\\'),
+    };
 
     /// <summary>
     /// Whether <c>\[...\]</c> only shows brackets, as in <c>\[1\]</c> or <c>\[YOUR\_NAME\]</c>: markdown made
@@ -341,8 +362,9 @@ public static class MathDelimiterParser
     }
 
     /// <summary>
-    /// Whether the text between two delimiters reads as prose, as a link always does. Brackets are mostly
-    /// written for math, so they need a phrase without any syntax; dollar signs also mean money.
+    /// Whether the text between two delimiters reads as prose, as a link always does, or an ellipsis that
+    /// stands for any formula. Brackets are mostly written for math, so they need a phrase without any syntax;
+    /// dollar signs also mean money.
     /// </summary>
     /// <param name="content">The text, without the space before its closing delimiter.</param>
     /// <param name="isBracket">Whether the delimiters are <c>\(...\)</c> or <c>\[...\]</c>.</param>
@@ -350,7 +372,7 @@ public static class MathDelimiterParser
     private static bool IsProse(ReadOnlySpan<char> content, bool isBracket, bool isStandalone)
     {
         // The syntax in a link is its address's.
-        if (content.Contains("://", StringComparison.Ordinal) ||
+        if (content.Trim() is "..." or "…" || content.Contains("://", StringComparison.Ordinal) ||
             content.Contains("](/", StringComparison.Ordinal) || content.Contains("](#", StringComparison.Ordinal))
         {
             return true;
@@ -491,6 +513,7 @@ public static class MathDelimiterParser
         {
             opener = DollarRun(text, position) switch
             {
+                1 when EndsShareName(text, position) => Opener.None,
                 1 => Opener.Dollar,
                 2 => Opener.DoubleDollar,
                 _ => Opener.None,
@@ -525,7 +548,7 @@ public static class MathDelimiterParser
                     var run = DollarRun(text, index);
                     if (opener == Opener.Dollar || run > 1)
                     {
-                        closes = run == (opener == Opener.Dollar ? 1 : 2);
+                        closes = opener == Opener.Dollar ? run == 1 && !EndsShareName(text, index) : run == 2;
                         return index;
                     }
                     break;
@@ -539,17 +562,43 @@ public static class MathDelimiterParser
         return -1;
     }
 
-    /// <summary>Whether a paragraph stops before this text: its first line is blank, a heading or a code fence.</summary>
+    /// <summary>
+    /// Whether a paragraph stops before this text: its first line is blank, a heading, a rule or a code fence.
+    /// </summary>
     private static bool EndsParagraph(ReadOnlySpan<char> text)
     {
-        var line = text[..MarkdownParser.NextLineStart(text, 0)].TrimStart();
-        return line.IsEmpty || line[0] == '#' || !MarkdownParser.CodeFenceAt(line).IsEmpty;
+        var line = text[..MarkdownParser.NextLineStart(text, 0)];
+        var trimmedLine = line.Trim();
+        return trimmedLine.IsEmpty || trimmedLine[0] == '#' || MarkdownParser.IsHorizontalRule(trimmedLine) ||
+               !MarkdownParser.CodeFenceAt(line).IsEmpty;
     }
 
     private static int DollarRun(ReadOnlySpan<char> text, int start)
     {
         var length = text[start..].IndexOfAnyExcept('$');
         return length < 0 ? text.Length - start : length;
+    }
+
+    /// <summary>
+    /// Whether the dollar sign at <paramref name="end"/> belongs to a Windows share: <c>\\server\c$\logs</c>,
+    /// or <c>\\$env:SERVER\$drive$\logs</c> in a script.
+    /// </summary>
+    private static bool EndsShareName(ReadOnlySpan<char> text, int end)
+    {
+        for (var names = 0; names < 2; names++)
+        {
+            var start = end;
+            while (start > 0 && (char.IsLetterOrDigit(text[start - 1]) || text[start - 1] is '-' or '_' or '.' or ':'))
+                start--;
+            if (start > 0 && start < end && text[start - 1] == '$')
+                start--;
+            if (start == 0 || start == end || text[start - 1] != '\\')
+                return false;
+            end = start - 1;
+        }
+
+        // Three backslashes are a line break before a command: "a \\\alpha\beta$".
+        return end > 0 && text[end - 1] == '\\' && !IsEscaped(text, end - 1);
     }
 
     private static bool HasUnmatchedClosingBracket(ReadOnlySpan<char> span)
