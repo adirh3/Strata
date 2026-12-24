@@ -2242,7 +2242,7 @@ public partial class StrataMarkdown : ContentControl
     }
 
     /// <summary>Finds matching ] for a [ starting from <paramref name="start"/>.</summary>
-    private static int FindClosingBracket(ReadOnlySpan<char> span, int start)
+    internal static int FindClosingBracket(ReadOnlySpan<char> span, int start)
     {
         for (int i = start; i < span.Length; i++)
         {
@@ -2253,7 +2253,7 @@ public partial class StrataMarkdown : ContentControl
     }
 
     /// <summary>Finds matching ) for a ( starting from <paramref name="start"/>.</summary>
-    private static int FindClosingParen(ReadOnlySpan<char> span, int start)
+    internal static int FindClosingParen(ReadOnlySpan<char> span, int start)
     {
         int depth = 1;
         for (int i = start; i < span.Length; i++)

@@ -94,6 +94,7 @@ public sealed partial class InteractiveLabels
         ["blockedLink"] = "Blockierter Link: {0}",
         ["openFile"] = "Datei öffnen: {0}",
         ["linkOpen"] = "Link öffnen", ["linkCopy"] = "Link kopieren",
+        ["composerOpenLink"] = "{0}+Klick zum Öffnen von {1}",
         ["reference"] = "Verweis: {0}",
         ["copyTableTip"] = "Diese Tabelle kopieren.",
         ["copyTable"] = "Tabelle kopieren",

@@ -16,7 +16,7 @@ Strata UI prioritizes readability, consistency, and accessible contrast across L
 Or, if published as a NuGet package:
 
 ```xml
-<PackageReference Include="StrataUI.Theme" Version="0.3.85" />
+<PackageReference Include="StrataUI.Theme" Version="0.3.86" />
 ```
 
 ### 2. Apply the theme in `App.axaml`
@@ -765,6 +765,13 @@ Ctrl+Shift+V (Cmd+Shift+V on macOS), or **Paste as plain text** in the input's c
 inserts only the clipboard's plain-text representation, bypassing host attachment/context imports.
 Lumi's host paste handler shares the `ChatClipboardText` reader after its own formats.
 Fonts, colours and other presentation without a Markdown equivalent are not retained.
+
+Set `StrataChatComposer.HighlightsMarkdown="True"` to style the draft as you type or paste.
+The built-in text box shows headings, emphasis, strikethrough, inline and fenced code, and
+web links. The punctuation and link destinations stay editable. Click to place the caret,
+or Ctrl+click (Cmd+click on macOS) to open a link. The input menu opens or copies the
+link you right-clicked, or the link at the caret when opened by keyboard. No page or image
+is fetched for a draft.
 
 ## Composer lists
 

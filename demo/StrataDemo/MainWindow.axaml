@@ -1467,6 +1467,7 @@
                                     SelectedQuality="High" />
 
               <sc:StrataChatComposer x:Name="DemoComposer"
+                                    HighlightsMarkdown="True"
                                     Placeholder="{Binding Strings[Chat.Placeholder2]}"
                                     Models="{Binding ProviderModels}"
                                     SelectedModel="GPT-5.3-Codex"
