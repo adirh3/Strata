@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
@@ -83,6 +84,8 @@ public class StrataMath : TemplatedControl
             return latex.Contains('$') ? $@"\[{latex}\]" : $"$${latex}$$";
         }
     }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new FormulaPeer(this);
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
@@ -283,6 +286,15 @@ public class StrataMath : TemplatedControl
             {
             }
         }
+    }
+
+    /// <summary>
+    /// Lets assistive technology read the formula, as text named by its LaTeX. A control is otherwise skipped, and
+    /// nothing inside this one is text.
+    /// </summary>
+    private sealed class FormulaPeer(StrataMath owner) : ControlAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Text;
     }
 
     /// <summary>

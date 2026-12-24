@@ -1,6 +1,6 @@
 using System.Linq;
 using Avalonia;
-using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Markup.Xaml.Styling;
@@ -827,8 +827,35 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
                     Assert.True(m.DisplayMode);
                     Assert.True(m.DesiredSize.Width > 30);
                     Assert.True(m.DesiredSize.Height > 20);
-                    Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(m)));
+
+                    // A name alone isn't enough: assistive technology skips what isn't content.
+                    var peer = ControlAutomationPeer.CreatePeerForElement(m);
+                    Assert.True(peer.IsControlElement());
+                    Assert.True(peer.IsContentElement());
+                    Assert.Equal(AutomationControlType.Text, peer.GetAutomationControlType());
+                    Assert.Equal(m.Latex, peer.GetName());
                 });
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task StrataMarkdown_InlineMath_IsReadOnceAsPartOfItsParagraph()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown("The area is $x^2$ here", ThemeVariant.Light);
+            try
+            {
+                var paragraph = Assert.Single(md.GetVisualDescendants().OfType<SelectableTextBlock>());
+                Assert.Equal("The area is $x^2$ here", ControlAutomationPeer.CreatePeerForElement(paragraph).GetName());
+
+                var formula = Assert.Single(paragraph.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>());
+                Assert.False(ControlAutomationPeer.CreatePeerForElement(formula).IsContentElement());
             }
             finally
             {
