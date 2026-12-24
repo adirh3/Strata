@@ -668,6 +668,8 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData("AS $$\nBEGIN\n  RETURN x = 1;\nEND;\n$$ LANGUAGE plpgsql;", "")]
     [InlineData(@"Copy \\srv1\c$\temp\a.txt to \\srv2\c$\temp\a.txt, for $5 or \\10.0.0.2\it-dept$", "")]
     [InlineData(@"Open \\$server\c$\temp, \\$env:HOST\$drive$\temp or \\srv\d$\backup\old$", "")]
+    [InlineData(@"Copy \\\\srv_1\\c$\\temp to \\\\srv_2\\c$\\temp, \\\\srv1\d$\temp to \\\\srv2\d$\temp", "")]
+    [InlineData(@"Copy \\?\UNC\srv1\c$\temp to \\?\UNC\srv2\c$\temp", "")]
     [InlineData("Build $(SRC)/$(OBJ), $(A)$(B)$(C), $HOME$(pwd) and $x=$(cmd)", "")]
     [InlineData("Run $(cat $x)$y, $a[$b]$c, ${a[$i]}$b and $@$#", "")]
     [InlineData(@"Print $x%$y, $x!$y, '$a'$b, $a||$b and $x\n$y", "")]
@@ -691,7 +693,7 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData("a $($ or $+$ sign", "( | +")]
     [InlineData("$x=1,$则", "x=1,")]
     [InlineData(@"\$$x$", "x")]
-    [InlineData(@"$a \\\alpha\beta$ and $0^-$", @"a \\\alpha\beta | 0^-")]
+    [InlineData(@"$a \\\alpha\beta$, $x\\y\\z$, $x\\\\y\\$ and $0^-$", @"a \\\alpha\beta | x\\y\\z | x\\\\y\\ | 0^-")]
     // Formulas without LaTeX syntax
     [InlineData("$2x - 1$, $2 x$, $3 × 4$, $10 - 5$, $𝑥 + 𝑦$", "2x - 1 | 2 x | 3 × 4 | 10 - 5 | 𝑥 + 𝑦")]
     [InlineData("$[0, 1)$, $(0, 1]$, $]0, 1[$", "[0, 1) | (0, 1] | ]0, 1[")]

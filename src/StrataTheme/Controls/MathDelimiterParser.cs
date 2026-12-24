@@ -513,7 +513,7 @@ public static class MathDelimiterParser
         {
             opener = DollarRun(text, position) switch
             {
-                1 when EndsShareName(text, position) => Opener.None,
+                1 when EndsNetworkName(text, position) => Opener.None,
                 1 => Opener.Dollar,
                 2 => Opener.DoubleDollar,
                 _ => Opener.None,
@@ -548,7 +548,7 @@ public static class MathDelimiterParser
                     var run = DollarRun(text, index);
                     if (opener == Opener.Dollar || run > 1)
                     {
-                        closes = opener == Opener.Dollar ? run == 1 && !EndsShareName(text, index) : run == 2;
+                        closes = opener == Opener.Dollar ? run == 1 && !EndsNetworkName(text, index) : run == 2;
                         return index;
                     }
                     break;
@@ -580,25 +580,32 @@ public static class MathDelimiterParser
     }
 
     /// <summary>
-    /// Whether the dollar sign at <paramref name="end"/> belongs to a Windows share: <c>\\server\c$\logs</c>,
-    /// or <c>\\$env:SERVER\$drive$\logs</c> in a script.
+    /// Whether the dollar sign at <paramref name="end"/> belongs to a name in a Windows network path:
+    /// <c>\\server\c$\logs</c>, <c>\\\\server\\c$\\logs</c> with its backslashes escaped, or
+    /// <c>\\$env:SERVER\$drive$\logs</c> in a script.
     /// </summary>
-    private static bool EndsShareName(ReadOnlySpan<char> text, int end)
+    private static bool EndsNetworkName(ReadOnlySpan<char> text, int end)
     {
-        for (var names = 0; names < 2; names++)
+        var separator = 0;
+        while (true)
         {
             var start = end;
-            while (start > 0 && (char.IsLetterOrDigit(text[start - 1]) || text[start - 1] is '-' or '_' or '.' or ':'))
+            while (start > 0 && (char.IsLetterOrDigit(text[start - 1]) || text[start - 1] is '-' or '_' or '.' or ':' or '?'))
                 start--;
-            if (start > 0 && start < end && text[start - 1] == '$')
+            if (start > 0 && text[start - 1] == '$')
                 start--;
-            if (start == 0 || start == end || text[start - 1] != '\\')
-                return false;
-            end = start - 1;
-        }
 
-        // Three backslashes are a line break before a command: "a \\\alpha\beta$".
-        return end > 0 && text[end - 1] == '\\' && !IsEscaped(text, end - 1);
+            var backslashes = start - text[..start].LastIndexOfAnyExcept('\\') - 1;
+            if (start == end || backslashes == 0)
+                return false;
+
+            // The path starts at its longest run. Three backslashes are a line break before a command: "a \\\alpha\beta$".
+            if (separator > 0 && backslashes > separator && backslashes % 2 == 0)
+                return true;
+
+            separator = backslashes;
+            end = start - backslashes;
+        }
     }
 
     private static bool HasUnmatchedClosingBracket(ReadOnlySpan<char> span)
