@@ -263,31 +263,37 @@ internal static partial class MarkdownClipboardFormatter
 
     private static string Link(string label, string? target) =>
         !string.IsNullOrEmpty(target) && TryGetSafeUri(target, out var uri)
-            ? $"[{EscapeLabel(OnOneLine(label))}]({uri.AbsoluteUri.Replace("(", "%28").Replace(")", "%29")})"
+            ? $"[{Escape(label, isLabel: true)}]({uri.AbsoluteUri.Replace("(", "%28").Replace(")", "%29")})"
             : string.IsNullOrWhiteSpace(target) ? Escape(label) : $"{Escape(label)} ({Escape(target)})";
 
     private static string Heading(string text) => string.IsNullOrWhiteSpace(text) ? "" : "### " + Escape(text);
     private static string JoinSections(params string?[] sections) =>
         string.Join("\n\n", sections.Where(section => !string.IsNullOrWhiteSpace(section)).Select(section => section!.Trim()));
 
-    private static string Escape(string text)
+    private static string Escape(string text, bool isLabel = false)
     {
-        var line = OnOneLine(text);
-        var words = EscapeWords(line);
-        return MathDelimiterParser.ContainsMath(words) ? EscapeWords(line, escapeDollars: true) : words;
+        var line = text.Replace("\r", "").Replace("\n", " ");
+        var words = EscapeWords(line, isLabel);
+        return MathDelimiterParser.ContainsMath(words) ? EscapeWords(line, isLabel, escapeDollars: true) : words;
     }
 
-    private static string OnOneLine(string text) => text.Replace("\r", "").Replace("\n", " ");
+    /// <summary>
+    /// Keeps words from being read as markdown. Outside the label of a link, a backslash before an opening bracket
+    /// would start a formula, so only closing ones get one, which is enough to rule out a link.
+    /// </summary>
+    internal static string EscapeWords(string text, bool isLabel = false, bool escapeDollars = false)
+    {
+        var openingBracket = isLabel ? @"\[" : @"(?<=\\)\[";
+        var dollar = escapeDollars ? @"\$" : @"(?<=\\)\$";
+        return AddBackslashes(text, $@"{openingBracket}|{dollar}|[`*_\]<>#]");
+    }
 
     /// <summary>
-    /// Keeps words from being read as markdown. A backslash before an opening bracket would start a formula, so only
-    /// closing ones get one, which is enough to rule out a link.
+    /// Puts a backslash before each character that matches, except between \( and \): that always reads as a formula,
+    /// which is copied the way it's written.
     /// </summary>
-    internal static string EscapeWords(string text, bool escapeDollars = false) =>
-        Regex.Replace(text, escapeDollars ? @"(?<=\\)\[|[`*_\]<>#$]" : @"(?<=\\)[\[$]|[`*_\]<>#]", @"\$0");
-
-    /// <summary>Keeps the label of a link from being read as markdown.</summary>
-    internal static string EscapeLabel(string text) => Regex.Replace(text, @"[`*_\[\]<>#]", @"\$0");
+    internal static string AddBackslashes(string text, string characters) =>
+        Regex.Replace(text, $@"\\\\|\\\((?:[^\\]|\\[^()])*\\\)|{characters}", match => match.Length > 1 ? match.Value : @"\" + match.Value);
 
     internal static void AppendRow(StringBuilder result, IEnumerable<string> cells) =>
         result.Append("| ").AppendJoin(" | ", cells.Select(EscapeTableCell)).Append(" |\n");

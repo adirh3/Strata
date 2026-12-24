@@ -683,7 +683,7 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData(@"- \[x\] done, see [\[1\]](https://example.com)", "")]
     [InlineData(@"History \[[edit](https://example.com/?title=Foo&action=edit)\]", "")]
     [InlineData(@"Career \[[edit](/wiki/Foo_bar)\] and life \[[edit](#life_=)\]", "")]
-    [InlineData(@"\[x^2\], \[x = 5\], \[\alpha\], \[ x + 1 \] and \[ \mathcal{F}[f](k) \]", @"x^2 | x = 5 | \alpha | x + 1 | \mathcal{F}[f](k)")]
+    [InlineData(@"\[x^2\], \[x_1\], \[x = 5\], \[\alpha\], \[ x + 1 \] and \[ \mathcal{F}[f](k) \]", @"x^2 | x_1 | x = 5 | \alpha | x + 1 | \mathcal{F}[f](k)")]
     // Formulas touching text, or made of a single sign
     [InlineData(@"3$\sigma$, 2$x$, 5$\times$, 2$(n+1)$, 90$°$, 25$°$C", @"\sigma | x | \times | (n+1) | ° | °")]
     [InlineData("the $n$th, $x^*$s and $|V|$th", "n | x^* | |V|")]
@@ -765,6 +765,11 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData(@"Costs \$5, see \[1] and \[x]", @"Costs \\$5, see \\[1\] and \\[x\]")]
     [InlineData("echo $USER_NAME$HOST_NAME", @"echo \$USER\_NAME\$HOST\_NAME")]
     [InlineData("A $5 fee, [a] and $x^2$", @"A \$5 fee, [a\] and $x^2$")]
+    [InlineData("From $5 to $10 a month", "From $5 to $10 a month")]
+    [InlineData("Read [The $B_s$ meson](https://example.com/)", @"Read [The \$B\_s\$ meson](https://example.com/)")]
+    [InlineData(@"**[\(B_s~x\) for $5](https://example.com/)** or ~~\(a_1\)~~", @"[**\(B_s~x\) for \$5**](https://example.com/) or ~~\(a_1\)~~")]
+    [InlineData("Read [\\(x_1\n+ y_1\\)](https://example.com/)", "Read [\\(x_1\n+ y_1\\)](https://example.com/)")]
+    [InlineData(@"\\(x_1\)_y", @"\\(x\_1\)\_y")]
     public async Task StrataMarkdown_CopiedWords_ReadBackAsTheyAreOnScreen(string markdown, string copied)
     {
         await fixture.Dispatch(() =>

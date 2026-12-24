@@ -168,6 +168,6 @@ internal static partial class ChatClipboardData
     }
 
     private static string EscapeSelection(string text, bool isLabel, bool escapeDollars) =>
-        (isLabel ? MarkdownClipboardFormatter.EscapeLabel(text) : MarkdownClipboardFormatter.EscapeWords(text, escapeDollars))
-        .Replace("~", @"\~");
+        MarkdownClipboardFormatter.AddBackslashes(
+            MarkdownClipboardFormatter.EscapeWords(text, isLabel, escapeDollars), "~");
 }
