@@ -352,6 +352,10 @@ public partial class StrataChatComposer : TemplatedControl
     public static readonly StyledProperty<bool> SendWithEnterProperty =
         AvaloniaProperty.Register<StrataChatComposer, bool>(nameof(SendWithEnter), true);
 
+    /// <summary>Defines <see cref="HighlightsMarkdown"/>.</summary>
+    public static readonly StyledProperty<bool> HighlightsMarkdownProperty =
+        AvaloniaProperty.Register<StrataChatComposer, bool>(nameof(HighlightsMarkdown));
+
     /// <summary>Whether the + menu offers files.</summary>
     public static readonly StyledProperty<bool> CanAttachProperty =
         AvaloniaProperty.Register<StrataChatComposer, bool>(nameof(CanAttach), true);
@@ -1032,6 +1036,8 @@ public partial class StrataChatComposer : TemplatedControl
     public bool SteerWhileBusy { get => GetValue(SteerWhileBusyProperty); set => SetValue(SteerWhileBusyProperty, value); }
     public bool OffersStopInSendMenu { get => GetValue(OffersStopInSendMenuProperty); set => SetValue(OffersStopInSendMenuProperty, value); }
     public bool SendWithEnter { get => GetValue(SendWithEnterProperty); set => SetValue(SendWithEnterProperty, value); }
+    /// <summary>Style Markdown in the built-in editor without changing the draft. Ctrl+click (Cmd+click on macOS) opens web links.</summary>
+    public bool HighlightsMarkdown { get => GetValue(HighlightsMarkdownProperty); set => SetValue(HighlightsMarkdownProperty, value); }
     public bool CanAttach { get => GetValue(CanAttachProperty); set => SetValue(CanAttachProperty, value); }
     public bool IsMessaging { get => GetValue(IsMessagingProperty); set => SetValue(IsMessagingProperty, value); }
     public bool CanVoice { get => GetValue(CanVoiceProperty); set => SetValue(CanVoiceProperty, value); }
@@ -1507,11 +1513,11 @@ public partial class StrataChatComposer : TemplatedControl
             textBox.CaretIndex = lo;
         }
 
-        async void DoCopy()
+        async void DoCopy(string? text)
         {
             var clip = TopLevel.GetTopLevel(textBox)?.Clipboard;
-            if (clip is null || string.IsNullOrEmpty(textBox.SelectedText)) return;
-            await clip.SetTextAsync(textBox.SelectedText);
+            if (clip is null || string.IsNullOrEmpty(text)) return;
+            await clip.SetTextAsync(text);
         }
 
         void DoSelectAll()
@@ -1521,15 +1527,13 @@ public partial class StrataChatComposer : TemplatedControl
         }
 
         cut.Click += (_, _) => DoCut();
-        copy.Click += (_, _) => DoCopy();
+        copy.Click += (_, _) => DoCopy(textBox.SelectedText);
         paste.Click += async (_, _) => await HandlePasteFromKeyboardAsync();
         pastePlain.Click += async (_, _) => await HandlePasteFromKeyboardAsync(plainTextOnly: true);
         selectAll.Click += (_, _) => DoSelectAll();
 
-        var menu = new ContextMenu
-        {
-            Items = { cut, copy, paste, pastePlain, new Separator(), selectAll }
-        };
+        object[] editing = [cut, copy, paste, pastePlain, new Separator(), selectAll];
+        var menu = new ContextMenu { ItemsSource = editing };
 
         menu.Opening += (_, _) =>
         {
@@ -1538,6 +1542,28 @@ public partial class StrataChatComposer : TemplatedControl
             copy.IsEnabled = hasSelection;
             paste.IsEnabled = pastePlain.IsEnabled = !textBox.IsReadOnly;
         };
+
+        // A right-click requests the menu before TextBox moves its caret. Only keyboard requests
+        // should use the selection; a click on plain text must not pick up a link elsewhere.
+        textBox.ContextRequested += (_, e) =>
+        {
+            if (!HighlightsMarkdown || textBox.FindDescendantOfType<ComposerTextPresenter>() is not { } presenter)
+                return;
+            var target = e.TryGetPosition(presenter, out var point)
+                ? presenter.LinkAt(point)
+                : presenter.LinkCovering(Math.Min(textBox.SelectionStart, textBox.SelectionEnd),
+                    Math.Max(textBox.SelectionStart, textBox.SelectionEnd));
+            if (target is null)
+                return;
+
+            var openLink = new MenuItem { Header = InteractiveLabels.Current["linkOpen"] };
+            var copyLink = new MenuItem { Header = InteractiveLabels.Current["linkCopy"] };
+            openLink.Click += async (_, _) => await presenter.OpenLinkAsync(target);
+            copyLink.Click += (_, _) => DoCopy(target.OriginalString);
+            object[] withLink = [openLink, copyLink, new Separator(), .. editing];
+            menu.ItemsSource = withLink;
+        };
+        menu.Closed += (_, _) => menu.ItemsSource = editing;
 
         return menu;
     }
@@ -1579,7 +1605,7 @@ public partial class StrataChatComposer : TemplatedControl
     // Primary command modifier: Cmd (Meta) on macOS, Ctrl on Windows/Linux — so the composer's
     // send and paste shortcuts feel native on each platform and match Lumi's other key handlers.
     // On Windows/Linux this is exactly the previous Control check, so their behavior is unchanged.
-    private static KeyModifiers CommandModifier => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+    internal static KeyModifiers CommandModifier => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
 
     private static bool HasCommandModifier(KeyModifiers modifiers) => modifiers.HasFlag(CommandModifier);
 

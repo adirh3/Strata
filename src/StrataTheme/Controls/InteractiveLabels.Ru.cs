@@ -98,6 +98,7 @@ public sealed partial class InteractiveLabels
         ["reference"] = "Ссылка: {0}",
         ["linkOpen"] = "Открыть ссылку",
         ["linkCopy"] = "Скопировать ссылку",
+        ["composerOpenLink"] = "{0}+щелчок, чтобы открыть {1}",
         ["copyTableTip"] = "Скопировать эту таблицу.",
         ["copyTable"] = "Скопировать таблицу",
         ["copyTableHelp"] = "Скопировать эту таблицу с форматированием. Правый клик для других форматов.",

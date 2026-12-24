@@ -1,8 +1,14 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -13,6 +19,136 @@ namespace StrataTheme.Tests;
 [Collection("Avalonia UI")]
 public sealed class StrataComposerStyleScopeTests(AvaloniaFixture fixture)
 {
+    [Fact]
+    public Task MarkdownUsesTheEditableLayoutAndSelectionKeepsItsMetrics() => fixture.Dispatch(() =>
+    {
+        var composer = new StrataChatComposer { SendWithEnter = true };
+        var window = Host(composer, true);
+        try
+        {
+            var input = composer.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PART_Input");
+            Assert.Null(input.FindDescendantOfType<ComposerTextPresenter>());
+            composer.HighlightsMarkdown = true;
+            Pump(window);
+            var presenter = Assert.IsType<ComposerTextPresenter>(input.FindDescendantOfType<ComposerTextPresenter>());
+            input.Focus();
+            const string draft = "Please **review** the _new_ `index.ts` and ~~old~~ [docs](https://example.org).";
+            window.KeyTextInput(draft);
+            Pump(window);
+
+            TextRunProperties Look(string word) => presenter.TextLayout.TextLines.SelectMany(line => line.TextRuns)
+                .First(run => run.Text.Span.Contains(word, StringComparison.Ordinal)).Properties!;
+            Assert.Equal(FontWeight.Bold, Look("review").Typeface.Weight);
+            Assert.Equal(FontStyle.Italic, Look("new").Typeface.Style);
+            Assert.Equal(TextDecorationLocation.Strikethrough, Assert.Single(Look("old").TextDecorations!).Location);
+            Assert.Equal(TextDecorationLocation.Underline, Assert.Single(Look("docs").TextDecorations!).Location);
+            AssertBrush(window, "Brush.TextLink", Look("docs").ForegroundBrush);
+            Assert.NotEqual(presenter.FontFamily, Look("index").Typeface.FontFamily);
+            Assert.NotNull(Look("index").BackgroundBrush);
+
+            var before = presenter.TextLayout.HitTestTextPosition(draft.Length);
+            input.SelectionStart = draft.IndexOf(']');
+            input.SelectionEnd = draft.IndexOf("review", StringComparison.Ordinal);
+            Pump(window);
+            Assert.Equal("review** the _new_ `index.ts` and ~~old~~ [docs", input.SelectedText);
+            Assert.Equal(before, presenter.TextLayout.HitTestTextPosition(draft.Length));
+            Assert.Equal(FontWeight.Bold, Look("review").Typeface.Weight);
+            Assert.Null(Look("index").BackgroundBrush);
+            Assert.Same(input.SelectionForegroundBrush, Look("docs").ForegroundBrush);
+            input.ClearSelection();
+            window.RequestedThemeVariant = ThemeVariant.Light;
+            Pump(window);
+            AssertBrush(window, "Brush.TextLink", Look("docs").ForegroundBrush);
+
+            string? sent = null;
+            composer.SendRequested += (_, _) => sent = composer.PromptText;
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.Equal(draft, sent);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData("en", "Read ", "click")]
+    [InlineData("he", "ראו ", "לחיצה")]
+    public Task DraftLinksAreEditableAndRequireTheCommandModifier(string language, string prefix, string hint) =>
+        fixture.Dispatch(async () =>
+        {
+            const string url = "https://example.org/wiki/A_(B)";
+            var draft = $"{prefix}({url}).";
+            var composer = new StrataChatComposer { HighlightsMarkdown = true };
+            var window = Host(composer, false);
+            var original = CultureInfo.CurrentUICulture;
+            try
+            {
+                CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
+                var input = composer.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PART_Input");
+                var command = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+                input.Focus();
+                await window.Clipboard!.SetTextAsync(draft);
+                window.KeyPressQwerty(PhysicalKey.V, command);
+                window.KeyReleaseQwerty(PhysicalKey.V, command);
+                Pump(window);
+                Assert.Equal(draft, composer.PromptText);
+                var presenter = input.FindDescendantOfType<ComposerTextPresenter>()!;
+                Assert.Equal(language == "he" ? FlowDirection.RightToLeft : FlowDirection.LeftToRight, presenter.FlowDirection);
+                var bounds = Assert.Single(presenter.TextLayout.HitTestTextRange(prefix.Length + 1, url.Length));
+                Assert.Equal(url, presenter.LinkAt(bounds.Center)?.OriginalString);
+                var punctuation = presenter.TextLayout.HitTestTextRange(draft.Length - 1, 1).Single().Center;
+                Assert.Null(presenter.LinkAt(punctuation));
+
+                var point = presenter.TranslatePoint(bounds.Center, window)!.Value;
+                Assert.Same(presenter, window.InputHitTest(point));
+                window.MouseMove(point);
+                Pump(window);
+                var tip = Assert.IsType<string>(ToolTip.GetTip(presenter));
+                Assert.Contains(hint, tip);
+                Assert.Contains("example.org", tip);
+                var handled = false;
+                presenter.AddHandler(InputElement.TappedEvent, (_, e) => handled = e.Handled,
+                    RoutingStrategies.Bubble, handledEventsToo: true);
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Assert.False(handled);
+                Assert.InRange(input.CaretIndex, prefix.Length + 1, draft.Length - 2);
+                var other = presenter.TranslatePoint(new Point(bounds.Left + 4, bounds.Center.Y), window)!.Value;
+                window.MouseMove(other, command);
+                window.MouseDown(other, MouseButton.Left, command);
+                window.MouseUp(other, MouseButton.Left, command);
+                Assert.True(handled);
+                Assert.Equal(draft, composer.PromptText);
+            }
+            finally
+            {
+                CultureInfo.CurrentUICulture = original;
+                window.Close();
+            }
+        });
+
+    [Fact]
+    public void UnderscorePrefixedFieldsDoNotConsumeLaterEmphasis()
+    {
+        const string text = """{"_index":"docs","_id":1,"_score":1,"_source":"_file_name_"}""";
+        var italic = Assert.Single(ComposerMarkdown.Parse(text), part => part.Style == ComposerMarkdown.Format.Italic);
+        Assert.Equal("file_name", text[italic.Start..italic.End]);
+    }
+
+    [Fact]
+    public void CodeIsLiteralAndOnlyCompleteWebLinksAreActive()
+    {
+        const string text = "snake_case_here \\*plain\\* **unfinished\r\n" +
+                            "`https://code.test` [no](file:///tmp/local) ![image](https://image.test)\r\n" +
+                            "```cs\r\n**raw** https://fenced.test\r\n```\r\n" +
+                            "**[docs](https://example.org/a_(b))** <https://other.test>.";
+        var parts = ComposerMarkdown.Parse(text);
+        var links = parts.Where(part => part.Style.HasFlag(ComposerMarkdown.Format.Link)).ToArray();
+        Assert.Equal(["docs", "https://other.test"], links.Select(part => text[part.Start..part.End]));
+        Assert.Equal("https://example.org/a_(b)", links[0].Target?.OriginalString);
+        Assert.True(links[0].Style.HasFlag(ComposerMarkdown.Format.Bold));
+        Assert.All(parts.Where(part => part.Start < text.IndexOf("[docs]", StringComparison.Ordinal) - 2),
+            part => Assert.True(part.Target is null && part.Style is ComposerMarkdown.Format.Code or ComposerMarkdown.Format.Marker));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

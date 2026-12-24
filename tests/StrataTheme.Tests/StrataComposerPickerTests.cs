@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows.Input;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
@@ -9,6 +10,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml.Styling;
@@ -633,6 +635,58 @@ public class StrataComposerPickerTests
             host.Window.Close();
         });
     }
+
+    [Theory]
+    [InlineData(false, "Review [the guide](https://example.org/guide \"Read more\") today")]
+    [InlineData(true, "Review https://example.org/guide or https://other.example/docs")]
+    public Task LinkMenuCopiesTheAddressAtThePointerOrKeyboardCaret(bool pointer, string draft) => _fixture.Dispatch(async () =>
+    {
+        var host = Host.Create();
+        try
+        {
+            host.Composer.HighlightsMarkdown = true;
+            host.Composer.PromptText = draft;
+            host.Window.UpdateLayout();
+            var input = host.Input;
+            var menu = input.ContextMenu!;
+            input.Focus();
+            void RequestMenu(int index)
+            {
+                if (pointer)
+                {
+                    var presenter = input.FindDescendantOfType<ComposerTextPresenter>()!;
+                    var glyph = presenter.TextLayout.HitTestTextRange(index, 1).Single();
+                    var point = presenter.TranslatePoint(glyph.Center, host.Window)!.Value;
+                    host.Window.MouseMove(point);
+                    host.Window.MouseDown(point, MouseButton.Right);
+                    host.Window.MouseUp(point, MouseButton.Right);
+                }
+                else
+                {
+                    input.CaretIndex = index;
+                    input.RaiseEvent(new ContextRequestedEventArgs());
+                }
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(menu.IsOpen);
+            }
+
+            input.CaretIndex = draft.Length;
+            RequestMenu(draft.IndexOf("guide", StringComparison.Ordinal));
+            var copy = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, InteractiveLabels.Current["linkCopy"]));
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            menu.Closed += (_, _) => closed.TrySetResult();
+            copy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            menu.Close();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal("https://example.org/guide", await host.Window.Clipboard!.TryGetTextAsync());
+            Assert.Equal(draft, host.Composer.PromptText);
+
+            input.Focus();
+            RequestMenu(2);
+            Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => Equals(item.Header, InteractiveLabels.Current["linkCopy"]));
+        }
+        finally { host.Window.Close(); }
+    });
 
     [Fact]
     public async Task InputContextMenu_KeepsTheComposerEngaged_WhileItsOpen()

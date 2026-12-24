@@ -1074,6 +1074,44 @@
           <Setter Property="Padding" Value="18,12,18,8" />
         </Style>
 
+        <Style Selector="^[HighlightsMarkdown=True] /template/ TextBox#PART_Input">
+          <Setter Property="Template">
+            <ControlTemplate>
+              <Panel Background="Transparent">
+                <TextBlock Name="PART_Watermark"
+                           Text="{TemplateBinding PlaceholderText}"
+                           Foreground="{DynamicResource Brush.TextTertiary}"
+                           IsVisible="{TemplateBinding Text, Converter={x:Static StringConverters.IsNullOrEmpty}}"
+                           IsHitTestVisible="False"
+                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                           Margin="{TemplateBinding Padding}" />
+                <ScrollViewer Name="PART_ScrollViewer"
+                              HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
+                              VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}">
+                  <controls:ComposerTextPresenter Name="PART_TextPresenter"
+                                                  Background="Transparent"
+                                                  Text="{TemplateBinding Text, Mode=TwoWay}"
+                                                  CaretBrush="{TemplateBinding CaretBrush}"
+                                                  CaretIndex="{TemplateBinding CaretIndex}"
+                                                  SelectionStart="{TemplateBinding SelectionStart}"
+                                                  SelectionEnd="{TemplateBinding SelectionEnd}"
+                                                  SelectionBrush="{TemplateBinding SelectionBrush}"
+                                                  SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                                                  TextAlignment="{TemplateBinding TextAlignment}"
+                                                  TextWrapping="{TemplateBinding TextWrapping}"
+                                                  PasswordChar="{TemplateBinding PasswordChar}"
+                                                  RevealPassword="{TemplateBinding RevealPassword}"
+                                                  LetterSpacing="{TemplateBinding LetterSpacing}"
+                                                  LineHeight="{TemplateBinding LineHeight}"
+                                                  Margin="{TemplateBinding Padding}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                </ScrollViewer>
+              </Panel>
+            </ControlTemplate>
+          </Setter>
+        </Style>
+
         <!-- ── Context chips ──
              A neutral pill with a small tile in the kind's hue: lavender agents, steel-blue projects,
              ochre skills, accent chats. Touch hosts restyle them (see the mobile variant). -->

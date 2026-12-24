@@ -94,6 +94,7 @@ public sealed partial class InteractiveLabels
         ["blockedLink"] = "ブロックしたリンク: {0}",
         ["openFile"] = "ファイルを開く: {0}",
         ["linkOpen"] = "リンクを開く", ["linkCopy"] = "リンクをコピー",
+        ["composerOpenLink"] = "{0}+クリックで {1} を開く",
         ["reference"] = "参照: {0}",
         ["copyTableTip"] = "この表をコピーします。",
         ["copyTable"] = "表をコピー",
