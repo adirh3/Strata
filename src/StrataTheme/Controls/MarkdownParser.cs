@@ -615,6 +615,10 @@ public sealed class MarkdownParser
         return fence.Length < 3 ? default : fence;
     }
 
+    /// <summary>Whether a backslash before this character only keeps it from being read as markdown.</summary>
+    internal static bool IsEscapable(char character) =>
+        character is '`' or '*' or '_' or '[' or ']' or '<' or '>' or '#' or '~' or '$';
+
     private static int BacktickRun(ReadOnlySpan<char> text, int start)
     {
         var length = text[start..].IndexOfAnyExcept('`');

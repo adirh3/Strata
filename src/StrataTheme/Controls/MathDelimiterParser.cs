@@ -158,7 +158,8 @@ public static class MathDelimiterParser
         // A stray opener must not swallow the paragraphs after it.
         if (inner.IsWhiteSpace() || !opensAlone && (hasBlankLine || close < 0) || hasBlankLine && close < 0)
             return false;
-        if (IsProse(opensAlone ? inner.Trim() : inner.TrimEnd(), opener == Opener.Bracket,
+        if (opener == Opener.Bracket && IsBracketedText(inner) ||
+            IsProse(opensAlone ? inner.Trim() : inner.TrimEnd(), opener == Opener.Bracket,
                 isStandalone: close >= 0 && !hasBlankLine))
         {
             return false;
@@ -225,7 +226,7 @@ public static class MathDelimiterParser
         var isMath = opener is Opener.Dollar or Opener.DoubleDollar
             ? IsDollarMath(inner, text[(close + delimiterLength)..], opener == Opener.Dollar,
                 followsText: position > 0 && char.IsAsciiLetterOrDigit(text[position - 1]))
-            : !IsProse(inner, isBracket: true, isStandalone: true);
+            : !(opener == Opener.Bracket && IsBracketedText(inner)) && !IsProse(inner, isBracket: true, isStandalone: true);
         if (!isMath)
             return false;
 
@@ -321,6 +322,25 @@ public static class MathDelimiterParser
     }
 
     /// <summary>
+    /// Whether <c>\[...\]</c> only shows brackets, as in <c>\[1\]</c> or <c>\[YOUR\_NAME\]</c>: markdown made
+    /// from web pages escapes them all. A formula has a space inside its delimiters or some syntax.
+    /// </summary>
+    private static bool IsBracketedText(ReadOnlySpan<char> content)
+    {
+        if (char.IsWhiteSpace(content[0]) || char.IsWhiteSpace(content[^1]))
+            return false;
+        for (var index = 0; index < content.Length; index++)
+        {
+            if (content[index] == '\\' && index + 1 < content.Length && MarkdownParser.IsEscapable(content[index + 1]))
+                index++;
+            else if (content[index] is '\\' or '^' or '_' or '=' or '{' or '}')
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Whether the text between two delimiters reads as prose. Brackets are only written for math, so
     /// they need a phrase without any syntax; dollar signs also mean money.
     /// </summary>
@@ -329,6 +349,13 @@ public static class MathDelimiterParser
     /// <param name="isStandalone">Whether the delimiters are clearly a pair, so that words can be names.</param>
     private static bool IsProse(ReadOnlySpan<char> content, bool isBracket, bool isStandalone)
     {
+        // The syntax in a link is its address's.
+        if (content.Contains("://", StringComparison.Ordinal) ||
+            content.Contains("](/", StringComparison.Ordinal) || content.Contains("](#", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
         var traits = Describe(content);
         var hasSyntax = traits.HasFlag(Traits.Syntax);
         var hasOperator = traits.HasFlag(Traits.Operator);

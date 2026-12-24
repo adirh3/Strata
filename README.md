@@ -447,7 +447,8 @@ if available. Without a preview, image actions are disabled, but navigation stay
 are formulas within text, in paragraphs, lists, quotes, headings and table cells. `$$…$$`, `\[…\]` and a
 `math` fence are equations of their own: centered, with a copy button, and scrolling sideways when wide.
 Prices (`$5`, `$10 to $20`), escaped delimiters and code stay as they're written, and so does every other
-fence, `latex` included.
+fence, `latex` included. Brackets escaped to show as such, like `\[1\]` or `\[TODO\]`, stay text too:
+`\[…\]` is a formula when it has a space inside its delimiters or some LaTeX syntax.
 
 A formula too wide for its line goes on over several lines, ending them after its operators, or shows its
 wrapped LaTeX when a part that can't be broken is still too wide. A command Strata doesn't draw shows as its

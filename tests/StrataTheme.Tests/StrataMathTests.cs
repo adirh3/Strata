@@ -463,6 +463,9 @@ public class StrataMathUnitTests
     [InlineData("\\[link](https://example.com)\nAfter link")]
     [InlineData("$$100 budget\nNormal text\n\nMore text")]
     [InlineData("$$\n\nRegular paragraph\n\nAnother paragraph")]
+    [InlineData("\\[TODO\\]\n\nNext paragraph")]
+    [InlineData("\\[YOUR\\_NAME\\]\nNext line of prose")]
+    [InlineData("\\[[edit](https://example.com/?title=Foo&action=edit)\\]")]
     public void MarkdownParser_UnclosedOrEscapedBlockOpeners_DoNotSwallowDocument(string md)
     {
         Assert.False(MathDelimiterParser.ContainsMath(md));
@@ -621,6 +624,12 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     // Words would lose their spaces
     [InlineData("$net income$ and \\(see section two\\)", "")]
     [InlineData("$O(n log n)$", "")]
+    // Brackets escaped to show as such, as in web pages turned into markdown
+    [InlineData(@"Paris\[1\]\[2, 3\], \[sic\], \[C++\], \[YOUR\_NAME\] and \[\#12\]", "")]
+    [InlineData(@"- \[x\] done, see [\[1\]](https://example.com)", "")]
+    [InlineData(@"History \[[edit](https://example.com/?title=Foo&action=edit)\]", "")]
+    [InlineData(@"Career \[[edit](/wiki/Foo_bar)\] and life \[[edit](#life_=)\]", "")]
+    [InlineData(@"\[x^2\], \[x = 5\], \[\alpha\], \[ x + 1 \] and \[ \mathcal{F}[f](k) \]", @"x^2 | x = 5 | \alpha | x + 1 | \mathcal{F}[f](k)")]
     // Formulas touching text, or made of a single sign
     [InlineData(@"3$\sigma$, 2$x$, 5$\times$, 2$(n+1)$, 90$°$", @"\sigma | x | \times | (n+1) | °")]
     [InlineData("the $n$th, $x^*$s and $|V|$th", "n | x^* | |V|")]
