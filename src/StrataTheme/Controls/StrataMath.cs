@@ -84,7 +84,11 @@ public class StrataMath : TemplatedControl
                 return "";
             var latex = lines.Length == 1 ? lines[0].Trim() : $"\n{string.Join('\n', lines)}\n";
             // Dollars of its own, as in \text{if $x$}, could end it early.
-            return latex.Contains('$') ? $@"\[{latex}\]" : $"$${latex}$$";
+            var hasDollars = latex.Contains('$');
+            // \[5\$\] would only be brackets, and a last backslash would escape the delimiter.
+            if (lines.Length == 1 && (hasDollars || latex.EndsWith('\\')))
+                latex = $" {latex} ";
+            return hasDollars ? $@"\[{latex}\]" : $"$${latex}$$";
         }
     }
 

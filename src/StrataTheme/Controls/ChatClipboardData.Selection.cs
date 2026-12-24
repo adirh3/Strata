@@ -78,13 +78,19 @@ internal static partial class ChatClipboardData
 
     private static string RangeMarkdown(StrataTextSelection.TextRange range)
     {
+        var markdown = RangeMarkdown(range, escapeDollars: false);
+        return MathDelimiterParser.ContainsMath(markdown) ? RangeMarkdown(range, escapeDollars: true) : markdown;
+    }
+
+    private static string RangeMarkdown(StrataTextSelection.TextRange range, bool escapeDollars)
+    {
         if (range.Block.FindAncestorOfType<StrataCodeBlock>() is { } code)
         {
             var fence = range.Text.Contains("```", StringComparison.Ordinal) ? "````" : "```";
             return $"{fence}{code.Language}\n{range.Text}\n{fence}";
         }
         if (range.Block.Inlines is not { Count: > 0 } inlines)
-            return EscapeSelection(range.Text);
+            return EscapeSelection(range.Text, isLabel: false, escapeDollars);
 
         var result = new StringBuilder();
         var start = Math.Min(range.Start, range.End);
@@ -124,15 +130,16 @@ internal static partial class ChatClipboardData
                 result.Append(footnoteChip.IsFootnoteLabel ? $"[^{footnote}]:" : $"[^{footnote}]");
                 continue;
             }
+            var target = inline is Run link ? markdown?.GetLinkTarget(link) : null;
             if (inline is StrataMarkdown.InlineCodeRun)
                 selected = CodeSpan(selected);
             else if (inline is StrataMarkdown.CitationRun citation)
                 selected = citation.Label;
             else if (inline is StrataMarkdown.AppLinkRun appLink)
-                selected = EscapeSelection(appLink.Label);
+                selected = EscapeSelection(appLink.Label, isLabel: target is not null, escapeDollars);
             else
             {
-                selected = EscapeSelection(selected);
+                selected = EscapeSelection(selected, isLabel: target is not null, escapeDollars);
                 if (inline.FontWeight >= FontWeight.SemiBold)
                     selected = "**" + selected + "**";
                 if (inline.FontStyle == FontStyle.Italic)
@@ -140,8 +147,8 @@ internal static partial class ChatClipboardData
                 if (inline.TextDecorations?.Contains(TextDecorations.Strikethrough[0]) == true)
                     selected = "~~" + selected + "~~";
             }
-            if (inline is Run link && markdown?.GetLinkTarget(link) is { } url)
-                selected = $"[{selected}]({url.Replace("(", "%28").Replace(")", "%29")})";
+            if (target is not null)
+                selected = $"[{selected}]({target.Replace("(", "%28").Replace(")", "%29")})";
             result.Append(selected);
         }
         var part = result.ToString();
@@ -161,5 +168,7 @@ internal static partial class ChatClipboardData
         return fence > 1 ? $"{backticks} {code} {backticks}" : backticks + code + backticks;
     }
 
-    private static string EscapeSelection(string text) => Regex.Replace(text, @"([`*_\[\]<>#~])", @"\$1");
+    private static string EscapeSelection(string text, bool isLabel, bool escapeDollars) =>
+        (isLabel ? MarkdownClipboardFormatter.EscapeLabel(text) : MarkdownClipboardFormatter.EscapeWords(text, escapeDollars))
+        .Replace("~", @"\~");
 }

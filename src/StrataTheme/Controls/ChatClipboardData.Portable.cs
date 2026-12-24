@@ -263,15 +263,31 @@ internal static partial class MarkdownClipboardFormatter
 
     private static string Link(string label, string? target) =>
         !string.IsNullOrEmpty(target) && TryGetSafeUri(target, out var uri)
-            ? $"[{Escape(label)}]({uri.AbsoluteUri.Replace("(", "%28").Replace(")", "%29")})"
+            ? $"[{EscapeLabel(OnOneLine(label))}]({uri.AbsoluteUri.Replace("(", "%28").Replace(")", "%29")})"
             : string.IsNullOrWhiteSpace(target) ? Escape(label) : $"{Escape(label)} ({Escape(target)})";
 
     private static string Heading(string text) => string.IsNullOrWhiteSpace(text) ? "" : "### " + Escape(text);
     private static string JoinSections(params string?[] sections) =>
         string.Join("\n\n", sections.Where(section => !string.IsNullOrWhiteSpace(section)).Select(section => section!.Trim()));
 
-    private static string Escape(string text) =>
-        Regex.Replace(text.Replace("\r", "").Replace("\n", " "), @"([`*_\[\]<>#])", @"\$1");
+    private static string Escape(string text)
+    {
+        var line = OnOneLine(text);
+        var words = EscapeWords(line);
+        return MathDelimiterParser.ContainsMath(words) ? EscapeWords(line, escapeDollars: true) : words;
+    }
+
+    private static string OnOneLine(string text) => text.Replace("\r", "").Replace("\n", " ");
+
+    /// <summary>
+    /// Keeps words from being read as markdown. A backslash before an opening bracket would start a formula, so only
+    /// closing ones get one, which is enough to rule out a link.
+    /// </summary>
+    internal static string EscapeWords(string text, bool escapeDollars = false) =>
+        Regex.Replace(text, escapeDollars ? @"(?<=\\)\[|[`*_\]<>#$]" : @"(?<=\\)[\[$]|[`*_\]<>#]", @"\$0");
+
+    /// <summary>Keeps the label of a link from being read as markdown.</summary>
+    internal static string EscapeLabel(string text) => Regex.Replace(text, @"[`*_\[\]<>#]", @"\$0");
 
     internal static void AppendRow(StringBuilder result, IEnumerable<string> cells) =>
         result.Append("| ").AppendJoin(" | ", cells.Select(EscapeTableCell)).Append(" |\n");
@@ -286,8 +302,12 @@ internal static partial class MarkdownClipboardFormatter
             var character = normalized[index];
             if (character == '`' && (inCode || index == 0 || normalized[index - 1] != '\\'))
                 inCode = !inCode;
-            if (character == '|' || character == '\\' && !inCode)
+            // Any other backslash is read as it is, which \alpha needs.
+            if (character == '|' ||
+                character == '\\' && !inCode && index + 1 < normalized.Length && normalized[index + 1] is '\\' or '|')
+            {
                 result.Append('\\');
+            }
             result.Append(character);
         }
         return result.ToString();

@@ -466,12 +466,13 @@ public class StrataMathUnitTests
     [InlineData("\\[TODO\\]\n\nNext paragraph")]
     [InlineData("\\[YOUR\\_NAME\\]\nNext line of prose")]
     [InlineData("\\[[edit](https://example.com/?title=Foo&action=edit)\\]")]
+    [InlineData("[^1\\]: words that were copied")]
     public void MarkdownParser_UnclosedOrEscapedBlockOpeners_DoNotSwallowDocument(string md)
     {
         Assert.False(MathDelimiterParser.ContainsMath(md));
         var blocks = MarkdownParser.Parse(md);
-        Assert.DoesNotContain(blocks, b => b.Kind == MdBlockKind.Math);
         Assert.NotEmpty(blocks);
+        Assert.All(blocks, b => Assert.Equal(MdBlockKind.Paragraph, b.Kind));
     }
 
     [Theory]
@@ -556,12 +557,12 @@ public class StrataMathUnitTests
     public void MarkdownClipboardFormatter_PreservesInlineAndDisplayMath()
     {
         const string markdown =
-            "Formule inline : $\\sqrt{x}$ et bloc :\n\n$$\nE = mc^2\n$$";
+            "Formule inline : $a_1 * b_1 * c$ et bloc :\n\n$$\nE_1 = m * c_1 * c\n$$";
 
         var html = MarkdownClipboardFormatter.ToHtmlFragment(markdown);
 
-        Assert.Contains(@"\sqrt{x}", html);
-        Assert.Contains("E = mc^2", html);
+        Assert.Contains("$a_1 * b_1 * c$", html);
+        Assert.Contains("E_1 = m * c_1 * c", html);
     }
 }
 
@@ -649,13 +650,16 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     {
         await fixture.Dispatch(() =>
         {
-            var target = new SelectableTextBlock { FontSize = 14, Inlines = [] };
-            new StrataMarkdown().AppendFormattedInlines(target, markdown, forceInlines: true);
-
-            var shown = target.Inlines!.OfType<StrataMarkdown.InlineMathContainer>().Select(math => math.Latex.Trim());
-            Assert.Equal(formulas, string.Join(" | ", shown));
+            Assert.Equal(formulas, FormulasIn(markdown));
             Assert.Equal(formulas.Length > 0, MathDelimiterParser.ContainsMath(markdown));
         });
+    }
+
+    private static string FormulasIn(string paragraph)
+    {
+        var target = new SelectableTextBlock { FontSize = 14, Inlines = [] };
+        new StrataMarkdown().AppendFormattedInlines(target, paragraph, forceInlines: true);
+        return string.Join(" | ", target.Inlines!.OfType<StrataMarkdown.InlineMathContainer>().Select(math => math.Latex.Trim()));
     }
 
     [Fact]
@@ -692,6 +696,33 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
                 var range = new StrataTextSelection.TextRange(block, 0, block.Inlines!.Text!.Length);
                 Assert.Equal(copied, ChatClipboardData.SelectionMarkdown([range]));
                 Assert.Contains($"<code>{code}</code>", MarkdownClipboardFormatter.ToHtmlFragment(markdown));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("See [note], arr[i_0] and [mode=fast]", @"See [note\], arr[i\_0\] and [mode=fast\]")]
+    [InlineData("- [ TODO ] **[Draft]** [a_b](https://example.com/)", @"- [ TODO \] **[Draft\]** [a\_b](https://example.com/)")]
+    [InlineData(@"Costs \$5, see \[1] and \[x]", @"Costs \\$5, see \\[1\] and \\[x\]")]
+    [InlineData("echo $USER_NAME$HOST_NAME", @"echo \$USER\_NAME\$HOST\_NAME")]
+    [InlineData("A $5 fee, [a] and $x^2$", @"A \$5 fee, [a\] and $x^2$")]
+    public async Task StrataMarkdown_CopiedWords_ReadBackAsTheyAreOnScreen(string markdown, string copied)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown(markdown, ThemeVariant.Light);
+            try
+            {
+                var block = Assert.Single(md.GetVisualDescendants().OfType<SelectableTextBlock>());
+                block.SelectAll();
+                var range = new StrataTextSelection.TextRange(block, block.SelectionStart, block.SelectionEnd);
+                Assert.Equal(copied, ChatClipboardData.SelectionMarkdown([range]));
+                Assert.Equal(range.Text.Replace("• ", "- "), MarkdownClipboardFormatter.ToPlainText(copied));
+                Assert.Equal(FormulasIn(markdown), FormulasIn(copied));
             }
             finally
             {
@@ -1193,7 +1224,9 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [Theory]
     [InlineData(@"\[ x^2 \]", "$$x^2$$")]
     [InlineData("```math\na &= b \\\\[2pt]\n\nc &= d\n```", "$$\na &= b \\\\[2pt]\nc &= d\n$$")]
-    [InlineData(@"\[\text{if $x$$y$}\]", @"\[\text{if $x$$y$}\]")]
+    [InlineData(@"\[ x\ \]", @"$$ x\ $$")]
+    [InlineData(@"\[\text{if $x$$y$}\]", @"\[ \text{if $x$$y$} \]")]
+    [InlineData(@"\[ 5\$ \]", @"\[ 5\$ \]")]
     [InlineData("```math\n$$\nx\n$$\n```", "\\[\n$$\nx\n$$\n\\]")]
     public async Task SourceMarkdown_ReadsBackAsTheSameFormula(string written, string source)
     {

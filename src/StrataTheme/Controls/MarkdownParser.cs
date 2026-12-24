@@ -653,14 +653,14 @@ public sealed class MarkdownParser
         return true;
     }
 
-    /// <summary>A footnote's id: a short name without spaces or brackets, such as <c>1</c> or <c>note</c>.</summary>
+    /// <summary>A footnote's id: a short name without spaces, brackets or escapes, such as <c>1</c> or <c>note</c>.</summary>
     internal static bool IsFootnoteId(ReadOnlySpan<char> id)
     {
         if (id.Length is 0 or > 32)
             return false;
         foreach (var c in id)
         {
-            if (char.IsWhiteSpace(c) || c is '[' or ']' or '^')
+            if (char.IsWhiteSpace(c) || c is '[' or ']' or '^' or '\\')
                 return false;
         }
         return true;

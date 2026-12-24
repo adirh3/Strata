@@ -341,8 +341,8 @@ public static class MathDelimiterParser
     }
 
     /// <summary>
-    /// Whether the text between two delimiters reads as prose. Brackets are only written for math, so
-    /// they need a phrase without any syntax; dollar signs also mean money.
+    /// Whether the text between two delimiters reads as prose, as a link always does. Brackets are mostly
+    /// written for math, so they need a phrase without any syntax; dollar signs also mean money.
     /// </summary>
     /// <param name="content">The text, without the space before its closing delimiter.</param>
     /// <param name="isBracket">Whether the delimiters are <c>\(...\)</c> or <c>\[...\]</c>.</param>

@@ -32,6 +32,26 @@ public sealed class ChatClipboardPortableTests
     }
 
     [Fact]
+    public void Titles_KeepTheirBracketsAndDollars()
+    {
+        const string source = """
+            ```card
+            {"header":"Plan [v=2] for $x^2$"}
+            ```
+
+            ```sources
+            {"sources":[{"title":"[PDF] Report [a=b]","url":"https://a.example/"},{"title":"Draft [a=b](c)"}]}
+            ```
+            """;
+        Assert.Equal(
+            "### Plan [v=2\\] for \\$x^2\\$\n\n- [\\[PDF\\] Report \\[a=b\\]](https://a.example/)\n- Draft [a=b\\](c)",
+            MarkdownClipboardFormatter.ToPortableMarkdown(source));
+        Assert.Equal(
+            "Plan [v=2] for $x^2$\n\n- [PDF] Report [a=b]\n\n- Draft [a=b](c)",
+            MarkdownClipboardFormatter.ToPlainText(source));
+    }
+
+    [Fact]
     public void Checklist_ExportsItsCurrentCheckedState()
     {
         const string source = """

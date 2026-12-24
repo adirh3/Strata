@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -371,7 +372,7 @@ internal static partial class MarkdownClipboardFormatter
                 continue;
             }
 
-            if (text[index] == '\\' && index + 1 < text.Length && "`*_[]<>#~".Contains(text[index + 1]))
+            if (text[index] == '\\' && index + 1 < text.Length && MarkdownParser.IsEscapable(text[index + 1]))
             {
                 builder.Append(WebUtility.HtmlEncode(text[index + 1].ToString()));
                 index += 2;
@@ -431,8 +432,8 @@ internal static partial class MarkdownClipboardFormatter
         if (isImage && (index + 1 >= text.Length || text[index + 1] != '['))
             return false;
 
-        var bracketClose = text.IndexOf("](", labelStart, StringComparison.Ordinal);
-        if (bracketClose < 0)
+        var bracketClose = FindLabelEnd(text, labelStart);
+        if (bracketClose < 0 || bracketClose + 1 >= text.Length || text[bracketClose + 1] != '(')
             return false;
 
         var targetStart = bracketClose + 2;
@@ -465,12 +466,12 @@ internal static partial class MarkdownClipboardFormatter
             builder.Append("<a href=\"")
                 .Append(WebUtility.HtmlEncode(linkUri.AbsoluteUri))
                 .Append("\">");
-            AppendInlineHtml(builder, label);
+            AppendLabelHtml(builder, label);
             builder.Append("</a>");
         }
         else
         {
-            AppendInlineHtml(builder, label);
+            AppendLabelHtml(builder, label);
             if (!string.IsNullOrWhiteSpace(target))
             {
                 builder.Append(" (")
@@ -481,6 +482,33 @@ internal static partial class MarkdownClipboardFormatter
 
         index = parenClose + 1;
         return true;
+    }
+
+    /// <summary>Escaped brackets in a label are only brackets, even around what would be a formula elsewhere.</summary>
+    private static void AppendLabelHtml(StringBuilder builder, string label) =>
+        AppendInlineHtml(builder, Regex.Replace(label, @"(?<!\\)\\\[", "["));
+
+    /// <summary>The bracket that closes a label, or -1: not one that is escaped, in code or closing another.</summary>
+    private static int FindLabelEnd(string text, int labelStart)
+    {
+        var depth = 0;
+        for (var index = labelStart; index < text.Length; index++)
+        {
+            if (MarkdownParser.TryMatchCodeSpan(text, index, out var codeEnd, out _))
+                index = codeEnd - 1;
+            else if (text[index] == '\\')
+                index++;
+            else if (text[index] == '[')
+                depth++;
+            else if (text[index] == ']')
+            {
+                if (depth == 0)
+                    return index;
+                depth--;
+            }
+        }
+
+        return -1;
     }
 
     private static int FindClosingParenthesis(string text, int targetStart)

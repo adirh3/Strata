@@ -48,6 +48,15 @@ public class ChatClipboardDataTests
         Assert.Contains("unsafe (javascript:alert(1))", html);
     }
 
+    [Theory]
+    [InlineData("[note] and [link](https://a.example/)", "[note] and <a href=\"https://a.example/\">link</a>")]
+    [InlineData("[`]` in [code]](https://a.example/)", "<a href=\"https://a.example/\"><code>]</code> in [code]</a>")]
+    [InlineData("[![build](https://a.example/b.svg)](https://a.example/)", "<a href=\"https://a.example/\"><img src=\"https://a.example/b.svg\"")]
+    [InlineData(@"[\[a=b\] and \[c\]](https://a.example/)", "<a href=\"https://a.example/\">[a=b] and [c]</a>")]
+    [InlineData(@"It costs \$5 or \$6", "It costs $5 or $6")]
+    public void ToHtmlFragment_ReadsBracketsAndEscapes(string markdown, string expected) =>
+        Assert.Contains(expected, MarkdownClipboardFormatter.ToHtmlFragment(markdown));
+
     [Fact]
     public void ToHtmlFragment_ConvertsInteractiveFencesToOrdinaryContent()
     {
@@ -88,6 +97,15 @@ public class ChatClipboardDataTests
         var html = Assert.IsType<string>(item.TryGetRaw(DataFormat.CreateStringPlatformFormat("text/html")));
         foreach (var value in values)
             Assert.Contains(System.Net.WebUtility.HtmlEncode(value), html);
+    }
+
+    [Theory]
+    [InlineData(@"$\alpha$ in C:\Temp", @"$\alpha$ in C:\Temp")]
+    [InlineData(@"\\server or a\|b", @"\\\server or a\\\|b")]
+    public void EscapeTableCell_DoublesOnlyABackslashThatWouldEscape(string cell, string escaped)
+    {
+        Assert.Equal(escaped, MarkdownClipboardFormatter.EscapeTableCell(cell));
+        Assert.Equal([cell], MarkdownParser.TrimCells(MarkdownParser.SplitTableCells($"| {escaped} |")));
     }
 
     [Fact]
