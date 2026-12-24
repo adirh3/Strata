@@ -417,6 +417,50 @@ public sealed class StrataTextSelectionTouchTests(AvaloniaFixture fixture)
     }
 
     [Fact]
+    public async Task SelectAll_TakesTheFormulasAroundTheWords_UntilAnEndMoves()
+    {
+        await fixture.Dispatch(async () =>
+        {
+            StrataTextSelection.LongPressDelayOverride = TimeSpan.FromMilliseconds(20);
+            const string source = "$$a$$\n\nResult\n\n$$x^2$$";
+            var markdown = new StrataMarkdown { Markdown = source, IsInline = true };
+            var host = new Border { Margin = new Thickness(16), Child = markdown };
+            StrataTextSelection.SetIsLongPressSelectionEnabled(host, true);
+            var window = ShowWindow(host);
+            try
+            {
+                var block = await WaitForBlockAsync(markdown);
+                window.UpdateLayout();
+                await SelectWordAsync(window, block, "Result");
+                var layer = StrataTextSelection.GetTouchSelectionLayer()!;
+
+                // Every word is selected already, and Select all still adds the formulas.
+                Click(layer.BarButtons.Single(button => Label(button) == "Select All"));
+                Assert.Equal(source, StrataTextSelection.GetTouchSelectionText());
+                Assert.Equal(["Copy"], layer.BarButtons.Select(Label));
+
+                var handle = layer.SecondHandle;
+                var grabPoint = HandleCenter(handle);
+                var finger = NewTouch();
+                PressOn(handle, window, finger, grabPoint);
+                var target = WindowPoint(block, EndOf(block, "Res")) + (grabPoint - handle.End);
+                MoveTo(window, finger, handle, target);
+                ReleaseAt(window, finger, handle, target);
+                Assert.Equal("Res", StrataTextSelection.GetTouchSelectionText());
+
+                // Copied for a plain paste target, a formula is only its LaTeX.
+                Click(layer.BarButtons.Single(button => Label(button) == "Select All"));
+                Assert.Equal("a\n\nResult\n\nx^2", await CopyAsync(window, layer));
+            }
+            finally
+            {
+                StrataTextSelection.ClearTouchSelection();
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
     public async Task Copy_GivesTextShownAsItIsWritten_ExactlyAsItIs()
     {
         await fixture.Dispatch(async () =>

@@ -507,32 +507,40 @@ internal static class StrataExcerptLocator
     internal readonly record struct Span(SelectableTextBlock Block, int Start, int End);
 
     /// <summary>
-    /// Where <paramref name="excerpt"/> sits in <paramref name="blocks"/> (in reading order): within one block, or, for a
-    /// selection that crossed blocks (its parts joined by a blank line), part by part in consecutive blocks. Positions
-    /// are in each block's selectable text. Empty when the excerpt is not there.
+    /// Where <paramref name="excerpt"/> sits in <paramref name="content"/> (text blocks and display formulas in reading
+    /// order): within one block, or, for a selection that crossed blocks (its parts joined by a blank line), part by part
+    /// in consecutive ones. Positions are in each block's selectable text; a display formula has none, so it gets no span.
+    /// Empty when the excerpt is not there.
     /// </summary>
-    public static List<Span> Locate(IReadOnlyList<SelectableTextBlock> blocks, string? excerpt)
+    public static List<Span> Locate(IReadOnlyList<Control> content, string? excerpt)
     {
         var needle = Normalize(excerpt).Text.TrimEnd('\u2026').Trim();
-        if (needle.Length == 0 || blocks.Count == 0)
+        if (needle.Length == 0 || content.Count == 0)
             return [];
 
-        var texts = blocks.Select(block => Normalize(StrataTextSelection.GetSelectableText(block))).ToArray();
-        for (var index = 0; index < blocks.Count; index++)
+        var texts = content.Select(static piece => piece is SelectableTextBlock block
+            ? Normalize(StrataTextSelection.GetSelectableText(block), block.Inlines)
+            : Normalize((piece as StrataMath)?.SourceMarkdown)).ToArray();
+        var spans = new List<Span>();
+        for (var index = 0; index < content.Count; index++)
         {
             var start = texts[index].Text.IndexOf(needle, StringComparison.Ordinal);
             if (start >= 0)
-                return [ToSpan(blocks[index], texts[index], start, needle.Length)];
+            {
+                AddSpan(index, start, needle.Length);
+                return spans;
+            }
         }
 
         var parts = needle.Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (parts.Length < 2)
             return [];
 
-        for (var first = 0; first + parts.Length <= blocks.Count; first++)
+        for (var first = 0; first + parts.Length <= content.Count; first++)
         {
-            var spans = new List<Span>(parts.Length);
-            for (var part = 0; part < parts.Length; part++)
+            spans.Clear();
+            var part = 0;
+            for (; part < parts.Length; part++)
             {
                 var text = texts[first + part];
                 // The first part ends its block and the last starts its own; the ones between are whole blocks.
@@ -541,27 +549,40 @@ internal static class StrataExcerptLocator
                     : text.Text.IndexOf(parts[part], StringComparison.Ordinal);
                 if (start < 0)
                     break;
-                spans.Add(ToSpan(blocks[first + part], text, start, parts[part].Length));
+                AddSpan(first + part, start, parts[part].Length);
             }
 
-            if (spans.Count == parts.Length)
+            if (part == parts.Length)
                 return spans;
         }
 
         return [];
+
+        void AddSpan(int index, int start, int length)
+        {
+            if (content[index] is SelectableTextBlock block)
+                spans.Add(new Span(block, texts[index].Positions[start], texts[index].Positions[start + length - 1] + 1));
+        }
     }
 
-    private static Span ToSpan(SelectableTextBlock block, (string Text, List<int> Positions) text, int start, int length)
-        => new(block, text.Positions[start], text.Positions[start + length - 1] + 1);
-
-    /// <summary>Text without the characters that exist only in rendering, with each kept character's position in the original.</summary>
-    private static (string Text, List<int> Positions) Normalize(string? raw)
+    /// <summary>
+    /// Text without the characters that exist only in rendering, with each kept character's position in the original.
+    /// A formula among <paramref name="inlines"/> is one such character, and reads as its LaTeX.
+    /// </summary>
+    private static (string Text, List<int> Positions) Normalize(string? raw, InlineCollection? inlines = null)
     {
         raw ??= "";
         var builder = new System.Text.StringBuilder(raw.Length);
         var positions = new List<int>(raw.Length);
         for (var index = 0; index < raw.Length; index++)
         {
+            if (raw[index] == '\uFFFC' && inlines is not null)
+            {
+                var latex = StrataMarkdown.GetSelectedInlineText(inlines, index, index + 1);
+                builder.Append(latex);
+                positions.AddRange(Enumerable.Repeat(index, latex.Length));
+                continue;
+            }
             if (raw[index] is '\u2005' or '\u2060' or '\uFFFC' or '\r' or '\u2066' or '\u2067' or '\u2068' or '\u2069')
                 continue;
             builder.Append(raw[index]);

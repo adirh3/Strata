@@ -67,6 +67,23 @@ public class StrataMath : TemplatedControl
         set => SetValue(DisplayModeProperty, value);
     }
 
+    /// <summary>
+    /// The formula as a display equation in Markdown, or an empty text without one. Its blank lines, which mean nothing in
+    /// LaTeX, are left out: a blank line is what separates one part of a selection from the next.
+    /// </summary>
+    internal string SourceMarkdown
+    {
+        get
+        {
+            var lines = (Latex ?? "").Split('\n').Where(static line => !string.IsNullOrWhiteSpace(line)).ToArray();
+            if (lines.Length == 0)
+                return "";
+            var latex = lines.Length == 1 ? lines[0].Trim() : $"\n{string.Join('\n', lines)}\n";
+            // Dollars of its own, as in \text{if $x$}, could end it early.
+            return latex.Contains('$') ? $@"\[{latex}\]" : $"$${latex}$$";
+        }
+    }
+
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
         base.OnApplyTemplate(e);

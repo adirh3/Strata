@@ -520,6 +520,105 @@ public sealed class StrataTextSelectionScopeTests(AvaloniaFixture fixture)
     }
 
     [Theory]
+    [InlineData("Result:\n\n$$x^2$$")]
+    [InlineData("$$x^2$$\n\nis the result.")]
+    [InlineData("$$a$$\n\n$$b$$\n\nand\n\n$$\nc &= d \\\\\ne &= f\n$$")]
+    public async Task SelectAll_KeepsTheFormulasBeforeAndAfterTheText(string source)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 };
+            var window = Show(markdown);
+            try
+            {
+                StrataTextSelection.SelectAll(markdown);
+                AssertSelected(markdown, source);
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Theory]
+    [InlineData("Result:\n\n$$x^2$$", "\n\nNext:\n\n$$y$$")]
+    // The last line turns into a rule, which has no text.
+    [InlineData("Result:\n\n$$x^2$$\n\n--", "-\n\nNext:\n\n$$y$$")]
+    public async Task SelectAll_HoldsWhatItTook_WhileTheReplyGrows(string source, string added)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 };
+            var window = Show(markdown);
+            try
+            {
+                StrataTextSelection.SelectAll(markdown);
+                markdown.Markdown += added;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                AssertSelected(markdown, source);
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public async Task Drag_KeepsAFormulaItCrosses_AndLeavesOutTheOnesAroundIt()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown
+            {
+                Markdown = "$$a$$\n\nResult:\n\n$$x^2$$\n\nso it holds.\n\n$$b$$",
+                IsInline = true,
+                StreamingRebuildThrottleMs = 0
+            };
+            var window = Show(markdown);
+            try
+            {
+                var texts = markdown.GetVisualDescendants().OfType<SelectableTextBlock>().ToList();
+                Drag(window, texts[0], 3, texts[1], 5);
+                AssertSelected(markdown, "ult:\n\n$$x^2$$\n\nso it");
+                Drag(window, texts[1], 12, texts[0], 0);
+                AssertSelected(markdown, "Result:\n\n$$x^2$$\n\nso it holds.");
+
+                // All the words of a paragraph are still no more than that paragraph.
+                Drag(window, texts[0], 0, texts[0], 7);
+                AssertSelected(markdown, "Result:");
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public async Task Formulas_AreSelectedAcrossMessages_ButStayOutOfTheirNeighbours()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var messages = new[] { "First\n\n$$a$$", "$$b$$", "$$c$$\n\nSecond" }.Select(source => new StrataChatMessage
+            {
+                Content = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 }
+            }).ToArray();
+            var root = new StackPanel { Spacing = 12 };
+            root.Children.AddRange(messages);
+            StrataTextSelection.SetIsSelectionScope(root, true);
+            var window = Show(root);
+            try
+            {
+                var texts = root.GetVisualDescendants().OfType<SelectableTextBlock>().ToList();
+                Drag(window, texts[0], 2, texts[1], 3);
+                AssertSelected(root, "rst\n\n$$a$$\n\n$$b$$\n\n$$c$$\n\nSec");
+
+                StrataTextSelection.SelectAll(messages[0]);
+                AssertSelected(root, "First\n\n$$a$$");
+                StrataTextSelection.SelectAll(messages[2]);
+                AssertSelected(root, "$$c$$\n\nSecond");
+                StrataTextSelection.SelectAll(root);
+                AssertSelected(root, "First\n\n$$a$$\n\n$$b$$\n\n$$c$$\n\nSecond");
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Theory]
     // One text block: the heading, the prose, a link, struck text and a citation chip each have their own look.
     [InlineData("# A reply\n\nSee **the** [plan](https://example.com/plan) and ~~the old one~~ [1](https://example.com/source).")]
     // A footnote's number is smaller than its text.
@@ -623,6 +722,13 @@ public sealed class StrataTextSelectionScopeTests(AvaloniaFixture fixture)
             }
             finally { window.Close(); }
         });
+    }
+
+    /// <summary>Checks the selection both as a quote's plain text and as the Markdown that is copied.</summary>
+    private static void AssertSelected(Control owner, string expected)
+    {
+        Assert.Equal(expected, StrataTextSelection.GetSelectedText(owner));
+        Assert.Equal(expected, ChatClipboardData.SelectionMarkdown(StrataTextSelection.GetSelection(owner)));
     }
 
     private static KeyModifiers CommandModifier => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;

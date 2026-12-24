@@ -970,6 +970,24 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
         });
     }
 
+    [Theory]
+    [InlineData(@"\[ x^2 \]", "$$x^2$$")]
+    [InlineData("```math\na &= b \\\\[2pt]\n\nc &= d\n```", "$$\na &= b \\\\[2pt]\nc &= d\n$$")]
+    [InlineData(@"\[\text{if $x$$y$}\]", @"\[\text{if $x$$y$}\]")]
+    [InlineData("```math\n$$\nx\n$$\n```", "\\[\n$$\nx\n$$\n\\]")]
+    public async Task SourceMarkdown_ReadsBackAsTheSameFormula(string written, string source)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var formula = new StrataMath { Latex = Assert.Single(MarkdownParser.Parse(written)).Content };
+            Assert.Equal(source, formula.SourceMarkdown);
+
+            var read = Assert.Single(MarkdownParser.Parse(source));
+            Assert.Equal((MdBlockKind.Math, true), (read.Kind, read.IsClosed));
+            Assert.Equal(formula.Latex.Replace("\n\n", "\n"), read.Content);
+        });
+    }
+
     [Fact]
     public async Task MathLayoutEngine_ComplexExpressions_MeasureAndRenderToBitmapWithoutErrors()
     {

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -9,19 +10,24 @@ namespace StrataTheme.Controls;
 internal static partial class ChatClipboardData
 {
     internal static string SelectionMarkdown(
-        IReadOnlyList<StrataTextSelection.TextRange> ranges, bool includeEmbeddedBlocks = true)
+        IReadOnlyList<StrataTextSelection.TextRange> ranges, bool includeEmbeddedBlocks = true,
+        List<Control>? content = null) =>
+        SelectionMarkdown(StrataTextSelection.SelectedPieces(ranges, content), includeEmbeddedBlocks);
+
+    internal static string SelectionMarkdown(
+        IReadOnlyList<StrataTextSelection.SelectedPiece> pieces, bool includeEmbeddedBlocks)
     {
         if (includeEmbeddedBlocks)
         {
             var spans = new List<string>();
-            for (var start = 0; start < ranges.Count;)
+            for (var start = 0; start < pieces.Count;)
             {
-                var owner = ranges[start].Block.GetVisualAncestors().OfType<StrataMarkdown>().LastOrDefault();
+                var owner = pieces[start].Control.GetVisualAncestors().OfType<StrataMarkdown>().LastOrDefault();
                 var end = start + 1;
-                while (end < ranges.Count && ReferenceEquals(owner,
-                    ranges[end].Block.GetVisualAncestors().OfType<StrataMarkdown>().LastOrDefault()))
+                while (end < pieces.Count && ReferenceEquals(owner,
+                    pieces[end].Control.GetVisualAncestors().OfType<StrataMarkdown>().LastOrDefault()))
                     end++;
-                var span = ranges.Skip(start).Take(end - start).ToArray();
+                var span = pieces.Skip(start).Take(end - start).ToArray();
                 spans.Add(owner is not null && owner.TryExportSelectedSpan(span, out var portable)
                     ? portable : SelectionMarkdown(span, includeEmbeddedBlocks: false));
                 start = end;
@@ -29,17 +35,23 @@ internal static partial class ChatClipboardData
             return string.Join("\n\n", spans);
         }
         var parts = new List<string>();
-        for (var index = 0; index < ranges.Count; index++)
+        for (var index = 0; index < pieces.Count; index++)
         {
-            var range = ranges[index];
+            if (pieces[index].Formula is not null)
+            {
+                parts.Add(pieces[index].Text);
+                continue;
+            }
+            var range = pieces[index].Range;
             if (StrataMarkdown.GetSelectionTableCell(range.Block) is { } firstCell)
             {
                 var end = index;
                 var cells = new List<(int Row, int Column, StrataTextSelection.TextRange Range)>();
-                while (end < ranges.Count && StrataMarkdown.GetSelectionTableCell(ranges[end].Block) is { } cell
+                while (end < pieces.Count && pieces[end] is { Formula: null, Range: var cellRange }
+                    && StrataMarkdown.GetSelectionTableCell(cellRange.Block) is { } cell
                     && ReferenceEquals(cell.Table, firstCell.Table))
                 {
-                    cells.Add((cell.Row, cell.Column, ranges[end]));
+                    cells.Add((cell.Row, cell.Column, cellRange));
                     end++;
                 }
                 if (cells.Count > 1)

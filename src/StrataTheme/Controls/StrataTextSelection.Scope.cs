@@ -72,6 +72,9 @@ public sealed partial class StrataTextSelection
 
     internal readonly record struct TextRange(SelectableTextBlock Block, int Start, int End)
     {
+        /// <summary>The control Select all took whole, or null for words selected by hand.</summary>
+        public Control? AllOf { get; init; }
+
         public string Text
         {
             get
@@ -84,6 +87,13 @@ public sealed partial class StrataTextSelection
                 return CleanSelectionText(text[start..end]);
             }
         }
+    }
+
+    /// <summary>A part of a selection: words, or a display formula selected along with them (which leaves the range empty).</summary>
+    internal readonly record struct SelectedPiece(TextRange Range, StrataMath? Formula = null)
+    {
+        public Control Control => Formula is null ? Range.Block : Formula;
+        public string Text => Formula is null ? Range.Text : Formula.SourceMarkdown;
     }
 
     /// <summary>
@@ -121,15 +131,62 @@ public sealed partial class StrataTextSelection
     internal static string? GetSelectedText(Control owner)
     {
         var selection = GetSelection(owner);
-        return selection.Count == 0 ? null : string.Join("\n\n", selection.Select(range => range.Text));
+        return selection.Count == 0 ? null : JoinText(selection);
     }
 
     internal static string? GetActiveSelectedText(Control owner)
     {
         var scope = FindScope(owner);
         return scope is not null && scope.Selection.Any(range => owner.IsVisualAncestorOf(range.Block))
-            ? string.Join("\n\n", scope.Selection.Select(range => range.Text))
+            ? JoinText(scope.Selection)
             : null;
+    }
+
+    /// <summary>What a selection reads as: its words, and its formulas as LaTeX, a blank line apart.</summary>
+    private static string JoinText(IReadOnlyList<TextRange> ranges, List<Control>? content = null) =>
+        string.Join("\n\n", SelectedPieces(ranges, content).Select(piece => piece.Text));
+
+    /// <summary>
+    /// <paramref name="ranges"/> with the formulas a selection takes along, which have no text of their own to select:
+    /// those between two ranges and, after Select all, those before and after them too. <paramref name="content"/> is
+    /// the text and formulas around the ranges, found here when the caller does not hold them.
+    /// </summary>
+    internal static List<SelectedPiece> SelectedPieces(IReadOnlyList<TextRange> ranges, List<Control>? content = null)
+    {
+        var allOf = ranges.Count > 0 ? ranges[0].AllOf : null;
+        if (allOf is null && ranges.Count < 2)
+            return ranges.Select(static range => new SelectedPiece(range)).ToList();
+
+        content ??= TextAndFormulasIn(allOf ?? GetSelectionRoot(ranges[0].Block));
+        // Words selected by hand start the selection, whatever comes before them.
+        var next = allOf is null ? Math.Max(content.IndexOf(ranges[0].Block), 0) : 0;
+        var pieces = new List<SelectedPiece>(ranges.Count);
+        foreach (var range in ranges)
+        {
+            // Text rebuilt since it was selected keeps its words, before whatever text is there now.
+            var index = content.IndexOf(range.Block, next);
+            AddFormulasUntil(index < 0 ? NextText() : index);
+            pieces.Add(new SelectedPiece(range));
+            if (index >= 0)
+                next++;
+        }
+        // Text added since, as a reply still coming in does, is not selected, and neither is a formula after it.
+        if (allOf is not null)
+            AddFormulasUntil(NextText());
+        return pieces;
+
+        void AddFormulasUntil(int end)
+        {
+            pieces.AddRange(content[next..end].OfType<StrataMath>()
+                .Select(static formula => new SelectedPiece(default, formula)));
+            next = end;
+        }
+
+        int NextText()
+        {
+            var index = content.FindIndex(next, static piece => piece is SelectableTextBlock);
+            return index < 0 ? content.Count : index;
+        }
     }
 
     internal static void SelectAll(Control owner)
@@ -182,14 +239,19 @@ public sealed partial class StrataTextSelection
     private static bool HasSelection(SelectableTextBlock block) =>
         block.SelectionStart != block.SelectionEnd && !string.IsNullOrEmpty(block.SelectedText);
 
-    private static bool IsSelectableSource(SelectableTextBlock block, Control root) =>
-        !block.GetVisualAncestors().TakeWhile(ancestor => !ReferenceEquals(ancestor, root))
+    private static bool IsSelectableSource(Visual source, Control root) =>
+        !source.GetVisualAncestors().TakeWhile(ancestor => !ReferenceEquals(ancestor, root))
             .Any(ancestor => ancestor is TextBox or Button or ToggleButton or Slider);
 
     private static List<SelectableTextBlock> TextBlocks(Control root) =>
-        root.GetVisualDescendants().Prepend(root).OfType<SelectableTextBlock>()
-            .Where(block => block.IsEffectivelyVisible && block.Bounds.Width > 0 && block.Bounds.Height > 0
-                && IsSelectableSource(block, root))
+        TextAndFormulasIn(root).OfType<SelectableTextBlock>().ToList();
+
+    /// <summary>The selectable text blocks and the display formulas inside <paramref name="root"/>, in reading order.</summary>
+    internal static List<Control> TextAndFormulasIn(Control root) =>
+        root.GetVisualDescendants().Prepend(root).OfType<Control>()
+            .Where(control => control is SelectableTextBlock or StrataMath { DisplayMode: true, SourceMarkdown: not "" }
+                && control.IsEffectivelyVisible && control.Bounds.Width > 0 && control.Bounds.Height > 0
+                && IsSelectableSource(control, root))
             .ToList();
 
     private sealed class SelectionScope
@@ -384,7 +446,7 @@ public sealed partial class StrataTextSelection
                 var end = TextLength(block);
                 block.SelectionStart = 0;
                 block.SelectionEnd = end;
-                _selection.Add(new TextRange(block, 0, end));
+                _selection.Add(new TextRange(block, 0, end) { AllOf = owner });
             }
         }
 

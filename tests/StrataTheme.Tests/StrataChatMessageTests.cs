@@ -679,6 +679,47 @@ public class StrataChatMessageTests
         });
     }
 
+    [Theory]
+    // A quote holds a formula as LaTeX, where the text only has its drawing, and a long one may end inside it.
+    [InlineData("The area $x^2$ grows fast.", "The area $x\u2026", 10)]
+    [InlineData("Result:\n\n$$x^2$$\n\nso it holds.", "Result:\n\n$$x\u2026", 7)]
+    public async Task CommentHighlights_MarkTheWordsOfAQuoteWithAFormula(string source, string opening, int openingEnd)
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 };
+            var window = new Window { Width = 480, Height = 240, Content = markdown };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
+            {
+                Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
+            });
+            window.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                StrataTextSelection.SelectAll(markdown);
+                var quote = StrataTextSelection.GetSelectedText(markdown);
+                Assert.Equal(source, quote);
+
+                markdown.CommentHighlights = [new StrataCommentHighlight(quote!, "Why?")];
+                window.UpdateLayout();
+
+                var marks = markdown.CommentHighlightLayer!.Marks;
+                Assert.All(markdown.GetVisualDescendants().OfType<SelectableTextBlock>(), text => Assert.Equal(
+                    text.TextLayout.HitTestTextRange(0, StrataTextSelection.GetSelectableText(text).Length),
+                    marks.Where(mark => ReferenceEquals(mark.Block, text)).Select(static mark => mark.BlockRect)));
+
+                var span = Assert.Single(StrataExcerptLocator.Locate(
+                    StrataTextSelection.TextAndFormulasIn(markdown), opening));
+                Assert.Equal((0, openingEnd), (span.Start, span.End));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Fact]
     public async Task CommentHighlights_MarkTheirWordsInTheText_UntilTheyAreCleared()
     {

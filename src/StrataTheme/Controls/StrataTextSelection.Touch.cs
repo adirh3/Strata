@@ -335,6 +335,7 @@ public sealed partial class StrataTextSelection
         private readonly TopLevel _topLevel;
         private readonly AdornerLayer _layer;
         private readonly object? _dataContext;
+        private readonly List<Control> _content;
         private readonly List<SelectableTextBlock> _blocks;
         private readonly Dictionary<SelectableTextBlock, (string? Text, InlineCollection? Inlines)> _painted = new();
         private readonly StrataTouchSelectionLayer _overlay;
@@ -369,24 +370,26 @@ public sealed partial class StrataTextSelection
         private IDisposable? _copiedEnd;
         private bool _ended;
 
-        // Select all chose everything, so a document shown in parts copies whole; moving an end lets that go.
+        // Select all chose everything, so the formulas around the words come along and a document shown in parts copies
+        // whole; moving an end lets that go.
         private bool _selectsDocument;
 
         public static TouchSession? Active { get; private set; }
 
-        private TouchSession(Control root, TopLevel topLevel, AdornerLayer layer, List<SelectableTextBlock> blocks)
+        private TouchSession(Control root, TopLevel topLevel, AdornerLayer layer, List<Control> content)
         {
             _root = root;
             _topLevel = topLevel;
             _layer = layer;
-            _blocks = blocks;
+            _content = content;
+            _blocks = content.OfType<SelectableTextBlock>().ToList();
             _dataContext = root.DataContext;
             _overlay = new StrataTouchSelectionLayer();
         }
 
         public StrataTouchSelectionLayer Overlay => _overlay;
 
-        public string SelectedText => string.Join("\n\n", Ranges().Select(static range => range.Text));
+        public string SelectedText => JoinText(Ranges().ToList(), _content);
 
         public bool IsWithin(Control scope) =>
             ReferenceEquals(scope, _root) || scope.IsVisualAncestorOf(_root) || _root.IsVisualAncestorOf(scope);
@@ -448,6 +451,8 @@ public sealed partial class StrataTextSelection
                     .ToList();
                 if (points.Count > 0)
                 {
+                    session._selectsDocument = selected[0].AllOf is { } all
+                                               && (ReferenceEquals(all, root) || all.IsVisualAncestorOf(root));
                     // The mouse's selection hands its words over: the touch selection holds them now.
                     ClearSelection(root);
                     session.Start(points.Min(), points.Max());
@@ -480,17 +485,17 @@ public sealed partial class StrataTextSelection
                 || AdornerLayer.GetAdornerLayer(root) is not { } layer)
                 return null;
 
-            var blocks = TextBlocks(root);
+            var content = TextAndFormulasIn(root);
             // A virtualizing panel appends each part it builds, so its children keep no order: the items do.
             if (root is ItemsControl items && GetTouchDocumentText(root) is not null)
-                blocks = [.. blocks.OrderBy(block => PartIndex(items, block))];
-            return blocks.Count == 0 ? null : new TouchSession(root, topLevel, layer, blocks);
+                content = [.. content.OrderBy(piece => PartIndex(items, piece))];
+            return content.OfType<SelectableTextBlock>().Any() ? new TouchSession(root, topLevel, layer, content) : null;
         }
 
-        /// <summary>The index of the item whose part of a document holds <paramref name="block"/>.</summary>
-        private static int PartIndex(ItemsControl items, Visual block)
+        /// <summary>The index of the item whose part of a document holds <paramref name="piece"/>.</summary>
+        private static int PartIndex(ItemsControl items, Visual piece)
         {
-            for (var visual = block; visual.GetVisualParent() is { } parent; visual = parent)
+            for (var visual = piece; visual.GetVisualParent() is { } parent; visual = parent)
             {
                 if (ReferenceEquals(parent, items.ItemsPanelRoot))
                     return visual is Control container ? items.IndexFromContainer(container) : -1;
@@ -559,7 +564,7 @@ public sealed partial class StrataTextSelection
                 var from = index == start.Block ? start.Offset : 0;
                 var to = index == end.Block ? end.Offset : TouchTextLength(block);
                 if (to > from)
-                    yield return new TextRange(block, from, to);
+                    yield return new TextRange(block, from, to) { AllOf = _selectsDocument ? _root : null };
             }
         }
 
@@ -641,7 +646,9 @@ public sealed partial class StrataTextSelection
             }
 
             var (start, end) = Ordered();
-            if (start != new TextPoint(0, 0) || end != EndOfText())
+            // Dragging over every word still leaves out a formula before or after them.
+            var leavesFormula = !_selectsDocument && (_content[0] is StrataMath || _content[^1] is StrataMath);
+            if (leavesFormula || start != new TextPoint(0, 0) || end != EndOfText())
                 actions.Add(new(labels["selectAllText"], StrataIcons.SelectAll, SelectAll));
             _overlay.BuildBar(actions);
         }
@@ -707,7 +714,7 @@ public sealed partial class StrataTextSelection
                 return isMarkdown ? MarkdownClipboardFormatter.ToPlainText(document) : document;
             if (isMarkdown)
                 return MarkdownClipboardFormatter.ToPlainText(
-                    MarkdownClipboardFormatter.ToPortableMarkdown(ChatClipboardData.SelectionMarkdown(ranges)));
+                    MarkdownClipboardFormatter.ToPortableMarkdown(ChatClipboardData.SelectionMarkdown(ranges, content: _content)));
 
             // A document's parts meet where its text was cut, at a line break; separate texts read a blank line apart.
             return string.Join(document is not null ? "\n" : "\n\n", ranges.Select(static range => range.Text));
