@@ -10,9 +10,8 @@ namespace StrataTheme.Controls;
 internal static partial class ChatClipboardData
 {
     internal static string SelectionMarkdown(
-        IReadOnlyList<StrataTextSelection.TextRange> ranges, bool includeEmbeddedBlocks = true,
-        List<Control>? content = null) =>
-        SelectionMarkdown(StrataTextSelection.SelectedPieces(ranges, content), includeEmbeddedBlocks);
+        IReadOnlyList<StrataTextSelection.TextRange> ranges, bool includeEmbeddedBlocks = true) =>
+        SelectionMarkdown(StrataTextSelection.SelectedPieces(ranges), includeEmbeddedBlocks);
 
     internal static string SelectionMarkdown(
         IReadOnlyList<StrataTextSelection.SelectedPiece> pieces, bool includeEmbeddedBlocks)

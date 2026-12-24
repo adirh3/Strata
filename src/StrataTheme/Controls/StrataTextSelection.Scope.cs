@@ -75,6 +75,12 @@ public sealed partial class StrataTextSelection
         /// <summary>The control Select all took whole, or null for words selected by hand.</summary>
         public Control? AllOf { get; init; }
 
+        /// <summary>
+        /// The text and formulas there were when the words were selected, theirs included. What comes or goes later, as in
+        /// a reply still being written, doesn't change what the selection holds.
+        /// </summary>
+        public List<Control>? Content { get; init; }
+
         public string Text
         {
             get
@@ -124,8 +130,9 @@ public sealed partial class StrataTextSelection
         if (scope is not null && scope.Selection.Any(range =>
                 ReferenceEquals(range.Block, owner) || owner.IsVisualAncestorOf(range.Block)))
             return scope.Selection;
-        return TextBlocks(owner).Where(HasSelection)
-            .Select(block => new TextRange(block, block.SelectionStart, block.SelectionEnd)).ToArray();
+        var content = TextAndFormulasIn(owner);
+        return content.OfType<SelectableTextBlock>().Where(HasSelection)
+            .Select(block => new TextRange(block, block.SelectionStart, block.SelectionEnd) { Content = content }).ToArray();
     }
 
     internal static string? GetSelectedText(Control owner)
@@ -143,36 +150,30 @@ public sealed partial class StrataTextSelection
     }
 
     /// <summary>What a selection reads as: its words, and its formulas as LaTeX, a blank line apart.</summary>
-    private static string JoinText(IReadOnlyList<TextRange> ranges, List<Control>? content = null) =>
-        string.Join("\n\n", SelectedPieces(ranges, content).Select(piece => piece.Text));
+    private static string JoinText(IReadOnlyList<TextRange> ranges) =>
+        string.Join("\n\n", SelectedPieces(ranges).Select(piece => piece.Text));
 
     /// <summary>
     /// <paramref name="ranges"/> with the formulas a selection takes along, which have no text of their own to select:
-    /// those between two ranges and, after Select all, those before and after them too. <paramref name="content"/> is
-    /// the text and formulas around the ranges, found here when the caller does not hold them.
+    /// those between two ranges and, after Select all, those before and after them too.
     /// </summary>
-    internal static List<SelectedPiece> SelectedPieces(IReadOnlyList<TextRange> ranges, List<Control>? content = null)
+    internal static List<SelectedPiece> SelectedPieces(IReadOnlyList<TextRange> ranges)
     {
-        var allOf = ranges.Count > 0 ? ranges[0].AllOf : null;
-        if (allOf is null && ranges.Count < 2)
+        if (ranges.Count == 0 || ranges[0].Content is not { } content)
             return ranges.Select(static range => new SelectedPiece(range)).ToList();
 
-        content ??= TextAndFormulasIn(allOf ?? GetSelectionRoot(ranges[0].Block));
+        var isAll = ranges[0].AllOf is not null;
         // Words selected by hand start the selection, whatever comes before them.
-        var next = allOf is null ? Math.Max(content.IndexOf(ranges[0].Block), 0) : 0;
+        var next = isAll ? 0 : content.IndexOf(ranges[0].Block);
         var pieces = new List<SelectedPiece>(ranges.Count);
         foreach (var range in ranges)
         {
-            // Text rebuilt since it was selected keeps its words, before whatever text is there now.
-            var index = content.IndexOf(range.Block, next);
-            AddFormulasUntil(index < 0 ? NextText() : index);
+            AddFormulasUntil(content.IndexOf(range.Block, next));
             pieces.Add(new SelectedPiece(range));
-            if (index >= 0)
-                next++;
+            next++;
         }
-        // Text added since, as a reply still coming in does, is not selected, and neither is a formula after it.
-        if (allOf is not null)
-            AddFormulasUntil(NextText());
+        if (isAll)
+            AddFormulasUntil(content.Count);
         return pieces;
 
         void AddFormulasUntil(int end)
@@ -180,12 +181,6 @@ public sealed partial class StrataTextSelection
             pieces.AddRange(content[next..end].OfType<StrataMath>()
                 .Select(static formula => new SelectedPiece(default, formula)));
             next = end;
-        }
-
-        int NextText()
-        {
-            var index = content.FindIndex(next, static piece => piece is SelectableTextBlock);
-            return index < 0 ? content.Count : index;
         }
     }
 
@@ -258,6 +253,7 @@ public sealed partial class StrataTextSelection
     {
         private readonly Control _root;
         private readonly List<TextRange> _selection = new();
+        private List<Control>? _content;
         private List<SelectableTextBlock>? _blocks;
         private Point _pressPosition;
         private bool _frameQueued;
@@ -280,13 +276,20 @@ public sealed partial class StrataTextSelection
             root.AddHandler(InputElement.LostFocusEvent, OnLostFocus, RoutingStrategies.Bubble, handledEventsToo: true);
             root.DetachedFromVisualTree += (_, _) => Clear();
             root.DataContextChanged += (_, _) => Clear();
-            root.LayoutUpdated += (_, _) => _blocks = null;
+            root.LayoutUpdated += (_, _) => ForgetContent();
         }
 
         public IReadOnlyList<TextRange> Selection => _selection;
         public bool HasActiveSelection => _pointer is not null || _selection.Count > 0;
         private bool IsActive => ReferenceEquals(FindScope(_root), this);
-        private List<SelectableTextBlock> Blocks => _blocks ??= TextBlocks(_root);
+        private List<Control> Content => _content ??= TextAndFormulasIn(_root);
+        private List<SelectableTextBlock> Blocks => _blocks ??= Content.OfType<SelectableTextBlock>().ToList();
+
+        private void ForgetContent()
+        {
+            _content = null;
+            _blocks = null;
+        }
 
         public void OnPressed(object? sender, PointerPressedEventArgs e)
         {
@@ -435,7 +438,8 @@ public sealed partial class StrataTextSelection
         public void SelectAll(Control owner)
         {
             Clear(includeUntracked: true);
-            var blocks = TextBlocks(owner);
+            var content = TextAndFormulasIn(owner);
+            var blocks = content.OfType<SelectableTextBlock>().ToList();
             if (blocks.Count == 0)
                 return;
             blocks[0].Focus();
@@ -446,7 +450,7 @@ public sealed partial class StrataTextSelection
                 var end = TextLength(block);
                 block.SelectionStart = 0;
                 block.SelectionEnd = end;
-                _selection.Add(new TextRange(block, 0, end) { AllOf = owner });
+                _selection.Add(new TextRange(block, 0, end) { AllOf = owner, Content = content });
             }
         }
 
@@ -480,7 +484,7 @@ public sealed partial class StrataTextSelection
         {
             _selection.Clear();
             foreach (var block in Blocks.Where(HasSelection))
-                _selection.Add(new TextRange(block, block.SelectionStart, block.SelectionEnd));
+                _selection.Add(new TextRange(block, block.SelectionStart, block.SelectionEnd) { Content = Content });
         }
 
         private void UpdateRange(Point position, SelectableTextBlock? target)
@@ -511,7 +515,7 @@ public sealed partial class StrataTextSelection
                 block.SelectionStart = Math.Clamp(start, 0, TextLength(block));
                 block.SelectionEnd = Math.Clamp(end, 0, TextLength(block));
                 if (HasSelection(block))
-                    _selection.Add(new TextRange(block, block.SelectionStart, block.SelectionEnd));
+                    _selection.Add(new TextRange(block, block.SelectionStart, block.SelectionEnd) { Content = Content });
             }
         }
 
@@ -652,7 +656,7 @@ public sealed partial class StrataTextSelection
                     block.SelectionEnd = 0;
                 }
             }
-            _blocks = null;
+            ForgetContent();
         }
     }
 }

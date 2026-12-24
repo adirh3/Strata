@@ -540,6 +540,7 @@ public sealed class StrataTextSelectionScopeTests(AvaloniaFixture fixture)
 
     [Theory]
     [InlineData("Result:\n\n$$x^2$$", "\n\nNext:\n\n$$y$$")]
+    [InlineData("Result:\n\n$$x^2$$", "\n\n$$y$$\n\nNext:")]
     // The last line turns into a rule, which has no text.
     [InlineData("Result:\n\n$$x^2$$\n\n--", "-\n\nNext:\n\n$$y$$")]
     public async Task SelectAll_HoldsWhatItTook_WhileTheReplyGrows(string source, string added)
@@ -558,6 +559,41 @@ public sealed class StrataTextSelectionScopeTests(AvaloniaFixture fixture)
             }
             finally { window.Close(); }
         });
+    }
+
+    [Fact]
+    public async Task Selection_HoldsWhatItTook_WhileMessagesComeAndGo()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var root = new StackPanel { Children = { Message("First\n\n$$a$$\n\nlast words"), Message("Second") } };
+            StrataTextSelection.SetIsSelectionScope(root, true);
+            var window = Show(root);
+            try
+            {
+                var texts = root.GetVisualDescendants().OfType<SelectableTextBlock>().ToList();
+                StrataTextSelection.SelectAll(root);
+                root.Children.Insert(0, Message("Older\n\n$$old$$\n\nwords"));
+                root.Children.Add(Message("$$new$$\n\nNewer"));
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                AssertSelected(root, "First\n\n$$a$$\n\nlast words\n\nSecond");
+
+                root.Children.RemoveAt(3);
+                root.Children.RemoveAt(0);
+                window.UpdateLayout();
+                Drag(window, texts[2], 3, texts[0], 2);
+                root.Children.RemoveAt(0);
+                window.UpdateLayout();
+                AssertSelected(root, "rst\n\n$$a$$\n\nlast words\n\nSec");
+            }
+            finally { window.Close(); }
+        });
+
+        static StrataChatMessage Message(string source) => new()
+        {
+            Content = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 }
+        };
     }
 
     [Fact]

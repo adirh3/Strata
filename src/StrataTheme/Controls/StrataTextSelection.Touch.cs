@@ -389,7 +389,7 @@ public sealed partial class StrataTextSelection
 
         public StrataTouchSelectionLayer Overlay => _overlay;
 
-        public string SelectedText => JoinText(Ranges().ToList(), _content);
+        public string SelectedText => JoinText(Ranges().ToList());
 
         public bool IsWithin(Control scope) =>
             ReferenceEquals(scope, _root) || scope.IsVisualAncestorOf(_root) || _root.IsVisualAncestorOf(scope);
@@ -564,7 +564,7 @@ public sealed partial class StrataTextSelection
                 var from = index == start.Block ? start.Offset : 0;
                 var to = index == end.Block ? end.Offset : TouchTextLength(block);
                 if (to > from)
-                    yield return new TextRange(block, from, to) { AllOf = _selectsDocument ? _root : null };
+                    yield return new TextRange(block, from, to) { AllOf = _selectsDocument ? _root : null, Content = _content };
             }
         }
 
@@ -714,7 +714,7 @@ public sealed partial class StrataTextSelection
                 return isMarkdown ? MarkdownClipboardFormatter.ToPlainText(document) : document;
             if (isMarkdown)
                 return MarkdownClipboardFormatter.ToPlainText(
-                    MarkdownClipboardFormatter.ToPortableMarkdown(ChatClipboardData.SelectionMarkdown(ranges, content: _content)));
+                    MarkdownClipboardFormatter.ToPortableMarkdown(ChatClipboardData.SelectionMarkdown(ranges)));
 
             // A document's parts meet where its text was cut, at a line break; separate texts read a blank line apart.
             return string.Join(document is not null ? "\n" : "\n\n", ranges.Select(static range => range.Text));
