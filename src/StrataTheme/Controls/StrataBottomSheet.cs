@@ -72,6 +72,7 @@ public class StrataBottomSheet : ContentControl
     private TimeSpan _animationDuration;
     private Easing _animationEasing = new CubicEaseOut();
     private bool _isPresented;
+    private bool _hasOpened;
 
     private double _dragStartY;
     private double _dragOffset;
@@ -183,6 +184,9 @@ public class StrataBottomSheet : ContentControl
         remove => RemoveHandler(ClosedEvent, value);
     }
 
+    /// <summary>A sheet nobody has opened yet gets no template: a phone's shell declares a sheet for everything it can ask.</summary>
+    protected override Size MeasureCore(Size availableSize) => _hasOpened ? base.MeasureCore(availableSize) : default;
+
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
         base.OnApplyTemplate(e);
@@ -257,6 +261,11 @@ public class StrataBottomSheet : ContentControl
         PseudoClasses.Set(":open", IsOpen);
         if (!IsOpen)
             EndDrag();
+        else if (!_hasOpened)
+        {
+            _hasOpened = true;
+            InvalidateMeasure();
+        }
 
         if (_motion is null || _contentPresenter is null)
         {
