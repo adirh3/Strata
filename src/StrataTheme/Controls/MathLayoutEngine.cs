@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Fonts;
 using Avalonia.Media.TextFormatting;
 
 namespace StrataTheme.Controls;
@@ -19,6 +21,10 @@ internal static class MathLayoutEngine
 
     private static readonly FontFamily MathMonoFont =
         new("Cascadia Mono, Consolas, Courier New, monospace");
+
+    // Georgia's usual digits are shaped like small letters: its 0 reads as an o, and its 3 drops below the line.
+    private static readonly OpenTypeTag LiningDigits = OpenTypeTag.Parse("lnum");
+    private static readonly FontFeatureCollection MathFontFeatures = new() { FontFeature.Parse("lnum") };
 
     private static readonly Dictionary<string, Color> NamedLatexColors = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -258,8 +264,9 @@ internal static class MathLayoutEngine
             typeface,
             size,
             ctx.Foreground);
+        formatted.SetFontFeatures(MathFontFeatures);
 
-        var (visualAscent, visualDescent) = EstimateVisualMetrics(displayText, node.Kind, size, formatted);
+        var (visualAscent, visualDescent) = EstimateVisualMetrics(displayText, node.Kind, typeface, size, formatted);
 
         // Italic math glyphs can slightly overhang on the right; give a subtle pad when italic
         double width = formatted.WidthIncludingTrailingWhitespace;
@@ -479,8 +486,9 @@ internal static class MathLayoutEngine
             opTypeface,
             opSize,
             ctx.Foreground);
+        opFormatted.SetFontFeatures(MathFontFeatures);
 
-        var (opAsc, opDesc) = EstimateVisualMetrics(node.Symbol, MathAtomKind.Ordinary, opSize, opFormatted);
+        var (opAsc, opDesc) = EstimateVisualMetrics(node.Symbol, MathAtomKind.Ordinary, opTypeface, opSize, opFormatted);
         double opWidth = opFormatted.WidthIncludingTrailingWhitespace;
 
         // Center large symbol operators (\sum, \prod, \int) vertically on the math axis
@@ -918,6 +926,7 @@ internal static class MathLayoutEngine
     private static (double Ascent, double Descent) EstimateVisualMetrics(
         string text,
         MathAtomKind kind,
+        Typeface typeface,
         double fontSize,
         FormattedText formatted)
     {
@@ -929,7 +938,7 @@ internal static class MathLayoutEngine
             if (char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c))
             {
                 ascRatio = Math.Max(ascRatio, 0.74);
-                if (c is '3' or '4' or '5' or '7' or '9') // Georgia's drop below the line
+                if (c is '3' or '4' or '5' or '7' or '9' && !typeface.GlyphTypeface.SupportedFeatures.Contains(LiningDigits))
                     descRatio = Math.Max(descRatio, 0.18);
             }
             else if (c is 'b' or 'd' or 'f' or 'h' or 'k' or 'l' or 't'
