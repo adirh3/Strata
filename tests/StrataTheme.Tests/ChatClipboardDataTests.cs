@@ -102,6 +102,8 @@ public class ChatClipboardDataTests
     [Theory]
     [InlineData(@"$\alpha$ in C:\Temp", @"$\alpha$ in C:\Temp")]
     [InlineData(@"\\server or a\|b", @"\\\server or a\\\|b")]
+    [InlineData(@"\\[1\\] and \\[2\\]", @"\\\[1\\\] and \\\[2\\\]")]
+    [InlineData(@"$\binom{1 \\ 2}{3}$ in \\[1\\]", @"$\binom{1 \\ 2}{3}$ in \\\[1\\\]")]
     [InlineData(@"$\begin{matrix} |x| \\ y \end{matrix}$ on \\server", @"$\begin{matrix} \|x\| \\ y \end{matrix}$ on \\\server")]
     public void EscapeTableCell_DoublesOnlyABackslashThatWouldEscape(string cell, string escaped)
     {

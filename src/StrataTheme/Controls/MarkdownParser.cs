@@ -1009,20 +1009,38 @@ public sealed class MarkdownParser
     /// </summary>
     private static string UnescapeTableCell(ReadOnlySpan<char> cell)
     {
+        var words = UnescapeTableCell(cell, words: null);
+        return MathDelimiterParser.ContainsMath(words) ? UnescapeTableCell(cell, words) : words;
+    }
+
+    /// <param name="cell">The cell as it's written.</param>
+    /// <param name="words">The cell read as if it held no formula, to find those it does hold.</param>
+    private static string UnescapeTableCell(ReadOnlySpan<char> cell, string? words)
+    {
         var result = new StringBuilder(cell.Length);
         var inCode = false;
         var formulaEnd = 0;
+        var keptInFormulas = 0;
         for (var index = 0; index < cell.Length; index++)
         {
             var character = cell[index];
-            if (!inCode && index >= formulaEnd && MathDelimiterParser.TryFindInlineMath(cell, index, out var end, out _, out _))
+            // Escaped brackets, "\\\[1\\\]", only look like a formula until they're unescaped.
+            if (words is not null && !inCode && index >= formulaEnd &&
+                MathDelimiterParser.TryFindInlineMath(cell, index, out var end, out _, out _) &&
+                MathDelimiterParser.TryFindInlineMath(words, result.Length - keptInFormulas, out _, out _, out _))
+            {
                 formulaEnd = end;
+            }
 
             if (character == '\\' && index + 1 < cell.Length && cell[index + 1] is '|' or '\\')
             {
                 index++;
                 if (cell[index] == '\\' && (inCode || index < formulaEnd))
+                {
                     result.Append('\\');
+                    if (!inCode)
+                        keptInFormulas++;
+                }
                 result.Append(cell[index]);
                 continue;
             }

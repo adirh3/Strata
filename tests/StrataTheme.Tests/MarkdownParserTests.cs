@@ -282,6 +282,8 @@ public class MarkdownParserTests
     [InlineData(@"| `\\server\share\` | ending\| |", @"`\\server\share\`", "ending|")]
     [InlineData(@"| escaped \\ | \\ |", @"escaped \", @"\")]
     [InlineData(@"| $\binom{1 \\ 2}{3}$ in C:\\Temp | $P(A \| B)$ |", @"$\binom{1 \\ 2}{3}$ in C:\Temp", "$P(A | B)$")]
+    [InlineData(@"| `a\\b`, $\binom{1 \\ 2}{3}$, $\binom{4 \\ 5}{6}$ | C:\\Temp |", @"`a\\b`, $\binom{1 \\ 2}{3}$, $\binom{4 \\ 5}{6}$", @"C:\Temp")]
+    [InlineData(@"| ^\\$\\d+$ | \\(a \\\\ b\\) |", @"^\$\d+$", @"\(a \\ b\)")]
     public void TableCells_PreserveEscapedPipesAndCodePaths(string row, string first, string second)
     {
         Assert.Equal(new[] { first, second }, MarkdownParser.TrimCells(MarkdownParser.SplitTableCells(row)));
