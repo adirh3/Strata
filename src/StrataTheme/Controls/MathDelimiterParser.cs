@@ -1,93 +1,95 @@
 using System;
-using System.Buffers;
 
 namespace StrataTheme.Controls;
 
 /// <summary>
-/// Currency-safe, code-aware scanner for inline and display LaTeX math delimiters
-/// (<c>$...$</c>, <c>\(...\)</c>, <c>$$...$$</c>, <c>\[...\]</c>, and fenced <c>```math</c> blocks).
+/// Finds LaTeX math in markdown: <c>$...$</c>, <c>\(...\)</c>, <c>$$...$$</c>, <c>\[...\]</c> and
+/// fenced <c>```math</c> blocks. Prices, paths, code and prose stay literal, and so does anything
+/// doubtful: a formula left as source can still be read, while prose set as a formula is garbled.
 /// </summary>
+/// <remarks>
+/// Every search stops at the first delimiter that could close the formula, whether or not it does,
+/// so reading a whole document takes linear time however many openers are never closed.
+/// </remarks>
 public static class MathDelimiterParser
 {
-    private static readonly SearchValues<char> MathOperatorChars =
-        SearchValues.Create("\\^_=+*/<>{}");
+    private enum Opener { None, Dollar, DoubleDollar, Parenthesis, Bracket }
+
+    /// <summary>What a formula's content is made of, commands and braced groups aside.</summary>
+    [Flags]
+    private enum Traits
+    {
+        None = 0,
+        /// <summary>A character that prose hardly uses: <c>\ ^ _ = { }</c>.</summary>
+        Syntax = 1,
+        Operator = 2,
+        Letter = 4,
+        Digit = 8,
+        Whitespace = 16,
+        /// <summary>Two letters or more in a row.</summary>
+        Word = 32,
+        /// <summary>Three letters or more in a row.</summary>
+        LongWord = 64,
+        /// <summary>Two words next to each other, at least one of them long.</summary>
+        Phrase = 128,
+        OpenParenthesis = 256,
+    }
+
     /// <summary>
     /// Returns <c>true</c> when <paramref name="text"/> contains at least one valid inline or
     /// display math expression outside of inline code spans and fenced code blocks.
     /// Designed to avoid false positives on currency amounts such as <c>$5 to $10</c> or
     /// Windows paths such as <c>C:\Users\name</c>.
     /// </summary>
-    public static bool ContainsMath(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return false;
-
-        return ContainsMath(text.AsSpan());
-    }
+    public static bool ContainsMath(string? text) => ContainsMath(text.AsSpan());
 
     /// <summary>
     /// Span overload of <see cref="ContainsMath(string?)"/>.
     /// </summary>
     public static bool ContainsMath(ReadOnlySpan<char> text)
     {
-        if (text.IsEmpty)
-            return false;
-
-        // Fast exit: any valid math expression contains '$', '\', or a ```math / ~~~math fence.
+        // Fast exit: any valid math expression contains '$', '\', or a ```math fence.
         if (text.IndexOfAny('$', '\\') < 0 &&
             text.IndexOf("math", StringComparison.OrdinalIgnoreCase) < 0)
         {
             return false;
         }
 
-        bool inFence = false;
-        char fenceChar = '\0';
-        int fenceLen = 0;
-        var mathLookahead = default(BlockMathLookaheadState);
-
-        int lineStart = 0;
-        while (lineStart <= text.Length)
+        var codeFence = default(ReadOnlySpan<char>);
+        var position = 0;
+        for (var lineStart = 0; lineStart < text.Length;)
         {
-            int nl = text[lineStart..].IndexOf('\n');
-            int lineEnd = nl >= 0 ? lineStart + nl : text.Length;
-            int nextLineStart = nl >= 0 ? lineEnd + 1 : text.Length;
-            var line = text[lineStart..lineEnd];
-            if (line.Length > 0 && line[^1] == '\r')
-                line = line[..^1];
-
-            var trimmed = line.Trim();
-
-            if (inFence)
+            var nextLineStart = MarkdownParser.NextLineStart(text, lineStart);
+            var line = text[lineStart..nextLineStart].Trim();
+            var fence = MarkdownParser.CodeFenceAt(line);
+            if (!codeFence.IsEmpty)
             {
-                if (IsClosingFence(trimmed, fenceChar, fenceLen))
-                {
-                    inFence = false;
-                    fenceChar = '\0';
-                    fenceLen = 0;
-                }
+                if (fence.StartsWith(codeFence))
+                    codeFence = default;
             }
-            else if (TryParseOpeningFence(trimmed, out var fc, out var fl, out var lang))
+            else if (!fence.IsEmpty)
             {
-                if (lang.Equals("math", StringComparison.OrdinalIgnoreCase))
+                if (line[fence.Length..].Trim().Equals("math", StringComparison.OrdinalIgnoreCase))
                     return true;
-
-                inFence = true;
-                fenceChar = fc;
-                fenceLen = fl;
+                codeFence = fence;
             }
             else
             {
-                // Block math delimiters at line start: $$... or \[...
-                if (TryStartBlockMath(text, trimmed, lineStart, nextLineStart, ref mathLookahead, out _, out _, out _))
+                if (TryReadBlockMath(text, lineStart, out _, out _, out _, out _))
                     return true;
 
-                // Inline math within this line (skipping inline `code` spans)
-                if (LineContainsInlineMath(line))
-                    return true;
+                position = Math.Max(position, lineStart);
+                while (position < nextLineStart)
+                {
+                    if (MarkdownParser.TryMatchCodeSpan(text, position, out var codeEnd, out _))
+                        position = codeEnd;
+                    else if (TryFindInlineMath(text, position, out _, out _, out _))
+                        return true;
+                    else
+                        position++;
+                }
             }
 
-            if (nl < 0)
-                break;
             lineStart = nextLineStart;
         }
 
@@ -95,15 +97,78 @@ public static class MathDelimiterParser
     }
 
     /// <summary>
-    /// Fast check for inline math within a single markdown text span (which may contain
-    /// multiple lines joined inside a paragraph).
+    /// Reads the display math block that opens on the line at <paramref name="lineStart"/>:
+    /// <c>$$...$$</c> or <c>\[...\]</c>, on one line or over several, with no other text on the
+    /// lines of its delimiters. A formula whose end is still missing, as while an answer streams
+    /// in, only counts when its opener stands alone on its line.
     /// </summary>
-    internal static bool ContainsInlineMath(ReadOnlySpan<char> span)
+    /// <param name="document">The markdown text.</param>
+    /// <param name="lineStart">Where the line starts in the document.</param>
+    /// <param name="content">The LaTeX between the delimiters, with the document's own line breaks.</param>
+    /// <param name="isBracket">Whether the delimiters are <c>\[...\]</c>.</param>
+    /// <param name="isClosed">Whether the closing delimiter is there.</param>
+    /// <param name="end">Where the line after the block starts, or the document's length.</param>
+    public static bool TryReadBlockMath(
+        ReadOnlySpan<char> document,
+        int lineStart,
+        out ReadOnlySpan<char> content,
+        out bool isBracket,
+        out bool isClosed,
+        out int end)
     {
-        if (span.IndexOfAny('$', '\\') < 0)
+        content = default;
+        isBracket = false;
+        isClosed = false;
+        end = lineStart;
+
+        var position = lineStart;
+        while (position < document.Length && document[position] is ' ' or '\t')
+            position++;
+        var opener = OpenerAt(document, position);
+        if (opener is not (Opener.DoubleDollar or Opener.Bracket))
             return false;
 
-        return LineContainsInlineMath(span);
+        var start = position + 2;
+        var close = FindDelimiter(document, start, opener, inline: false, out var closes);
+        var blockEnd = close < 0 ? document.Length : MarkdownParser.NextLineStart(document, close);
+        if (close >= 0 && (!closes || !document[(close + 2)..blockEnd].IsWhiteSpace()))
+            return false;
+
+        var inner = close < 0 ? document[start..] : document[start..close];
+        var lineBreak = inner.IndexOf('\n');
+        var firstLine = lineBreak < 0 ? inner : inner[..lineBreak];
+
+        // Markdown escapes brackets the same way: "\[1] Reference", "\[link](url)".
+        if (opener == Opener.Bracket && (close < 0 || lineBreak >= 0) && HasUnmatchedClosingBracket(firstLine))
+            return false;
+
+        var opensAlone = lineBreak >= 0 && firstLine.IsWhiteSpace();
+        var hasBlankLine = false;
+        for (var rest = inner[firstLine.Length..]; !rest.IsEmpty;)
+        {
+            rest = rest[1..];
+            var length = rest.IndexOf('\n');
+            var line = (length < 0 ? rest : rest[..length]).TrimStart();
+            if (line.StartsWith("#") || !MarkdownParser.CodeFenceAt(line).IsEmpty)
+                return false;
+            hasBlankLine |= line.IsEmpty && length >= 0;
+            rest = length < 0 ? default : rest[length..];
+        }
+
+        // A stray opener must not swallow the paragraphs after it.
+        if (inner.IsWhiteSpace() || !opensAlone && (hasBlankLine || close < 0) || hasBlankLine && close < 0)
+            return false;
+        if (IsProse(opensAlone ? inner.Trim() : inner.TrimEnd(), opener == Opener.Bracket,
+                isStandalone: close >= 0 && !hasBlankLine))
+        {
+            return false;
+        }
+
+        content = inner.Trim();
+        isBracket = opener == Opener.Bracket;
+        isClosed = close >= 0;
+        end = blockEnd;
+        return true;
     }
 
     /// <summary>
@@ -123,441 +188,314 @@ public static class MathDelimiterParser
         out string sourceMarkdown,
         out bool isDisplayStyle)
     {
-        end = pos;
-        latex = string.Empty;
-        sourceMarkdown = string.Empty;
+        var found = TryFindInlineMath(span, pos, out end, out var content, out isDisplayStyle);
+        latex = content.ToString();
+        sourceMarkdown = found ? span[pos..end].ToString() : string.Empty;
+        return found;
+    }
+
+    /// <summary>
+    /// Same as <see cref="TryMatchInlineMath"/>, for callers that only need to know where the
+    /// formula ends. The search stays within the paragraph and never enters a code span.
+    /// </summary>
+    internal static bool TryFindInlineMath(
+        ReadOnlySpan<char> text,
+        int position,
+        out int end,
+        out ReadOnlySpan<char> content,
+        out bool isDisplayStyle)
+    {
+        end = position;
+        content = default;
         isDisplayStyle = false;
 
-        if ((uint)pos >= (uint)span.Length)
+        var opener = OpenerAt(text, position);
+        if (opener == Opener.None)
             return false;
 
-        var c = span[pos];
+        var delimiterLength = opener == Opener.Dollar ? 1 : 2;
+        var start = position + delimiterLength;
+        var close = FindDelimiter(text, start, opener, inline: true, out var closes);
+        if (close < 0 || !closes)
+            return false;
 
-        // 1. LaTeX \( ... \) or \[ ... \]
-        if (c == '\\' && pos + 1 < span.Length && !IsEscaped(span, pos))
+        var inner = text[start..close];
+        if (inner.IsWhiteSpace())
+            return false;
+        var isMath = opener is Opener.Dollar or Opener.DoubleDollar
+            ? IsDollarMath(inner, text[(close + delimiterLength)..], opener == Opener.Dollar,
+                followsText: position > 0 && char.IsAsciiLetterOrDigit(text[position - 1]))
+            : !IsProse(inner, isBracket: true, isStandalone: true);
+        if (!isMath)
+            return false;
+
+        end = close + delimiterLength;
+        content = inner.Trim();
+        isDisplayStyle = opener is Opener.DoubleDollar or Opener.Bracket;
+        return true;
+    }
+
+    /// <summary>
+    /// The code span or formula at a position. What it holds is literal: a <c>*</c> in there
+    /// doesn't end the emphasis around it.
+    /// </summary>
+    internal static bool TryFindCodeOrMath(
+        ReadOnlySpan<char> text, int position, out int end, out ReadOnlySpan<char> content) =>
+        MarkdownParser.TryMatchCodeSpan(text, position, out end, out content) ||
+        TryFindInlineMath(text, position, out end, out content, out _);
+
+    /// <summary>
+    /// Tells a formula between dollar signs from prices (<c>$5/$10</c>), variables
+    /// (<c>$HOME/$USER</c>, <c>${a}${b}</c>) and prose that happens to sit between two of them.
+    /// </summary>
+    private static bool IsDollarMath(
+        ReadOnlySpan<char> content, ReadOnlySpan<char> after, bool isSingle, bool followsText)
+    {
+        if (isSingle && (char.IsWhiteSpace(content[0]) || char.IsWhiteSpace(content[^1])))
+            return false;
+
+        var next = after.IsEmpty ? '\0' : after[0];
+        if (char.IsAsciiDigit(next) || next == '{' || next == '.' && after.Length > 1 && char.IsAsciiDigit(after[1]))
+            return false;
+
+        var traits = Describe(content);
+        var hasSyntax = traits.HasFlag(Traits.Syntax);
+        var hasWord = traits.HasFlag(Traits.Word);
+        if (content.Length > 1 &&
+            (content[0] is ')' or ',' or ';' || traits.HasFlag(Traits.OpenParenthesis) && !hasSyntax))
         {
-            char next = span[pos + 1];
-            if (next is '(' or '[')
-            {
-                char closeChar = next == '(' ? ')' : ']';
-                int scan = pos + 2;
-                while (scan + 1 < span.Length)
-                {
-                    if (span[scan] == '\\' && span[scan + 1] == closeChar && !IsEscaped(span, scan))
-                    {
-                        var inner = span[(pos + 2)..scan].Trim();
-                        if (!inner.IsEmpty)
-                        {
-                            end = scan + 2;
-                            latex = inner.ToString();
-                            sourceMarkdown = span[pos..end].ToString();
-                            isDisplayStyle = next == '[';
-                            return true;
-                        }
-                        return false;
-                    }
-
-                    // Do not cross blank lines
-                    if (span[scan] == '\n' && scan + 1 < span.Length && span[scan + 1] == '\n')
-                        return false;
-
-                    scan++;
-                }
-
-                return false;
-            }
-
             return false;
         }
 
-        // 2. Dollar delimiters: $$...$$ (inline) or $...$ (currency-safe)
-        if (c != '$' || IsEscaped(span, pos))
-            return false;
-
-        // 2a. Inline $$...$$ (e.g., "Result: $$x^2$$ here")
-        if (pos + 1 < span.Length && span[pos + 1] == '$')
+        // Names keep their underscores, so one doesn't make a formula of "$MY_VAR$OTHER".
+        if ((char.IsAsciiLetter(next) || next == '_') &&
+            (!CanEndTerm(content) || hasWord && content.IndexOfAny("\\^={}") < 0))
         {
-            // Ignore triple+ dollar signs like $$$
-            if (pos + 2 < span.Length && span[pos + 2] == '$')
-                return false;
-
-            int scan = pos + 2;
-            while (scan + 1 < span.Length)
-            {
-                if (span[scan] == '$' && span[scan + 1] == '$' && !IsEscaped(span, scan))
-                {
-                    var inner = span[(pos + 2)..scan].Trim();
-                    if (!inner.IsEmpty)
-                    {
-                        end = scan + 2;
-                        latex = inner.ToString();
-                        sourceMarkdown = span[pos..end].ToString();
-                        isDisplayStyle = true;
-                        return true;
-                    }
-                    return false;
-                }
-
-                if (span[scan] == '\n' && scan + 1 < span.Length && span[scan + 1] == '\n')
-                    return false;
-
-                scan++;
-            }
-
             return false;
         }
 
-        // 2b. Single-dollar inline math: $...$ (Pandoc / GitHub Flavored Markdown rules)
-        // Rule 1: Must have a non-whitespace, non-'$' character immediately after the opening '$'.
-        if (pos + 1 >= span.Length)
+        if (IsProse(content.TrimEnd(), isBracket: false, isStandalone: !char.IsWhiteSpace(content[0])))
             return false;
 
-        char afterOpen = span[pos + 1];
-        if (char.IsWhiteSpace(afterOpen) || afterOpen == '$')
-            return false;
+        // "US$5, CA$7": a single sign stuck to the text before it needs a closer look.
+        return !isSingle || !followsText || hasSyntax || content.Length == 1 ||
+               !hasWord && (char.IsLetter(content[0]) || content[0] == '(');
+    }
 
-        // Rule 2: Scan for the first closing unescaped '$' on the same paragraph without
-        // crossing blank lines or inline code backticks. In LaTeX, a literal '$' inside math
-        // must be escaped as '\$', so if the first unescaped '$' fails closing validation,
-        // this '$' is currency/prose and must not keep scanning to later '$' tokens.
-        int i = pos + 1;
-        while (i < span.Length)
+    /// <summary>Whether text may directly follow a formula that ends this way, as in <c>$n$th</c>.</summary>
+    private static bool CanEndTerm(ReadOnlySpan<char> content)
+    {
+        content = content.TrimEnd('\'');
+        if (content.IsEmpty)
+            return false;
+        var last = content[^1];
+        return char.IsLetterOrDigit(last) || last is ')' or ']' or '}' or '!' or '%' or '°' ||
+               content.EndsWith("^*") || last == '|' && content.Count('|') % 2 == 0;
+    }
+
+    /// <summary>
+    /// Whether the text between two delimiters reads as prose. Brackets are only written for math, so
+    /// they need a phrase without any syntax; dollar signs also mean money.
+    /// </summary>
+    /// <param name="content">The text, without the space before its closing delimiter.</param>
+    /// <param name="isBracket">Whether the delimiters are <c>\(...\)</c> or <c>\[...\]</c>.</param>
+    /// <param name="isStandalone">Whether the delimiters are clearly a pair, so that words can be names.</param>
+    private static bool IsProse(ReadOnlySpan<char> content, bool isBracket, bool isStandalone)
+    {
+        var traits = Describe(content);
+        var hasSyntax = traits.HasFlag(Traits.Syntax);
+        var hasOperator = traits.HasFlag(Traits.Operator);
+        if (traits.HasFlag(Traits.Phrase))
+            return !hasSyntax || !isBracket && !isStandalone;
+        if (isBracket || hasSyntax || !traits.HasFlag(Traits.Whitespace))
+            return false;
+        if (!traits.HasFlag(Traits.Letter))
+            return !traits.HasFlag(Traits.Digit) || !hasOperator && char.IsAsciiDigit(content.TrimStart()[0]);
+        return traits.HasFlag(Traits.Word) && !hasOperator || traits.HasFlag(Traits.LongWord) && !isStandalone;
+    }
+
+    private static Traits Describe(ReadOnlySpan<char> content)
+    {
+        var traits = Traits.None;
+        var parentheses = 0;
+        var previousWord = 0;
+        var isSpaced = false;
+        for (var index = 0; index < content.Length; index++)
         {
-            char ch = span[i];
-
-            if (ch == '\n')
+            var character = content[index];
+            if (char.IsWhiteSpace(character))
             {
-                // Single-dollar inline math never spans across a blank line
-                if (i + 1 < span.Length && span[i + 1] == '\n')
-                    return false;
-                i++;
+                traits |= Traits.Whitespace;
+                isSpaced = true;
                 continue;
             }
 
-            if (ch == '`' && !IsEscaped(span, i))
-                return false;
-
-            if (ch == '$' && !IsEscaped(span, i))
+            if (char.IsLetter(character))
             {
-                // Do not treat '$$' as a single-dollar close
-                if (i + 1 < span.Length && span[i + 1] == '$')
-                    return false;
-
-                // Rule 3: Character immediately before closing '$' must not be whitespace.
-                if (char.IsWhiteSpace(span[i - 1]))
-                    return false;
-
-                // Rule 4: Character immediately after closing '$' must not be an ASCII digit
-                // (prevents currency spans such as "$5 to $10", "($50-$60)", "$5/$10").
-                if (i + 1 < span.Length && char.IsAsciiDigit(span[i + 1]))
-                    return false;
-
-                var inner = span[(pos + 1)..i];
-                if (inner.IsEmpty || inner.IsWhiteSpace())
-                    return false;
-
-                // Reject a literal currency-like span that starts with digits and contains
-                // prose words before another '$', e.g. "$5 million and $10" (already blocked
-                // by Rules 3 & 4, and additionally guard "$5 and $x" where opening is pure currency).
-                if (LooksLikeUnintendedCurrencyPair(span, pos, i))
-                    return false;
-
-                end = i + 1;
-                latex = inner.ToString();
-                sourceMarkdown = span[pos..end].ToString();
-                isDisplayStyle = false;
-                return true;
-            }
-
-            i++;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Tracks monotonic lookahead watermarks across lines of a document so multi-line display math
-    /// validation stays O(N) even on adversarial documents with thousands of unclosed openers.
-    /// </summary>
-    public struct BlockMathLookaheadState
-    {
-        internal int NoDollarCloseFrom; // 1-based offset (0 = unknown)
-        internal int LastDollarBlankOrFencePos; // 1-based offset (0 = none seen)
-        internal int NoBracketCloseFrom; // 1-based offset (0 = unknown)
-        internal int LastBracketBlankOrFencePos; // 1-based offset (0 = none seen)
-        internal int NonPureDollarFailedUntil;
-        internal int NonPureBracketFailedUntil;
-    }
-
-    /// <summary>
-    /// Checks whether <paramref name="line"/> (starting at <paramref name="lineStart"/> in
-    /// <paramref name="document"/>, with the next line starting at <paramref name="nextLineStart"/>)
-    /// opens a valid display math block (<c>$$...$$</c> or <c>\[...\]</c>).
-    /// Multi-line openers are validated via O(N) lookahead using <paramref name="lookaheadState"/> so
-    /// unclosed currency (<c>$$100 budget</c>) or escaped Markdown brackets (<c>\[1] Reference</c>)
-    /// never swallow the remainder of the document.
-    /// </summary>
-    public static bool TryStartBlockMath(
-        ReadOnlySpan<char> document,
-        ReadOnlySpan<char> line,
-        int lineStart,
-        int nextLineStart,
-        ref BlockMathLookaheadState lookaheadState,
-        out bool isBracket,
-        out ReadOnlySpan<char> content,
-        out bool closedOnSameLine,
-        bool allowUnclosedAtEof = true)
-    {
-        if (StartsBlockDollarMath(line, out content, out closedOnSameLine))
-        {
-            isBracket = false;
-            if (closedOnSameLine)
-                return true;
-
-            if (HasValidBlockMathContinuation(
-                    document,
-                    lineStart,
-                    nextLineStart,
-                    isBracket: false,
-                    isPureOpener: content.IsEmpty,
-                    allowUnclosedAtEof,
-                    ref lookaheadState))
-            {
-                return true;
-            }
-        }
-        else if (StartsBlockBracketMath(line, out content, out closedOnSameLine))
-        {
-            isBracket = true;
-            if (closedOnSameLine)
-                return true;
-
-            if (HasValidBlockMathContinuation(
-                    document,
-                    lineStart,
-                    nextLineStart,
-                    isBracket: true,
-                    isPureOpener: content.IsEmpty,
-                    allowUnclosedAtEof,
-                    ref lookaheadState))
-            {
-                return true;
-            }
-        }
-
-        isBracket = false;
-        content = default;
-        closedOnSameLine = false;
-        return false;
-    }
-
-    /// <summary>
-    /// Checks whether <paramref name="line"/> closes an open multi-line display math block.
-    /// </summary>
-    public static bool EndsBlockMath(ReadOnlySpan<char> line, bool isBracket, out ReadOnlySpan<char> trailingContent) =>
-        isBracket
-            ? EndsBlockBracketMath(line, out trailingContent)
-            : EndsBlockDollarMath(line, out trailingContent);
-
-    private static bool HasValidBlockMathContinuation(
-        ReadOnlySpan<char> document,
-        int lineStart,
-        int nextLineStart,
-        bool isBracket,
-        bool isPureOpener,
-        bool allowUnclosedAtEof,
-        ref BlockMathLookaheadState state)
-    {
-        ref int noCloseFrom = ref (isBracket ? ref state.NoBracketCloseFrom : ref state.NoDollarCloseFrom);
-        ref int lastBlankOrFencePos = ref (isBracket ? ref state.LastBracketBlankOrFencePos : ref state.LastDollarBlankOrFencePos);
-        ref int nonPureFailedUntil = ref (isBracket ? ref state.NonPureBracketFailedUntil : ref state.NonPureDollarFailedUntil);
-
-        if (!isPureOpener && lineStart < nonPureFailedUntil)
-            return false;
-
-        if (noCloseFrom > 0 && lineStart + 1 >= noCloseFrom)
-        {
-            if (!isPureOpener || !allowUnclosedAtEof)
-                return false;
-
-            // Accept an unclosed pure opener at EOF (streaming display math) only when there are
-            // no blank lines or code fences after it and at least one non-empty line follows.
-            bool hasBlankOrFenceAfter = lastBlankOrFencePos > 0 && lastBlankOrFencePos - 1 >= nextLineStart;
-            return !hasBlankOrFenceAfter
-                && nextLineStart < document.Length
-                && !document[nextLineStart..].IsWhiteSpace();
-        }
-
-        bool sawBlankOrFence = false;
-        int latestBlankOrFence = 0; // 1-based offset
-        bool hasNonEmptyContent = false;
-
-        int scan = nextLineStart;
-        while (scan < document.Length)
-        {
-            int nl = document[scan..].IndexOf('\n');
-            int scanEnd = nl >= 0 ? scan + nl : document.Length;
-            var scanLine = document[scan..scanEnd];
-            if (scanLine.Length > 0 && scanLine[^1] == '\r')
-                scanLine = scanLine[..^1];
-
-            var trimmed = scanLine.Trim();
-            if (trimmed.IsEmpty)
-            {
-                sawBlankOrFence = true;
-                latestBlankOrFence = scan + 1;
-                if (!isPureOpener)
+                var length = 1;
+                while (index + 1 < content.Length && char.IsLetter(content[index + 1]))
                 {
-                    if (scan > nonPureFailedUntil)
-                        nonPureFailedUntil = scan;
-                    return false;
+                    length++;
+                    index++;
                 }
-            }
-            else if (EndsBlockMath(trimmed, isBracket, out _))
-            {
-                return true;
-            }
-            else if (IsCodeFenceStart(trimmed))
-            {
-                sawBlankOrFence = true;
-                latestBlankOrFence = scan + 1;
-                if (!isPureOpener)
-                {
-                    if (scan > nonPureFailedUntil)
-                        nonPureFailedUntil = scan;
-                    return false;
-                }
-            }
-            else
-            {
-                hasNonEmptyContent = true;
+
+                traits |= Traits.Letter;
+                if (length > 1)
+                    traits |= Traits.Word;
+                if (length > 2)
+                    traits |= Traits.LongWord;
+                if (isSpaced && Math.Min(length, previousWord) > 1 && Math.Max(length, previousWord) > 2)
+                    traits |= Traits.Phrase;
+                previousWord = length;
+                isSpaced = false;
+                continue;
             }
 
-            if (nl < 0)
-                break;
-            scan = scanEnd + 1;
+            switch (character)
+            {
+                case '\\':
+                    traits |= Traits.Syntax;
+                    index++;
+                    while (index + 1 < content.Length && char.IsAsciiLetter(content[index]) && char.IsAsciiLetter(content[index + 1]))
+                        index++;
+                    break;
+                case '{':
+                    traits |= Traits.Syntax;
+                    index = FindGroupEnd(content, index);
+                    break;
+                case '^' or '_' or '=' or '}':
+                    traits |= Traits.Syntax;
+                    break;
+                case '+' or '-' or '−' or '*' or '/' or '<' or '>' or '×' or '÷' or '±' or '≤' or '≥' or '≠' or '≈':
+                    traits |= Traits.Operator;
+                    break;
+                case '(':
+                    parentheses++;
+                    continue;
+                case ')' or ']':
+                    parentheses = Math.Max(0, parentheses - 1);
+                    continue;
+                default:
+                    // Mathematical letters such as 𝑥 take two chars.
+                    if (char.IsSurrogate(character))
+                        traits |= Traits.Letter;
+                    else if (char.IsDigit(character))
+                        traits |= Traits.Digit;
+                    else if (char.IsPunctuation(character))
+                        continue;
+                    break;
+            }
+
+            previousWord = 0;
         }
 
-        // Reached EOF without finding any closing delimiter.
-        if (noCloseFrom == 0)
-        {
-            noCloseFrom = lineStart + 1;
-            lastBlankOrFencePos = latestBlankOrFence;
-        }
-
-        return isPureOpener && allowUnclosedAtEof && !sawBlankOrFence && hasNonEmptyContent;
+        return parentheses > 0 ? traits | Traits.OpenParenthesis : traits;
     }
 
-    private static bool IsCodeFenceStart(ReadOnlySpan<char> trimmed) =>
-        trimmed.Length >= 3 &&
-        ((trimmed[0] == '`' && trimmed[1] == '`' && trimmed[2] == '`') ||
-         (trimmed[0] == '~' && trimmed[1] == '~' && trimmed[2] == '~'));
+    /// <summary>The closing brace of the group that opens at <paramref name="start"/>, or the end of the text.</summary>
+    private static int FindGroupEnd(ReadOnlySpan<char> content, int start)
+    {
+        var depth = 0;
+        for (var index = start; index < content.Length; index++)
+        {
+            switch (content[index])
+            {
+                case '\\':
+                    index++;
+                    break;
+                case '{':
+                    depth++;
+                    break;
+                case '}':
+                    if (--depth == 0)
+                        return index;
+                    break;
+            }
+        }
+
+        return content.Length;
+    }
+
+    /// <summary>The delimiter that starts at a position. A run of three dollar signs or more isn't one.</summary>
+    private static Opener OpenerAt(ReadOnlySpan<char> text, int position)
+    {
+        if (position + 1 >= text.Length)
+            return Opener.None;
+
+        var opener = Opener.None;
+        if (text[position] == '\\')
+        {
+            opener = text[position + 1] switch
+            {
+                '(' => Opener.Parenthesis,
+                '[' => Opener.Bracket,
+                _ => Opener.None,
+            };
+        }
+        else if (text[position] == '$' &&
+                 (position == 0 || text[position - 1] != '$' || IsEscaped(text, position - 1)))
+        {
+            opener = DollarRun(text, position) switch
+            {
+                1 => Opener.Dollar,
+                2 => Opener.DoubleDollar,
+                _ => Opener.None,
+            };
+        }
+
+        return opener == Opener.None || IsEscaped(text, position) ? Opener.None : opener;
+    }
 
     /// <summary>
-    /// Checks whether a line opens a block <c>$$...$$</c> or multi-line <c>$$</c> math block.
-    /// Returns <c>true</c> for:
-    /// <list type="bullet">
-    ///   <item>Exact <c>$$</c> (multi-line opening; <paramref name="closedOnSameLine"/> is <c>false</c>)</item>
-    ///   <item>Single-line <c>$$expr$$</c> with no inner unescaped <c>$$</c> (<paramref name="closedOnSameLine"/> is <c>true</c>)</item>
-    ///   <item><c>$$expr</c> with no closing <c>$$</c> on the same line (multi-line opening with initial content)</item>
-    /// </list>
-    /// Returns <c>false</c> for lines like <c>$$a$$ and $$b$$</c> (which belong to inline math).
+    /// Finds the first delimiter after an opener that decides its fate: <paramref name="closes"/> tells
+    /// whether it closes the formula or makes the opener literal. Returns -1 when there is none.
     /// </summary>
-    internal static bool StartsBlockDollarMath(
-        ReadOnlySpan<char> line,
-        out ReadOnlySpan<char> content,
-        out bool closedOnSameLine)
+    private static int FindDelimiter(ReadOnlySpan<char> text, int start, Opener opener, bool inline, out bool closes)
     {
-        content = default;
-        closedOnSameLine = false;
-        var trimmedLine = line.Trim();
-        if (trimmedLine.Length < 2 || trimmedLine[0] != '$' || trimmedLine[1] != '$')
-            return false;
-
-        // Reject $$$...
-        if (trimmedLine.Length >= 3 && trimmedLine[2] == '$')
-            return false;
-
-        if (trimmedLine.Length == 2)
-            return true;
-
-        var afterOpen = trimmedLine[2..];
-        int nextDoubleDollar = FindUnescapedDoubleDollar(afterOpen);
-        if (nextDoubleDollar < 0)
+        closes = false;
+        var isDollar = opener is Opener.Dollar or Opener.DoubleDollar;
+        for (var index = start; index < text.Length; index++)
         {
-            // Multi-line block that begins with content on the opening $$ line
-            content = afterOpen.Trim();
-            return true;
-        }
-
-        // Only treat as a single-line display block if the closing $$ is at the very end of the line
-        if (nextDoubleDollar + 2 == afterOpen.Length)
-        {
-            var inner = afterOpen[..nextDoubleDollar].Trim();
-            if (!inner.IsEmpty)
+            switch (text[index])
             {
-                content = inner;
-                closedOnSameLine = true;
-                return true;
+                case '\\' when index + 1 < text.Length && text[index + 1] != '\n':
+                    index++;
+                    if (opener == Opener.Parenthesis && text[index] is '(' or ')' ||
+                        opener == Opener.Bracket && text[index] is '[' or ']')
+                    {
+                        closes = text[index] is ')' or ']';
+                        return index - 1;
+                    }
+                    break;
+                case '$' when isDollar:
+                    var run = DollarRun(text, index);
+                    if (opener == Opener.Dollar || run > 1)
+                    {
+                        closes = run == (opener == Opener.Dollar ? 1 : 2);
+                        return index;
+                    }
+                    break;
+                case '`' when inline:
+                    return -1;
+                case '\n' when inline && EndsParagraph(text[(index + 1)..]):
+                    return -1;
             }
         }
 
-        // Multiple $$ pairs on one line (e.g. "$$a$$ and $$b$$") -> let inline parser handle it
-        return false;
-    }
-
-    private static int FindUnescapedDoubleDollar(ReadOnlySpan<char> span)
-    {
-        for (int i = 0; i + 1 < span.Length; i++)
-        {
-            if (span[i] == '$' && span[i + 1] == '$' && !IsEscaped(span, i))
-                return i;
-        }
         return -1;
     }
 
-    /// <summary>
-    /// Checks whether a line opens a block <c>\[...\]</c> or multi-line <c>\[</c> math block.
-    /// </summary>
-    internal static bool StartsBlockBracketMath(
-        ReadOnlySpan<char> line,
-        out ReadOnlySpan<char> content,
-        out bool closedOnSameLine)
+    /// <summary>Whether a paragraph stops before this text: its first line is blank, or a heading.</summary>
+    private static bool EndsParagraph(ReadOnlySpan<char> text)
     {
-        content = default;
-        closedOnSameLine = false;
-        var trimmedLine = line.Trim();
-        if (trimmedLine.Length < 2 || trimmedLine[0] != '\\' || trimmedLine[1] != '[')
-            return false;
+        var line = text[..MarkdownParser.NextLineStart(text, 0)].TrimStart();
+        return line.IsEmpty || line[0] == '#';
+    }
 
-        if (trimmedLine.Length == 2)
-            return true;
-
-        var afterOpen = trimmedLine[2..];
-        int closeIdx = FindUnescapedCloseBracket(afterOpen);
-        if (closeIdx < 0)
-        {
-            // Reject Markdown escaped brackets such as "\[1] Reference", "\[Note]", or "\[link](url)"
-            // where an unmatched unescaped ']' appears without a closing "\]".
-            if (HasUnmatchedClosingBracket(afterOpen))
-                return false;
-
-            content = afterOpen.Trim();
-            return true;
-        }
-
-        if (closeIdx + 2 == afterOpen.Length)
-        {
-            var inner = afterOpen[..closeIdx].Trim();
-            if (!inner.IsEmpty)
-            {
-                content = inner;
-                closedOnSameLine = true;
-                return true;
-            }
-        }
-
-        return false;
+    private static int DollarRun(ReadOnlySpan<char> text, int start)
+    {
+        var length = text[start..].IndexOfAnyExcept('$');
+        return length < 0 ? text.Length - start : length;
     }
 
     private static bool HasUnmatchedClosingBracket(ReadOnlySpan<char> span)
@@ -584,188 +522,11 @@ public static class MathDelimiterParser
         return false;
     }
 
-    /// <summary>
-    /// Checks whether a line closes a multi-line <c>$$</c> math block.
-    /// </summary>
-    internal static bool EndsBlockDollarMath(ReadOnlySpan<char> line, out ReadOnlySpan<char> trailingContent)
-    {
-        trailingContent = default;
-        var trimmedLine = line.Trim();
-        if (trimmedLine.Length < 2)
-            return false;
-
-        if (trimmedLine[^1] == '$' && trimmedLine[^2] == '$' && !IsEscaped(trimmedLine, trimmedLine.Length - 2))
-        {
-            // Reject $$$
-            if (trimmedLine.Length >= 3 && trimmedLine[^3] == '$')
-                return false;
-
-            trailingContent = trimmedLine[..^2].TrimEnd();
-            return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Checks whether a line closes a multi-line <c>\[</c> math block.
-    /// </summary>
-    internal static bool EndsBlockBracketMath(ReadOnlySpan<char> line, out ReadOnlySpan<char> trailingContent)
-    {
-        trailingContent = default;
-        var trimmedLine = line.Trim();
-        if (trimmedLine.Length < 2)
-            return false;
-
-        if (trimmedLine[^2] == '\\' && trimmedLine[^1] == ']' && !IsEscaped(trimmedLine, trimmedLine.Length - 2))
-        {
-            trailingContent = trimmedLine[..^2].TrimEnd();
-            return true;
-        }
-
-        return false;
-    }
-
-    private static bool LineContainsInlineMath(ReadOnlySpan<char> line)
-    {
-        int pos = 0;
-        while (pos < line.Length)
-        {
-            char c = line[pos];
-
-            // Skip inline code spans (`...` or ``...``)
-            if (c == '`')
-            {
-                int tickCount = 1;
-                while (pos + tickCount < line.Length && line[pos + tickCount] == '`')
-                    tickCount++;
-
-                int scan = pos + tickCount;
-                bool closed = false;
-                while (scan < line.Length)
-                {
-                    if (line[scan] == '`')
-                    {
-                        int closeCount = 1;
-                        while (scan + closeCount < line.Length && line[scan + closeCount] == '`')
-                            closeCount++;
-
-                        if (closeCount == tickCount)
-                        {
-                            pos = scan + closeCount;
-                            closed = true;
-                            break;
-                        }
-                        scan += closeCount;
-                    }
-                    else
-                    {
-                        scan++;
-                    }
-                }
-
-                if (!closed)
-                    pos += tickCount;
-                continue;
-            }
-
-            if (c is '$' or '\\' &&
-                TryMatchInlineMath(line, pos, out _, out _, out _, out _))
-            {
-                return true;
-            }
-
-            pos++;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Additional conservative heuristic: if a single-dollar span begins with an ASCII digit
-    /// followed by a space and ASCII words (like "$5 million at $x") AND contains no LaTeX
-    /// commands/math operators, reject it as prose between two dollar signs.
-    /// Valid math like "$2x + 1$", "$3.14$", "$100\%$", "$2 \times 3$" are unaffected.
-    /// </summary>
-    private static bool LooksLikeUnintendedCurrencyPair(ReadOnlySpan<char> span, int openPos, int closePos)
-    {
-        // Only inspect when the span starts with a digit and has whitespace inside
-        var inner = span[(openPos + 1)..closePos];
-        if (!char.IsAsciiDigit(inner[0]))
-            return false;
-
-        int firstSpace = inner.IndexOf(' ');
-        if (firstSpace < 0)
-            return false;
-
-        // If it contains LaTeX syntax or math operators, it's math (e.g. "$2 + 3$", "$10 \times 5$", "$2^n$")
-        if (inner.IndexOfAny(MathOperatorChars) >= 0)
-            return false;
-
-        // Digits + space + prose words without any math operators (e.g. "$5 to $x") -> not math
-        return true;
-    }
-
     private static bool IsEscaped(ReadOnlySpan<char> span, int index)
     {
         int backslashes = 0;
         for (int i = index - 1; i >= 0 && span[i] == '\\'; i--)
             backslashes++;
         return (backslashes & 1) == 1;
-    }
-
-    private static int FindUnescapedCloseBracket(ReadOnlySpan<char> span)
-    {
-        for (int i = 0; i + 1 < span.Length; i++)
-        {
-            if (span[i] == '\\' && span[i + 1] == ']' && !IsEscaped(span, i))
-                return i;
-        }
-        return -1;
-    }
-
-    private static bool TryParseOpeningFence(
-        ReadOnlySpan<char> trimmed,
-        out char fenceChar,
-        out int fenceLength,
-        out ReadOnlySpan<char> language)
-    {
-        fenceChar = '\0';
-        fenceLength = 0;
-        language = default;
-
-        if (trimmed.Length < 3 || (trimmed[0] != '`' && trimmed[0] != '~'))
-            return false;
-
-        char ch = trimmed[0];
-        int count = 0;
-        while (count < trimmed.Length && trimmed[count] == ch)
-            count++;
-
-        if (count < 3)
-            return false;
-
-        var info = trimmed[count..].Trim();
-        // Backtick info string cannot contain backticks
-        if (ch == '`' && info.IndexOf('`') >= 0)
-            return false;
-
-        int spaceIdx = info.IndexOfAny(' ', '\t');
-        language = spaceIdx >= 0 ? info[..spaceIdx] : info;
-        fenceChar = ch;
-        fenceLength = count;
-        return true;
-    }
-
-    private static bool IsClosingFence(ReadOnlySpan<char> trimmed, char fenceChar, int minFenceLen)
-    {
-        if (trimmed.Length < minFenceLen || trimmed[0] != fenceChar)
-            return false;
-
-        int count = 0;
-        while (count < trimmed.Length && trimmed[count] == fenceChar)
-            count++;
-
-        return count >= minFenceLen && trimmed[count..].Trim().IsEmpty;
     }
 }

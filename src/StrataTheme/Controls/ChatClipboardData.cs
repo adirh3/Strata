@@ -357,11 +357,14 @@ internal static partial class MarkdownClipboardFormatter
                 continue;
             }
 
-            if (text[index] == '`' && TryAppendCode(builder, text, ref index))
+            if (MarkdownParser.TryMatchCodeSpan(text, index, out var codeEnd, out var code))
+            {
+                builder.Append("<code>").Append(WebUtility.HtmlEncode(code.ToString())).Append("</code>");
+                index = codeEnd;
                 continue;
+            }
 
-            if (text[index] is '$' or '\\'
-                && MathDelimiterParser.TryMatchInlineMath(text.AsSpan(), index, out var mathEnd, out _, out _, out _))
+            if (MathDelimiterParser.TryFindInlineMath(text, index, out var mathEnd, out _, out _))
             {
                 builder.Append(WebUtility.HtmlEncode(text[index..mathEnd]));
                 index = mathEnd;
@@ -399,19 +402,6 @@ internal static partial class MarkdownClipboardFormatter
         }
     }
 
-    private static bool TryAppendCode(StringBuilder builder, string text, ref int index)
-    {
-        var closing = text.IndexOf('`', index + 1);
-        if (closing < 0)
-            return false;
-
-        builder.Append("<code>")
-            .Append(WebUtility.HtmlEncode(text[(index + 1)..closing]))
-            .Append("</code>");
-        index = closing + 1;
-        return true;
-    }
-
     private static bool TryAppendDelimited(
         StringBuilder builder,
         string text,
@@ -424,7 +414,7 @@ internal static partial class MarkdownClipboardFormatter
             return false;
 
         var contentStart = index + delimiter.Length;
-        var closing = text.IndexOf(delimiter, contentStart, StringComparison.Ordinal);
+        var closing = StrataMarkdown.FindClosingDelimiter(text, contentStart, delimiter[0], delimiter.Length);
         if (closing <= contentStart)
             return false;
 

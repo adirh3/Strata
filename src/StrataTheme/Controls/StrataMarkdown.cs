@@ -1502,18 +1502,15 @@ public partial class StrataMarkdown : ContentControl
              index < markdown.Length && source.Length < StrataTextDirectionDetector.DefaultScanLimit;
              index++)
         {
-            if (markdown[index] == '`')
+            // Code and formulas are written in Latin letters whatever the language of the text around them.
+            if (MathDelimiterParser.TryFindCodeOrMath(markdown, index, out var codeEnd, out var code))
             {
-                var codeEnd = markdown.IndexOf('`', index + 1);
-                if (codeEnd > index)
-                {
-                    codeSource ??= new StringBuilder();
-                    var remaining = StrataTextDirectionDetector.DefaultScanLimit - codeSource.Length;
-                    codeSource.Append(markdown, index + 1, Math.Min(codeEnd - index - 1, remaining));
-                    source.Append(' ');
-                    index = codeEnd;
-                    continue;
-                }
+                codeSource ??= new StringBuilder();
+                var remaining = StrataTextDirectionDetector.DefaultScanLimit - codeSource.Length;
+                codeSource.Append(code[..Math.Min(code.Length, remaining)]);
+                source.Append(' ');
+                index = codeEnd - 1;
+                continue;
             }
 
             if (markdown[index] == '[')
@@ -1733,23 +1730,17 @@ public partial class StrataMarkdown : ContentControl
         {
             var c = span[pos];
 
-            // Inline code: `code`
-            if (c == '`')
+            // Inline code: `code` or ``code``
+            if (MarkdownParser.TryMatchCodeSpan(span, pos, out var codeEnd, out var code))
             {
-                int closePos = span[(pos + 1)..].IndexOf('`');
-                if (closePos >= 0)
-                {
-                    closePos += pos + 1;
-                    // Flush preceding plain text
-                    if (pos > textStart)
-                        inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos])));
+                // Flush preceding plain text
+                if (pos > textStart)
+                    inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos])));
 
-                    var codeText = text[(pos + 1)..closePos];
-                    inlines?.Add(CreateInlineCode(codeText, target.FontSize));
-                    pos = closePos + 1;
-                    textStart = pos;
-                    continue;
-                }
+                inlines?.Add(CreateInlineCode(code.ToString(), target.FontSize));
+                pos = codeEnd;
+                textStart = pos;
+                continue;
             }
 
             // Inline LaTeX math: $...$, \(...\), inline $$...$$, inline \[...\]
@@ -2010,27 +2001,21 @@ public partial class StrataMarkdown : ContentControl
 
         while (pos < span.Length)
         {
-            if (span[pos] == '`')
+            if (MarkdownParser.TryMatchCodeSpan(span, pos, out var codeEnd, out var code))
             {
-                int closePos = span[(pos + 1)..].IndexOf('`');
-                if (closePos >= 0)
-                {
-                    closePos += pos + 1;
-                    foundSpecial = true;
+                foundSpecial = true;
 
-                    if (pos > textStart)
-                        inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos]))
-                        {
-                            FontWeight = weight,
-                            FontStyle = style
-                        });
+                if (pos > textStart)
+                    inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos]))
+                    {
+                        FontWeight = weight,
+                        FontStyle = style
+                    });
 
-                    var codeText = text[(pos + 1)..closePos];
-                    inlines?.Add(CreateInlineCode(codeText, target.FontSize, weight, style));
-                    pos = closePos + 1;
-                    textStart = pos;
-                    continue;
-                }
+                inlines?.Add(CreateInlineCode(code.ToString(), target.FontSize, weight, style));
+                pos = codeEnd;
+                textStart = pos;
+                continue;
             }
 
             // Inline LaTeX math inside styled spans (e.g., **$\alpha + \beta$**)
@@ -2265,13 +2250,20 @@ public partial class StrataMarkdown : ContentControl
     }
 
     /// <summary>
-    /// Finds closing delimiter sequence (e.g., **, ***) starting from <paramref name="start"/>.
+    /// Finds closing delimiter sequence (e.g., **, ***) starting from <paramref name="start"/>,
+    /// outside of the code and formulas on the way.
     /// Returns index of the first char of the closing delimiter, or -1 if not found.
     /// </summary>
-    private static int FindClosingDelimiter(ReadOnlySpan<char> span, int start, char delimiter, int count)
+    internal static int FindClosingDelimiter(ReadOnlySpan<char> span, int start, char delimiter, int count)
     {
         for (int i = start; i <= span.Length - count; i++)
         {
+            if (MathDelimiterParser.TryFindCodeOrMath(span, i, out var literalEnd, out _))
+            {
+                i = literalEnd - 1;
+                continue;
+            }
+
             if (span[i] == delimiter)
             {
                 int matchCount = 1;

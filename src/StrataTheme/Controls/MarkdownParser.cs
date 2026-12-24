@@ -68,7 +68,6 @@ public sealed class MarkdownParser
     private readonly StringBuilder _paragraphBuffer = new();
     private readonly StringBuilder _codeBuffer = new();
     private readonly StringBuilder _blockquoteBuffer = new();
-    private readonly StringBuilder _mathBuffer = new();
     private readonly List<string> _tableBuffer = new();
 
     // ── Static API ──────────────────────────────────────────────
@@ -77,7 +76,7 @@ public sealed class MarkdownParser
     public static List<MdBlock> Parse(string normalized)
     {
         var blocks = new List<MdBlock>();
-        ParseCore(normalized.AsSpan(), blocks, new StringBuilder(), new StringBuilder(), new StringBuilder(), new StringBuilder(), new List<string>(), 0);
+        ParseCore(normalized.AsSpan(), blocks, new StringBuilder(), new StringBuilder(), new StringBuilder(), new List<string>(), 0);
         return blocks;
     }
 
@@ -112,7 +111,6 @@ public sealed class MarkdownParser
             new StringBuilder(),
             new StringBuilder(),
             new StringBuilder(),
-            new StringBuilder(),
             new List<string>(),
             lastBlockStart);
 
@@ -128,9 +126,8 @@ public sealed class MarkdownParser
         _paragraphBuffer.Clear();
         _codeBuffer.Clear();
         _blockquoteBuffer.Clear();
-        _mathBuffer.Clear();
         _tableBuffer.Clear();
-        ParseCore(normalized.AsSpan(), target, _paragraphBuffer, _codeBuffer, _blockquoteBuffer, _mathBuffer, _tableBuffer, 0);
+        ParseCore(normalized.AsSpan(), target, _paragraphBuffer, _codeBuffer, _blockquoteBuffer, _tableBuffer, 0);
     }
 
     /// <summary>
@@ -168,7 +165,6 @@ public sealed class MarkdownParser
         _paragraphBuffer.Clear();
         _codeBuffer.Clear();
         _blockquoteBuffer.Clear();
-        _mathBuffer.Clear();
         _tableBuffer.Clear();
         ParseCore(
             nextNormalized.AsSpan(lastBlockStart),
@@ -176,7 +172,6 @@ public sealed class MarkdownParser
             _paragraphBuffer,
             _codeBuffer,
             _blockquoteBuffer,
-            _mathBuffer,
             _tableBuffer,
             lastBlockStart);
     }
@@ -189,25 +184,23 @@ public sealed class MarkdownParser
     /// </summary>
     internal static void ParseCore(
         ReadOnlySpan<char> source, List<MdBlock> blocks,
-        StringBuilder paragraphBuffer, StringBuilder codeBuffer, StringBuilder blockquoteBuffer, StringBuilder mathBuffer, List<string> tableBuffer,
+        StringBuilder paragraphBuffer, StringBuilder codeBuffer, StringBuilder blockquoteBuffer, List<string> tableBuffer,
         int baseOffset)
     {
         paragraphBuffer.Clear();
         codeBuffer.Clear();
         blockquoteBuffer.Clear();
-        mathBuffer.Clear();
         tableBuffer.Clear();
         var inCodeBlock = false;
+        var codeFence = default(ReadOnlySpan<char>);
         var codeLanguage = string.Empty;
-        var inMathBlock = false;
-        var mathBlockIsBracket = false;
-        var mathLookahead = default(MathDelimiterParser.BlockMathLookaheadState);
 
         var paragraphStart = -1;
         var codeStart = -1;
-        var mathStart = -1;
         var tableStart = -1;
         var blockquoteStart = -1;
+        var formulaPosition = 0; // How far the paragraph has been searched for formulas
+        var formulaEnd = 0;      // Where the last one running over several lines ends
 
         // Enumerate lines using span slicing — no Split allocation
         var remaining = source;
@@ -239,10 +232,10 @@ public sealed class MarkdownParser
                 lineSpan = lineSpan[..^1];
 
             // Check for fenced code blocks — trim leading whitespace so indented fences
-            // (e.g. inside list items) are recognized. Do not open a code fence while inside
-            // an open display math block.
+            // (e.g. inside list items) are recognized. A shorter fence inside belongs to the code.
             var trimmedSpan = lineSpan.TrimStart();
-            if (!inMathBlock && trimmedSpan.Length >= 3 && trimmedSpan[0] == '`' && trimmedSpan[1] == '`' && trimmedSpan[2] == '`')
+            var fence = CodeFenceAt(trimmedSpan);
+            if (inCodeBlock ? fence.StartsWith(codeFence) : !fence.IsEmpty)
             {
                 FlushParagraphBlock(paragraphBuffer, blocks, paragraphStart, absoluteLineStart);
                 paragraphStart = -1;
@@ -254,7 +247,8 @@ public sealed class MarkdownParser
                 if (!inCodeBlock)
                 {
                     inCodeBlock = true;
-                    codeLanguage = trimmedSpan.Length > 3 ? trimmedSpan[3..].Trim().ToString() : string.Empty;
+                    codeFence = fence;
+                    codeLanguage = trimmedSpan[fence.Length..].Trim().ToString();
                     codeBuffer.Clear();
                     codeStart = absoluteLineStart;
                 }
@@ -286,53 +280,17 @@ public sealed class MarkdownParser
                 continue;
             }
 
-            if (inMathBlock)
+            // A formula started earlier in the paragraph: its lines may look like a list or a table.
+            if (localLineStart < formulaEnd)
             {
-                var closed = mathBlockIsBracket
-                    ? MathDelimiterParser.EndsBlockBracketMath(lineSpan, out var beforeClose)
-                    : MathDelimiterParser.EndsBlockDollarMath(lineSpan, out beforeClose);
-
-                if (closed)
-                {
-                    if (!beforeClose.IsEmpty)
-                    {
-                        if (mathBuffer.Length > 0)
-                            mathBuffer.Append('\n');
-                        mathBuffer.Append(beforeClose);
-                    }
-
-                    blocks.Add(new MdBlock
-                    {
-                        Kind = MdBlockKind.Math,
-                        Content = mathBuffer.ToString().Trim(),
-                        Language = mathBlockIsBracket ? "\\[" : "$$",
-                        SourceStart = mathStart >= 0 ? mathStart : absoluteLineStart,
-                        IsClosed = true,
-                    });
-                    inMathBlock = false;
-                    mathBlockIsBracket = false;
-                    mathBuffer.Clear();
-                    mathStart = -1;
-                }
-                else
-                {
-                    if (mathBuffer.Length > 0)
-                        mathBuffer.Append('\n');
-                    mathBuffer.Append(lineSpan);
-                }
+                paragraphBuffer.Append('\n').Append(lineSpan);
+                FindFormulas(source, localOffset, ref formulaPosition, ref formulaEnd);
                 continue;
             }
 
             // Display math blocks: $$...$$ or \[...\] (single-line or multi-line)
-            if (MathDelimiterParser.TryStartBlockMath(
-                    source,
-                    lineSpan,
-                    localLineStart,
-                    localOffset,
-                    ref mathLookahead,
-                    out var isBracketMath,
-                    out var blockMathContent,
-                    out var blockMathClosed))
+            if (MathDelimiterParser.TryReadBlockMath(source, localLineStart,
+                    out var math, out var isBracketMath, out var isMathClosed, out var mathEnd))
             {
                 FlushParagraphBlock(paragraphBuffer, blocks, paragraphStart, absoluteLineStart);
                 paragraphStart = -1;
@@ -340,27 +298,16 @@ public sealed class MarkdownParser
                 blockquoteStart = -1;
                 FlushTableBlock(tableBuffer, blocks, tableStart);
                 tableStart = -1;
-
-                if (blockMathClosed)
+                blocks.Add(new MdBlock
                 {
-                    blocks.Add(new MdBlock
-                    {
-                        Kind = MdBlockKind.Math,
-                        Content = blockMathContent.ToString(),
-                        Language = isBracketMath ? "\\[" : "$$",
-                        SourceStart = absoluteLineStart,
-                        IsClosed = true,
-                    });
-                }
-                else
-                {
-                    inMathBlock = true;
-                    mathBlockIsBracket = isBracketMath;
-                    mathBuffer.Clear();
-                    mathStart = absoluteLineStart;
-                    if (!blockMathContent.IsEmpty)
-                        mathBuffer.Append(blockMathContent);
-                }
+                    Kind = MdBlockKind.Math,
+                    Content = math.ToString().Replace("\r", ""),
+                    Language = isBracketMath ? "\\[" : "$$",
+                    SourceStart = absoluteLineStart,
+                    IsClosed = isMathClosed,
+                });
+                localOffset = mathEnd;
+                remaining = source[mathEnd..];
                 continue;
             }
 
@@ -517,10 +464,14 @@ public sealed class MarkdownParser
             }
 
             if (paragraphStart < 0)
+            {
                 paragraphStart = absoluteLineStart;
+                formulaPosition = localLineStart;
+            }
             if (paragraphBuffer.Length > 0)
                 paragraphBuffer.Append('\n');
             paragraphBuffer.Append(lineSpan);
+            FindFormulas(source, localOffset, ref formulaPosition, ref formulaEnd);
         }
 
         var endOffset = baseOffset + source.Length;
@@ -541,20 +492,125 @@ public sealed class MarkdownParser
             });
         }
 
-        if (inMathBlock)
-        {
-            blocks.Add(new MdBlock
-            {
-                Kind = MdBlockKind.Math,
-                Content = mathBuffer.ToString().Trim(),
-                Language = mathBlockIsBracket ? "\\[" : "$$",
-                SourceStart = mathStart >= 0 ? mathStart : endOffset,
-            });
-        }
-
         FlushTableBlock(tableBuffer, blocks, tableStart);
         FlushBlockquoteBlock(blockquoteBuffer, blocks, blockquoteStart);
         FlushParagraphBlock(paragraphBuffer, blocks, paragraphStart, endOffset);
+    }
+
+    /// <summary>
+    /// Searches a paragraph's line for formulas that end on a later one, and moves
+    /// <paramref name="position"/> past what it has read. Formulas between single dollar signs don't
+    /// hold lines together: over several lines, two prices are likelier.
+    /// </summary>
+    private static void FindFormulas(ReadOnlySpan<char> source, int lineEnd, ref int position, ref int formulaEnd)
+    {
+        while (position < lineEnd)
+        {
+            var next = source[position..lineEnd].IndexOfAny('`', '$', '\\');
+            if (next < 0)
+            {
+                position = lineEnd;
+                return;
+            }
+            position += next;
+
+            // Code is only searched up to the line's end, so that a paragraph never depends on the text after it.
+            if (TryMatchCodeSpan(source[..lineEnd], position, out var codeEnd, out _))
+            {
+                position = codeEnd;
+            }
+            else if (MathDelimiterParser.TryFindInlineMath(source, position, out var mathEnd, out _, out _))
+            {
+                if (source[position] == '\\' || source[position + 1] == '$')
+                    formulaEnd = mathEnd;
+                position = mathEnd;
+            }
+            else
+            {
+                position++;
+            }
+        }
+    }
+
+    // ── Inline helpers ──────────────────────────────────────────
+
+    /// <summary>
+    /// The code span that starts at a position. A run of backticks is closed by the next run of the same
+    /// length, so code between two backticks can hold single ones. Without such a run in the paragraph,
+    /// the first backtick pairs with the next one.
+    /// </summary>
+    internal static bool TryMatchCodeSpan(ReadOnlySpan<char> text, int start, out int end, out ReadOnlySpan<char> code)
+    {
+        end = start;
+        code = default;
+        if (start >= text.Length || text[start] != '`')
+            return false;
+
+        var fence = BacktickRun(text, start);
+        var nextBacktick = fence > 1 ? start + 1 : -1;
+        for (var position = start + fence; position < text.Length;)
+        {
+            var next = text[position..].IndexOfAny('`', '\n');
+            if (next < 0)
+                break;
+
+            position += next;
+            if (text[position] == '\n')
+            {
+                position++;
+                if (text[position..NextLineStart(text, position)].IsWhiteSpace())
+                    break;
+                continue;
+            }
+
+            var run = BacktickRun(text, position);
+            if (run == fence)
+            {
+                code = text[(start + fence)..position];
+                end = position + run;
+
+                // The space that keeps the code's own backticks apart from the delimiters isn't part of it.
+                if (fence > 1 && code[0] == ' ' && code[^1] == ' ' && !code.IsWhiteSpace())
+                    code = code[1..^1];
+                return true;
+            }
+
+            if (nextBacktick < 0)
+                nextBacktick = position;
+            position += run;
+        }
+
+        if (nextBacktick < 0)
+            return false;
+        code = text[(start + 1)..nextBacktick];
+        end = nextBacktick + 1;
+        return true;
+    }
+
+    /// <summary>
+    /// The backticks or tildes that start a code fence on a line, or nothing. The code ends at the next
+    /// line that starts with as many of them.
+    /// </summary>
+    internal static ReadOnlySpan<char> CodeFenceAt(ReadOnlySpan<char> trimmedLine)
+    {
+        if (trimmedLine.IsEmpty || trimmedLine[0] is not ('`' or '~'))
+            return default;
+        var length = trimmedLine.IndexOfAnyExcept(trimmedLine[0]);
+        var fence = length < 0 ? trimmedLine : trimmedLine[..length];
+        return fence.Length < 3 ? default : fence;
+    }
+
+    private static int BacktickRun(ReadOnlySpan<char> text, int start)
+    {
+        var length = text[start..].IndexOfAnyExcept('`');
+        return length < 0 ? text.Length - start : length;
+    }
+
+    /// <summary>Where the line after a position starts, or the text's length.</summary>
+    internal static int NextLineStart(ReadOnlySpan<char> text, int position)
+    {
+        var lineBreak = text[position..].IndexOf('\n');
+        return lineBreak < 0 ? text.Length : position + lineBreak + 1;
     }
 
     // ── Block detection helpers ─────────────────────────────────

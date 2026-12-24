@@ -113,7 +113,7 @@ internal static partial class ChatClipboardData
                 continue;
             }
             if (inline is StrataMarkdown.InlineCodeRun)
-                selected = "`" + selected + "`";
+                selected = CodeSpan(selected);
             else if (inline is StrataMarkdown.CitationRun citation)
                 selected = citation.Label;
             else if (inline is StrataMarkdown.AppLinkRun appLink)
@@ -137,6 +137,16 @@ internal static partial class ChatClipboardData
         part = Regex.Replace(part, @"(?m)^(\s*)☐ ", "$1- [ ] ");
         part = Regex.Replace(part, @"(?m)^(\s*)☑ ", "$1- [x] ");
         return part;
+    }
+
+    /// <summary>Writes code between more backticks when it holds some itself.</summary>
+    private static string CodeSpan(string code)
+    {
+        var fence = code.StartsWith('`') || code.EndsWith('`') ? 2 : 1;
+        while (Regex.IsMatch(code, $"(?<!`)`{{{fence}}}(?!`)"))
+            fence++;
+        var backticks = new string('`', fence);
+        return fence > 1 ? $"{backticks} {code} {backticks}" : backticks + code + backticks;
     }
 
     private static string EscapeSelection(string text) => Regex.Replace(text, @"([`*_\[\]<>#~])", @"\$1");

@@ -63,6 +63,7 @@ public class StrataMathUnitTests
     [InlineData("Inline code `$x^2 + y^2$` must not trigger math.")]
     [InlineData("```\n$$\\frac{1}{2}$$\n```")]
     [InlineData("~~~latex\n$x + y$\n~~~")]
+    [InlineData("````markdown\n```math\nx^2\n```\n````")]
     [InlineData(@"Open C:\Users\jesama\Documents\report.pdf or \\server\share")]
     [InlineData("Empty dollars $$ and single $ stay text.")]
     public void ContainsMath_CurrencyCodeAndPlainText_ReturnsFalse(string markdown)
@@ -406,16 +407,42 @@ public class StrataMathUnitTests
             + (subscript is null ? "" : $"_{{{Describe(subscript)}}}");
     }
 
-    [Fact]
-    public void MarkdownParser_BacktickFenceInsideDisplayMath_DoesNotSplitMathBlock()
+    [Theory]
+    // A closer inside a complete code fence belongs to the code.
+    [InlineData("$$\n\n```text\n$$\n```\n# After", "Paragraph($$) CodeBlock($$) Heading(After)")]
+    [InlineData("$$\n```text\nE = mc^2\n$$\n```", "Paragraph($$) CodeBlock(E = mc^2⏎$$)")]
+    [InlineData("\\[\n```text\n\\]\n```\nAfter", "Paragraph(\\[) CodeBlock(\\]) Paragraph(After)")]
+    // Only a fence as long as the one that opened the code ends it.
+    [InlineData("````markdown\n```latex\n$$x^2$$\n```\n````\n# After", "CodeBlock(```latex⏎$$x^2$$⏎```) Heading(After)")]
+    [InlineData("~~~text\n$$x^2$$\n\n```\n$$y^2$$\n~~~\n# After", "CodeBlock($$x^2$$⏎⏎```⏎$$y^2$$) Heading(After)")]
+    // The first delimiter decides, so a block never runs on to a later one across the answer.
+    [InlineData("$$\nx = 1\n$$ where x is real.\n\nThen:\n\n$$\ny = 2\n$$",
+        "Paragraph($$⏎x = 1⏎$$ where x is real.) Paragraph(Then:) Math(y = 2)")]
+    [InlineData("\\[\nx = 1\n\\].\n\n\\[\ny = 2\n\\]", "Paragraph(\\[⏎x = 1⏎\\].) Math(y = 2)")]
+    [InlineData("$$\nOne tier up:\n\n$$$\n\n$$\ny = 2\n$$", "Paragraph($$⏎One tier up:) Paragraph($$$) Math(y = 2)")]
+    [InlineData("\\[\nx = 1\n\n\\[\ny = 2\n\\]", "Paragraph(\\[⏎x = 1) Math(y = 2)")]
+    [InlineData("\\[\na \\\\[2pt]\nb\n\\]", "Math(a \\\\[2pt]⏎b)")]
+    // Words between price signs stay words, formulas may spell their terms out.
+    [InlineData("$$ Great deal $$", "Paragraph($$ Great deal $$)")]
+    [InlineData("$$ · Thai · $$", "Paragraph($$ · Thai · $$)")]
+    [InlineData("$$\n\nRegular paragraph\n\n$$", "Paragraph($$) Paragraph(Regular paragraph) Paragraph($$)")]
+    [InlineData("\\[See the next section\\]", "Paragraph(\\[See the next section\\])")]
+    [InlineData("$$ Net Income = Revenue - Expenses $$", "Math(Net Income = Revenue - Expenses)")]
+    [InlineData("$$\n\nx = 1\n\n$$", "Math(x = 1)")]
+    [InlineData("$$ad - bc$$", "Math(ad - bc)")]
+    [InlineData("$$\nab\n$$", "Math(ab)")]
+    [InlineData("$$\nx = 5\\$$$", "Math(x = 5\\$)")]
+    // A formula inside a paragraph keeps its lines together, whatever they look like.
+    [InlineData("$$\nx = a\n+ c\n$$, where x is real.\n- After", "Paragraph($$⏎x = a⏎+ c⏎$$, where x is real.) Bullet(After)")]
+    [InlineData("The result is $$\nx = 1\n$$\nwhere y = 2", "Paragraph(The result is $$⏎x = 1⏎$$⏎where y = 2)")]
+    [InlineData("Between $5\n- first\n- and $6", "Paragraph(Between $5) Bullet(first) Bullet(and $6)")]
+    [InlineData("$$\n$$", "Paragraph($$⏎$$)")]
+    public void MarkdownParser_DisplayMath_LeavesTheRestOfTheAnswerAlone(string markdown, string blocks)
     {
-        const string md = "$$\n```text\nE = mc^2\n$$";
-        var blocks = MarkdownParser.Parse(md);
-        var math = Assert.Single(blocks);
-        Assert.Equal(MdBlockKind.Math, math.Kind);
-        Assert.True(math.IsClosed);
-        Assert.Contains("```text", math.Content);
-        Assert.Contains("E = mc^2", math.Content);
+        var parsed = MarkdownParser.Parse(markdown)
+            .Select(block => $"{block.Kind}({block.Content.Replace("\n", "⏎")})");
+
+        Assert.Equal(blocks, string.Join(" ", parsed));
     }
 
     [Fact]
@@ -518,6 +545,132 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
 
             Assert.False(StrataMarkdown.RequiresMarkdownRendering("Price is $5 to $10 per month."));
             Assert.False(StrataMarkdown.RequiresMarkdownRendering(@"Path C:\Users\jesama\file.txt"));
+        });
+    }
+
+    [Theory]
+    // Code keeps its dollars, whatever the length of its backtick runs.
+    [InlineData("Use ``$x^2$`` as source", "")]
+    [InlineData("Use `` `$x^2$` `` for $y^2$", "y^2")]
+    [InlineData("A lone ` before $x^2$", "x^2")]
+    [InlineData("`$x^2$ and `` $y^2$` then $z^2$", "z^2")]
+    [InlineData(@"\(x `\) + y` \)", "")]
+    // Price tiers
+    [InlineData("Price tier: $$$ vs $$", "")]
+    [InlineData("Price tier: $$ vs $$", "")]
+    [InlineData("Cheap ($$) and pricey ($$)", "")]
+    [InlineData("Bistro · $$ · Thai · $$", "")]
+    [InlineData("From $$ to $$$ and back to $$", "")]
+    [InlineData("Between $$ - $$ a head", "")]
+    // Amounts, before and after the sign
+    [InlineData("$5 million ($x)", "")]
+    [InlineData("$20/month (US$)", "")]
+    [InlineData("$1 000$ de budget", "")]
+    [InlineData("20$/mois ou 200$/an", "")]
+    [InlineData("20$-30$ par tête, (20$) et (30$)", "")]
+    [InlineData("20$CA et 30$CA", "")]
+    [InlineData("$.50/$.75 each", "")]
+    [InlineData("US$/HK$ parity", "")]
+    [InlineData("A ($) and B ($)", "")]
+    [InlineData("The \"$\" and \"$\" signs", "")]
+    // Variables and names
+    [InlineData("Set $HOME/bin:$PATH first", "")]
+    [InlineData("$AAPL,$MSFT and $AAPL ($MSFT)", "")]
+    [InlineData("${a}${b}", "")]
+    [InlineData("if ($a == 1 && ($b == 2))", "")]
+    [InlineData("Variables '$a' and '$b', '$a','$b'", "")]
+    [InlineData("Outer$Middle$Inner", "")]
+    [InlineData("$HOME$PATH, $MY_VAR$OTHER", "")]
+    [InlineData("**$AAPL** and **$MSFT**", "")]
+    [InlineData("AS $$\nBEGIN\n  RETURN x = 1;\nEND;\n$$ LANGUAGE plpgsql;", "")]
+    // Words would lose their spaces
+    [InlineData("$net income$ and \\(see section two\\)", "")]
+    [InlineData("$O(n log n)$", "")]
+    // Formulas touching text, or made of a single sign
+    [InlineData(@"3$\sigma$, 2$x$, 5$\times$, 2$(n+1)$, 90$°$", @"\sigma | x | \times | (n+1) | °")]
+    [InlineData("the $n$th, $x^*$s and $|V|$th", "n | x^* | |V|")]
+    [InlineData("a $($ or $+$ sign", "( | +")]
+    [InlineData("$x=1,$则", "x=1,")]
+    [InlineData(@"\$$x$", "x")]
+    // Formulas without LaTeX syntax
+    [InlineData("$2x - 1$, $2 x$, $3 × 4$, $10 - 5$, $𝑥 + 𝑦$", "2x - 1 | 2 x | 3 × 4 | 10 - 5 | 𝑥 + 𝑦")]
+    [InlineData("$[0, 1)$, $(0, 1]$, $]0, 1[$", "[0, 1) | (0, 1] | ]0, 1[")]
+    [InlineData("Then $$ad - bc$$, $$ab$$ and $$nRT / V$$.", "ad - bc | ab | nRT / V")]
+    [InlineData(@"So $$a \$$ b$$ and $$\text{if $x$}$$.", @"a \$$ b | \text{if $x$}")]
+    [InlineData("$$\nx = 1\n$$ where x is real, \\[\ny\n\\].", "x = 1 | y")]
+    // A formula's own characters close no emphasis
+    [InlineData("*Note: $x^* = 1$ is optimal*", "x^* = 1")]
+    [InlineData("**Dual $p^{**}$ and _$a_1$ is_ first**", "p^{**} | a_1")]
+    public async Task StrataMarkdown_InlineMath_KeepsCodePricesAndProseLiteral(string markdown, string formulas)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var target = new SelectableTextBlock { FontSize = 14, Inlines = [] };
+            new StrataMarkdown().AppendFormattedInlines(target, markdown, forceInlines: true);
+
+            var shown = target.Inlines!.OfType<StrataMarkdown.InlineMathContainer>().Select(math => math.Latex.Trim());
+            Assert.Equal(formulas, string.Join(" | ", shown));
+            Assert.Equal(formulas.Length > 0, MathDelimiterParser.ContainsMath(markdown));
+        });
+    }
+
+    [Fact]
+    public async Task StrataMarkdown_EmphasisAroundStarredFormula_KeepsBoth()
+    {
+        await fixture.Dispatch(() =>
+        {
+            const string markdown = "*Note: $x^* = 1$ is optimal*";
+            var target = new SelectableTextBlock { FontSize = 14, Inlines = [] };
+            new StrataMarkdown().AppendFormattedInlines(target, markdown);
+
+            var runs = target.Inlines!.OfType<Run>().ToList();
+            Assert.Equal(["Note: ", " is optimal"], runs.Select(run => run.Text));
+            Assert.All(runs, run => Assert.Equal(FontStyle.Italic, run.FontStyle));
+            Assert.Contains("<em>Note: $x^* = 1$ is optimal</em>", MarkdownClipboardFormatter.ToHtmlFragment(markdown));
+        });
+    }
+
+    [Theory]
+    [InlineData("Use ``$x^2$`` here", "$x^2$", "Use `$x^2$` here")]
+    [InlineData("Use `` `$x^2$` `` here", "`$x^2$`", "Use `` `$x^2$` `` here")]
+    [InlineData("Use ``a`b`` here", "a`b", "Use `` a`b `` here")]
+    public async Task StrataMarkdown_CodeInLongerBacktickRuns_RendersAndCopiesExactly(string markdown, string code, string copied)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown(markdown, ThemeVariant.Light);
+            try
+            {
+                var block = Assert.Single(md.GetVisualDescendants().OfType<SelectableTextBlock>());
+                var run = Assert.Single(block.Inlines!.OfType<StrataMarkdown.InlineCodeRun>());
+                Assert.Equal(code, StrataTextSelection.CleanSelectionText(run.Text!));
+
+                var range = new StrataTextSelection.TextRange(block, 0, block.Inlines!.Text!.Length);
+                Assert.Equal(copied, ChatClipboardData.SelectionMarkdown([range]));
+                Assert.Contains($"<code>{code}</code>", MarkdownClipboardFormatter.ToHtmlFragment(markdown));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task StrataMarkdown_FormulaBeforeRightToLeftText_DoesNotSetItsDirection()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown("$x^2$ הוא הפתרון", ThemeVariant.Light);
+            try
+            {
+                var block = Assert.Single(md.GetVisualDescendants().OfType<SelectableTextBlock>());
+                Assert.Equal(FlowDirection.RightToLeft, block.FlowDirection);
+            }
+            finally
+            {
+                window.Close();
+            }
         });
     }
 
