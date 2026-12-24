@@ -39,6 +39,7 @@ public class StrataTurnSummary : TemplatedControl
     private const double OpenDurationMs = 220;
     private const double CloseDurationMs = 170;
     private static readonly Easing MotionEasing = new CubicEaseOut();
+    private static readonly TimeSpan ContentWait = TimeSpan.FromMilliseconds(400);
 
     private TapReleaseHandler? _tapHandler;
     private object? _displayedContent;
@@ -47,6 +48,7 @@ public class StrataTurnSummary : TemplatedControl
     private bool _isMoving;
     private int _motionVersion;
     private long _motionStart;
+    private long _motionRequested;
     private double _motionFrom;
     private double _motionTo;
     private double _motionDurationMs;
@@ -200,6 +202,7 @@ public class StrataTurnSummary : TemplatedControl
         _motionTo = target;
         _motionDurationMs = (IsExpanded ? OpenDurationMs : CloseDurationMs) * Math.Max(0.4, Math.Abs(target - _motionFrom));
         _motionStart = 0;
+        _motionRequested = Stopwatch.GetTimestamp();
         _isMoving = true;
         var version = _motionVersion;
         topLevel.RequestAnimationFrame(_ => OnMotionFrame(topLevel, version));
@@ -212,10 +215,11 @@ public class StrataTurnSummary : TemplatedControl
             return;
 
         // The clock starts once the content has been laid out. A first layout that takes a while, such
-        // as building the steps in view, then delays the motion instead of using it up.
+        // as building the steps in view, then delays the motion instead of using it up. So does content
+        // that is only read now, for a moment, which would otherwise pop in once the row stands open.
         if (_motionStart == 0)
         {
-            if (host.Child is { IsMeasureValid: true })
+            if (host.HasContent || Stopwatch.GetElapsedTime(_motionRequested) > ContentWait)
                 _motionStart = Stopwatch.GetTimestamp();
             topLevel.RequestAnimationFrame(_ => OnMotionFrame(topLevel, version));
             return;

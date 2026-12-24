@@ -29,6 +29,11 @@ internal sealed class TurnSummaryRevealHost : Decorator
         set => SetValue(RevealProperty, value);
     }
 
+    /// <summary>Whether what it reveals has been laid out and takes any room, beside the frame around it.</summary>
+    public bool HasContent =>
+        Child is { IsMeasureValid: true } frame
+        && (frame is Decorator { Child: { } content } ? content : frame).DesiredSize.Height > 0;
+
     protected override Size MeasureOverride(Size availableSize)
     {
         var natural = base.MeasureOverride(availableSize.WithHeight(double.PositiveInfinity));
