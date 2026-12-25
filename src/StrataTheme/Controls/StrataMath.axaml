@@ -1,0 +1,110 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:StrataTheme.Controls">
+  <Styles.Resources>
+    <ResourceDictionary>
+      <ControlTheme x:Key="{x:Type controls:StrataMath}" TargetType="controls:StrataMath">
+        <Setter Property="FlowDirection" Value="LeftToRight" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Top" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Name="PART_Root"
+                    CornerRadius="{DynamicResource Radius.Base}"
+                    Background="{DynamicResource Brush.Surface1}"
+                    BorderBrush="{DynamicResource Brush.BorderSubtle}"
+                    BorderThickness="{DynamicResource Stroke.Thin}"
+                    Padding="16,10">
+              <Grid>
+                <ScrollViewer Name="PART_Scroller"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled">
+                  <Panel Name="PART_MathHost"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center" />
+                </ScrollViewer>
+
+                <Button Name="PART_CopyLatex"
+                        Classes="math-copy"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        Margin="0,-4,-10,0"
+                        ToolTip.Tip="{controls:InteractiveLabel copy}"
+                        AutomationProperties.Name="{controls:InteractiveLabel copy}">
+                  <controls:StrataLineIcon Name="PART_CopyIcon"
+                                           Data="{x:Static controls:StrataIcons.Copy}"
+                                           Width="13"
+                                           Height="13"
+                                           StrokeThickness="1.8" />
+                </Button>
+              </Grid>
+            </Border>
+          </ControlTemplate>
+        </Setter>
+
+        <!-- Inline mode strips card chrome and copy button -->
+        <Style Selector="^:inline">
+          <Setter Property="HorizontalAlignment" Value="Left" />
+          <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="^:inline /template/ Border#PART_Root">
+          <Setter Property="Background" Value="Transparent" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+          <Setter Property="BorderThickness" Value="0" />
+          <Setter Property="CornerRadius" Value="0" />
+          <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style Selector="^:inline /template/ Button#PART_CopyLatex">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+
+        <!-- Quiet hover-revealed copy button in display mode -->
+        <Style Selector="^ /template/ Button.math-copy">
+          <Setter Property="Height" Value="24" />
+          <Setter Property="MinHeight" Value="0" />
+          <Setter Property="Padding" Value="6,0" />
+          <Setter Property="Cursor" Value="Hand" />
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+          <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+          <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Thin}" />
+          <Setter Property="Template">
+            <ControlTemplate TargetType="Button">
+              <Border Name="PART_Surface"
+                      Background="{TemplateBinding Background}"
+                      BorderBrush="{TemplateBinding BorderBrush}"
+                      BorderThickness="{TemplateBinding BorderThickness}"
+                      CornerRadius="{DynamicResource Radius.Base}"
+                      Padding="{TemplateBinding Padding}">
+                <ContentPresenter Content="{TemplateBinding Content}"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center" />
+              </Border>
+            </ControlTemplate>
+          </Setter>
+          <Setter Property="Transitions">
+            <Transitions>
+              <DoubleTransition Property="Opacity" Duration="0:0:0.15" Easing="CubicEaseOut" />
+              <BrushTransition Property="Foreground" Duration="0:0:0.12" />
+            </Transitions>
+          </Setter>
+        </Style>
+        <Style Selector="^:engaged /template/ Button.math-copy, ^ /template/ Button.math-copy:focus-visible">
+          <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="^ /template/ Button.math-copy:pointerover">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+          <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
+        </Style>
+        <Style Selector="^ /template/ Button.math-copy:pressed">
+          <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+        </Style>
+        <Style Selector="^ /template/ Button.math-copy.copied">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
+        </Style>
+      </ControlTheme>
+    </ResourceDictionary>
+  </Styles.Resources>
+</Styles>

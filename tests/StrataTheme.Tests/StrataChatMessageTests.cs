@@ -672,10 +672,83 @@ public class StrataChatMessageTests
             Assert.Equal("focused.", first.Text![across[0].Start..across[0].End]);
             Assert.Equal("Test the", third.Text![across[2].Start..across[2].End]);
 
+            // An empty block between two others, as a table cell can be, adds nothing to a selection across them.
+            Assert.Equal([first, third], StrataExcerptLocator.Locate(
+                [first, new SelectableTextBlock(), third], "focused.\n\nTest the").Select(static span => span.Block));
+
             // A quote cut short at the host's limit still finds its opening.
             Assert.Single(StrataExcerptLocator.Locate(blocks, "Keep each method\u2026"));
             Assert.Empty(StrataExcerptLocator.Locate(blocks, "not in this message"));
             Assert.Empty(StrataExcerptLocator.Locate(blocks, "  "));
+        });
+    }
+
+    [Theory]
+    [InlineData("$$\\text{Revenue} = \\text{Price}$$\n\nPrice is what one unit costs.", "Price", "Price")]
+    [InlineData("The rate $r = growth$ matters.\n\nThe growth is slow.", "growth", "growth")]
+    [InlineData("The cost $c_0$ goes in the cost $ column.", "cost $", "cost $")]
+    [InlineData("Only $r = growth$ has it.", "growth", "\uFFFC")]
+    public async Task ExcerptLocator_PrefersTheWordsOfTheTextToThoseOfAFormula(string source, string excerpt, string found)
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 };
+            var window = ShowWithPopups(markdown);
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                var span = Assert.Single(StrataExcerptLocator.Locate(StrataTextSelection.TextAndFormulasIn(markdown), excerpt));
+                Assert.Equal(found, StrataTextSelection.GetSelectableText(span.Block)[span.Start..span.End]);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Theory]
+    // A quote holds a formula as LaTeX, where the text only has its drawing, and a long one may end inside it.
+    [InlineData("The area $x^2$ grows fast.", "The area $x\u2026", "The area \uFFFC")]
+    [InlineData("Result:\n\n$$x^2$$\n\nso it holds.", "Result:\n\n$$x\u2026", "Result:")]
+    // Paragraphs in a row share one block of text, with a blank line inside it.
+    [InlineData("First.\n\nSecond.\n\n$$x^2$$\n\nso it holds.", "First.\n\nSecond.\n\n$$x\u2026", "First.\n\nSecond.")]
+    public async Task CommentHighlights_MarkTheWordsOfAQuoteWithAFormula(string source, string opening, string marked)
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 };
+            var window = new Window { Width = 480, Height = 240, Content = markdown };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
+            {
+                Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
+            });
+            window.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                StrataTextSelection.SelectAll(markdown);
+                var quote = StrataTextSelection.GetSelectedText(markdown);
+                Assert.Equal(source, quote);
+
+                markdown.CommentHighlights = [new StrataCommentHighlight(quote!, "Why?")];
+                window.UpdateLayout();
+
+                var marks = markdown.CommentHighlightLayer!.Marks;
+                Assert.All(markdown.GetVisualDescendants().OfType<SelectableTextBlock>(), text => Assert.Equal(
+                    text.TextLayout.HitTestTextRange(0, StrataTextSelection.GetSelectableText(text).Length)
+                        .Where(static line => line.Width > 0),
+                    marks.Where(mark => ReferenceEquals(mark.Block, text)).Select(static mark => mark.BlockRect)));
+
+                var span = Assert.Single(StrataExcerptLocator.Locate(
+                    StrataTextSelection.TextAndFormulasIn(markdown), opening));
+                Assert.Equal(marked,
+                    StrataTextSelection.GetSelectableText(span.Block)[span.Start..span.End].Replace("\r", ""));
+            }
+            finally
+            {
+                window.Close();
+            }
         });
     }
 
@@ -720,33 +793,7 @@ public class StrataChatMessageTests
                 CanComment = true,
                 Content = markdown
             };
-            var window = new Window
-            {
-                Width = 480,
-                Height = 240,
-                // An overlay layer for the editor's popup, which the headless platform has no windows for.
-                Template = new FuncControlTemplate<Window>((owner, scope) =>
-                {
-                    var layers = new VisualLayerManager
-                    {
-                        EnableOverlayLayer = true,
-                        Child = new Avalonia.Controls.Presenters.ContentPresenter
-                        {
-                            Name = "PART_ContentPresenter",
-                            [!Avalonia.Controls.Presenters.ContentPresenter.ContentProperty] =
-                                new Avalonia.Data.Binding(nameof(Window.Content)) { Source = owner },
-                        }.RegisterInNameScope(scope),
-                    };
-                    SetEnablePopupOverlayLayer(layers, true);
-                    return layers;
-                }),
-            };
-            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
-            {
-                Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
-            });
-            window.Content = message;
-            window.Show();
+            var window = ShowWithPopups(message);
             try
             {
                 SelectableTextBlock? text = null;
@@ -787,6 +834,99 @@ public class StrataChatMessageTests
                 window.Close();
             }
         });
+    }
+
+    [Theory]
+    [InlineData("The rate $r_0$ matters here.", "rate", "matters", "rate $r_0$ matters")]
+    [InlineData(@"- Set \(r_0\) with `rate = 1` first.", "Set", "first", @"Set \(r_0\) with rate = 1 first")]
+    public async Task SelectionActions_QuoteAFormulaAmongItsWords(string source, string from, string to, string quote)
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 };
+            var message = new StrataChatMessage
+            {
+                Role = StrataChatRole.Assistant,
+                CanReply = true,
+                CanComment = true,
+                CanAsk = true,
+                Content = markdown
+            };
+            var quotes = new List<string>();
+            message.ReplyRequested += (_, args) => quotes.Add(args.Text);
+            message.AskRequested += (_, args) => quotes.Add(args.Text);
+            message.CommentRequested += (_, args) => quotes.Add(args.Text);
+            var window = ShowWithPopups(message);
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                var text = Assert.Single(markdown.GetVisualDescendants().OfType<SelectableTextBlock>());
+                var words = StrataTextSelection.GetSelectableText(text);
+                var end = words.IndexOf(to, StringComparison.Ordinal) + to.Length;
+
+                foreach (var action in new[] { "Reply", "Ask", "Comment" })
+                {
+                    DragSelect(window, text, words.IndexOf(from, StringComparison.Ordinal), end);
+                    // Focus moving to the actions clears the selection and restores it.
+                    text.SelectionEnd = end - 1;
+                    text.SelectionEnd = end;
+                    Dispatcher.UIThread.RunJobs();
+                    Press($"PART_Selection{action}Button");
+                }
+                message.CommentEditorBox!.Text = "Why?";
+                Press("PART_CommentSubmitButton");
+                Assert.Equal([quote, quote, quote], quotes);
+
+                message.CommentHighlights = [new StrataCommentHighlight(quotes[2], "Why?")];
+                window.UpdateLayout();
+                Assert.Equal(
+                    text.TextLayout.HitTestTextRange(words.IndexOf(from, StringComparison.Ordinal), end - words.IndexOf(from, StringComparison.Ordinal)),
+                    message.GetVisualChildren().OfType<StrataCommentHighlightLayer>().Single().Marks.Select(static mark => mark.BlockRect));
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            void Press(string name)
+            {
+                window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == name)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+    }
+
+    /// <summary>A window with an overlay layer for popups, which the headless platform has no windows for.</summary>
+    private static Window ShowWithPopups(Control content)
+    {
+        var window = new Window
+        {
+            Width = 480,
+            Height = 240,
+            Template = new FuncControlTemplate<Window>((owner, scope) =>
+            {
+                var layers = new VisualLayerManager
+                {
+                    EnableOverlayLayer = true,
+                    Child = new Avalonia.Controls.Presenters.ContentPresenter
+                    {
+                        Name = "PART_ContentPresenter",
+                        [!Avalonia.Controls.Presenters.ContentPresenter.ContentProperty] =
+                            new Avalonia.Data.Binding(nameof(Window.Content)) { Source = owner },
+                    }.RegisterInNameScope(scope),
+                };
+                SetEnablePopupOverlayLayer(layers, true);
+                return layers;
+            }),
+        };
+        window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
+        {
+            Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
+        });
+        window.Content = content;
+        window.Show();
+        return window;
     }
 
     [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = "set_EnablePopupOverlayLayer")]

@@ -520,6 +520,171 @@ public sealed class StrataTextSelectionScopeTests(AvaloniaFixture fixture)
     }
 
     [Theory]
+    [InlineData("Result:\n\n$$x^2$$")]
+    [InlineData("$$x^2$$\n\nis the result.")]
+    [InlineData("$$a$$\n\n$$b$$\n\nand\n\n$$\nc &= d \\\\\ne &= f\n$$")]
+    public async Task SelectAll_KeepsTheFormulasBeforeAndAfterTheText(string source)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 };
+            var window = Show(markdown);
+            try
+            {
+                StrataTextSelection.SelectAll(markdown);
+                AssertSelected(markdown, source);
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Theory]
+    [InlineData("Result:\n\n$$x^2$$", "\n\nNext:\n\n$$y$$")]
+    [InlineData("Result:\n\n$$x^2$$", "\n\n$$y$$\n\nNext:")]
+    // The last line turns into a rule, which has no text.
+    [InlineData("Result:\n\n$$x^2$$\n\n--", "-\n\nNext:\n\n$$y$$")]
+    public async Task SelectAll_HoldsWhatItTook_WhileTheReplyGrows(string source, string added)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 };
+            var window = Show(markdown);
+            try
+            {
+                StrataTextSelection.SelectAll(markdown);
+                markdown.Markdown += added;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                AssertSelected(markdown, source);
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public async Task Selection_HoldsWhatItTook_WhileMessagesComeAndGo()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var root = new StackPanel { Children = { Message("First\n\n$$a$$\n\nlast words"), Message("Second") } };
+            StrataTextSelection.SetIsSelectionScope(root, true);
+            var window = Show(root);
+            try
+            {
+                var texts = root.GetVisualDescendants().OfType<SelectableTextBlock>().ToList();
+                StrataTextSelection.SelectAll(root);
+                root.Children.Insert(0, Message("Older\n\n$$old$$\n\nwords"));
+                root.Children.Add(Message("$$new$$\n\nNewer"));
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                AssertSelected(root, "First\n\n$$a$$\n\nlast words\n\nSecond");
+
+                root.Children.RemoveAt(3);
+                root.Children.RemoveAt(0);
+                window.UpdateLayout();
+                Drag(window, texts[2], 3, texts[0], 2);
+                root.Children.RemoveAt(0);
+                window.UpdateLayout();
+                AssertSelected(root, "rst\n\n$$a$$\n\nlast words\n\nSec");
+            }
+            finally { window.Close(); }
+        });
+
+        static StrataChatMessage Message(string source) => new()
+        {
+            Content = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 }
+        };
+    }
+
+    [Fact]
+    public async Task Drag_KeepsAFormulaItCrosses_AndLeavesOutTheOnesAroundIt()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown
+            {
+                Markdown = "$$a$$\n\nResult:\n\n$$x^2$$\n\nso it holds.\n\n$$b$$",
+                IsInline = true,
+                StreamingRebuildThrottleMs = 0
+            };
+            var window = Show(markdown);
+            try
+            {
+                var texts = markdown.GetVisualDescendants().OfType<SelectableTextBlock>().ToList();
+                Drag(window, texts[0], 3, texts[1], 5);
+                AssertSelected(markdown, "ult:\n\n$$x^2$$\n\nso it");
+                Drag(window, texts[1], 12, texts[0], 0);
+                AssertSelected(markdown, "Result:\n\n$$x^2$$\n\nso it holds.");
+
+                // All the words of a paragraph are still no more than that paragraph.
+                Drag(window, texts[0], 0, texts[0], 7);
+                AssertSelected(markdown, "Result:");
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public async Task Drag_GoesOnIntoTextThatCameSince_AsInAReplyStillBeingWritten()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var markdown = new StrataMarkdown
+            {
+                Markdown = "Result:\n\n$$x^2$$\n\nso it holds",
+                IsInline = true,
+                StreamingRebuildThrottleMs = 0
+            };
+            var window = Show(markdown);
+            try
+            {
+                var texts = markdown.GetVisualDescendants().OfType<SelectableTextBlock>().ToList();
+                var pointer = Press(window, texts[0], 3);
+                Move(window, pointer, texts[0], PointAt(window, texts[1], 5));
+
+                markdown.Markdown += "\n\n$$b$$\n\nfor every one.";
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var added = markdown.GetVisualDescendants().OfType<SelectableTextBlock>().Last();
+                Move(window, pointer, texts[0], PointAt(window, added, 9));
+                Release(window, pointer, texts[0], PointAt(window, added, 9));
+                AssertSelected(markdown, "ult:\n\n$$x^2$$\n\nso it holds\n\n$$b$$\n\nfor every");
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public async Task Formulas_AreSelectedAcrossMessages_ButStayOutOfTheirNeighbours()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var messages = new[] { "First\n\n$$a$$", "$$b$$", "$$c$$\n\nSecond" }.Select(source => new StrataChatMessage
+            {
+                Content = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 }
+            }).ToArray();
+            var root = new StackPanel { Spacing = 12 };
+            root.Children.AddRange(messages);
+            StrataTextSelection.SetIsSelectionScope(root, true);
+            var window = Show(root);
+            try
+            {
+                var texts = root.GetVisualDescendants().OfType<SelectableTextBlock>().ToList();
+                Drag(window, texts[0], 2, texts[1], 3);
+                AssertSelected(root, "rst\n\n$$a$$\n\n$$b$$\n\n$$c$$\n\nSec");
+
+                StrataTextSelection.SelectAll(messages[0]);
+                AssertSelected(root, "First\n\n$$a$$");
+                StrataTextSelection.SelectAll(messages[2]);
+                AssertSelected(root, "$$c$$\n\nSecond");
+                StrataTextSelection.SelectAll(root);
+                AssertSelected(root, "First\n\n$$a$$\n\n$$b$$\n\n$$c$$\n\nSecond");
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Theory]
     // One text block: the heading, the prose, a link, struck text and a citation chip each have their own look.
     [InlineData("# A reply\n\nSee **the** [plan](https://example.com/plan) and ~~the old one~~ [1](https://example.com/source).")]
     // A footnote's number is smaller than its text.
@@ -625,6 +790,13 @@ public sealed class StrataTextSelectionScopeTests(AvaloniaFixture fixture)
         });
     }
 
+    /// <summary>Checks the selection both as a quote's plain text and as the Markdown that is copied.</summary>
+    private static void AssertSelected(Control owner, string expected)
+    {
+        Assert.Equal(expected, StrataTextSelection.GetSelectedText(owner));
+        Assert.Equal(expected, ChatClipboardData.SelectionMarkdown(StrataTextSelection.GetSelection(owner)));
+    }
+
     private static KeyModifiers CommandModifier => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
     private static IPointer NewPointer() => new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, isPrimary: true);
 
@@ -679,16 +851,25 @@ public sealed class StrataTextSelectionScopeTests(AvaloniaFixture fixture)
 
     private static void Drag(Window window, SelectableTextBlock from, int start, SelectableTextBlock to, int end)
     {
-        from.Focus();
-        var pointer = NewPointer();
-        from.RaiseEvent(new PointerPressedEventArgs(from, pointer, window, PointAt(window, from, start), 0,
-            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
-            KeyModifiers.None));
-        from.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, from, pointer, window, PointAt(window, to, end), 1,
-            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other),
-            KeyModifiers.None));
+        var pointer = Press(window, from, start);
+        Move(window, pointer, from, PointAt(window, to, end));
         Release(window, pointer, from, PointAt(window, to, end));
     }
+
+    private static IPointer Press(Window window, SelectableTextBlock text, int index)
+    {
+        text.Focus();
+        var pointer = NewPointer();
+        text.RaiseEvent(new PointerPressedEventArgs(text, pointer, window, PointAt(window, text, index), 0,
+            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed),
+            KeyModifiers.None));
+        return pointer;
+    }
+
+    private static void Move(Window window, IPointer pointer, SelectableTextBlock source, Point position) =>
+        source.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, source, pointer, window, position, 1,
+            new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other),
+            KeyModifiers.None));
 
     private static void Release(Window window, IPointer pointer, SelectableTextBlock source, Point position)
     {

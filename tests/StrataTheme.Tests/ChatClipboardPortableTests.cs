@@ -32,6 +32,26 @@ public sealed class ChatClipboardPortableTests
     }
 
     [Fact]
+    public void Titles_KeepTheirBracketsAndDollars()
+    {
+        const string source = """
+            ```card
+            {"header":"Plan [v=2] for $x^2$ and \\(x_1\\), \\(see https://a.example/x_1\\)"}
+            ```
+
+            ```sources
+            {"sources":[{"title":"The [new] $B_s$ report","url":"https://a.example/"},{"title":"[PDF] Report [a=b]","url":"https://b.example/"},{"title":"Draft [a=b](c)"},{"title":"Write `$x_1$`"},{"title":"Regex [^\\]] explained","url":"https://c.example/"}]}
+            ```
+            """;
+        Assert.Equal(
+            "### Plan [v=2\\] for \\$x^2\\$ and \\(x_1\\), \\(see https://a.example/x\\_1\\)\n\n- [The \\[new\\] \\$B\\_s\\$ report](https://a.example/)\n- [\\[PDF\\] Report \\[a=b\\]](https://b.example/)\n- Draft [a=b\\](c)\n- Write \\`\\$x\\_1\\$\\`\n- [Regex \\[^\\\\]\\] explained](https://c.example/)",
+            MarkdownClipboardFormatter.ToPortableMarkdown(source));
+        Assert.Equal(
+            "Plan [v=2] for $x^2$ and \\(x_1\\), \\(see https://a.example/x_1\\)\n\n- The [new] $B_s$ report\n\n- [PDF] Report [a=b]\n\n- Draft [a=b](c)\n\n- Write `$x_1$`\n\n- Regex [^\\]] explained",
+            MarkdownClipboardFormatter.ToPlainText(source));
+    }
+
+    [Fact]
     public void Checklist_ExportsItsCurrentCheckedState()
     {
         const string source = """

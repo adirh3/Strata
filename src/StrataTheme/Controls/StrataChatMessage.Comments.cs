@@ -507,61 +507,86 @@ internal static class StrataExcerptLocator
     internal readonly record struct Span(SelectableTextBlock Block, int Start, int End);
 
     /// <summary>
-    /// Where <paramref name="excerpt"/> sits in <paramref name="blocks"/> (in reading order): within one block, or, for a
-    /// selection that crossed blocks (its parts joined by a blank line), part by part in consecutive blocks. Positions
-    /// are in each block's selectable text. Empty when the excerpt is not there.
+    /// Where <paramref name="excerpt"/> sits in <paramref name="content"/> (text blocks and display formulas in reading
+    /// order), one span for each block it reaches. Positions are in each block's selectable text; a display formula has
+    /// none, so it gets no span. Words in the text win over the same ones inside a formula, where a selection can't
+    /// start or end. Empty when the excerpt is not there.
     /// </summary>
-    public static List<Span> Locate(IReadOnlyList<SelectableTextBlock> blocks, string? excerpt)
+    public static List<Span> Locate(IReadOnlyList<Control> content, string? excerpt)
     {
         var needle = Normalize(excerpt).Text.TrimEnd('\u2026').Trim();
-        if (needle.Length == 0 || blocks.Count == 0)
+        if (needle.Length == 0)
             return [];
 
-        var texts = blocks.Select(block => Normalize(StrataTextSelection.GetSelectableText(block))).ToArray();
-        for (var index = 0; index < blocks.Count; index++)
+        // One text, as a selection across the content reads: the parts with words in them, a blank line apart.
+        // The excerpt can't be split at its blank lines instead: a block of paragraphs or code has some of its own.
+        var text = new System.Text.StringBuilder();
+        var positions = new List<int>();
+        var parts = new List<(SelectableTextBlock? Block, int Start, int End)>(content.Count);
+        foreach (var piece in content)
         {
-            var start = texts[index].Text.IndexOf(needle, StringComparison.Ordinal);
-            if (start >= 0)
-                return [ToSpan(blocks[index], texts[index], start, needle.Length)];
-        }
-
-        var parts = needle.Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length < 2)
-            return [];
-
-        for (var first = 0; first + parts.Length <= blocks.Count; first++)
-        {
-            var spans = new List<Span>(parts.Length);
-            for (var part = 0; part < parts.Length; part++)
+            var block = piece as SelectableTextBlock;
+            var words = block is null
+                ? Normalize((piece as StrataMath)?.SourceMarkdown)
+                : Normalize(StrataTextSelection.GetSelectableText(block), block.Inlines);
+            if (words.Text.Length == 0)
+                continue;
+            if (text.Length > 0)
             {
-                var text = texts[first + part];
-                // The first part ends its block and the last starts its own; the ones between are whole blocks.
-                var start = part == 0
-                    ? text.Text.LastIndexOf(parts[part], StringComparison.Ordinal)
-                    : text.Text.IndexOf(parts[part], StringComparison.Ordinal);
-                if (start < 0)
-                    break;
-                spans.Add(ToSpan(blocks[first + part], text, start, parts[part].Length));
+                text.Append("\n\n");
+                positions.AddRange([-1, -1]);
             }
-
-            if (spans.Count == parts.Length)
-                return spans;
+            parts.Add((block, text.Length, text.Length + words.Text.Length));
+            text.Append(words.Text);
+            positions.AddRange(block is null ? Enumerable.Repeat(0, words.Text.Length) : words.Positions);
         }
 
-        return [];
+        var haystack = text.ToString();
+        var start = haystack.IndexOf(needle, StringComparison.Ordinal);
+        for (var match = start; match >= 0; match = haystack.IndexOf(needle, match + 1, StringComparison.Ordinal))
+        {
+            if (IsInsideFormula(match) || IsInsideFormula(match + needle.Length))
+                continue;
+            start = match;
+            break;
+        }
+        if (start < 0)
+            return [];
+
+        var spans = new List<Span>();
+        foreach (var part in parts)
+        {
+            var first = Math.Max(start, part.Start);
+            var last = Math.Min(start + needle.Length, part.End) - 1;
+            if (part.Block is not null && first <= last)
+                spans.Add(new Span(part.Block, positions[first], positions[last] + 1));
+        }
+
+        return spans;
+
+        // The characters of a formula share its one position.
+        bool IsInsideFormula(int boundary)
+            => boundary > 0 && boundary < positions.Count && positions[boundary - 1] == positions[boundary];
     }
 
-    private static Span ToSpan(SelectableTextBlock block, (string Text, List<int> Positions) text, int start, int length)
-        => new(block, text.Positions[start], text.Positions[start + length - 1] + 1);
-
-    /// <summary>Text without the characters that exist only in rendering, with each kept character's position in the original.</summary>
-    private static (string Text, List<int> Positions) Normalize(string? raw)
+    /// <summary>
+    /// Text without the characters that exist only in rendering, with each kept character's position in the original.
+    /// A formula among <paramref name="inlines"/> is one such character, and reads as its LaTeX.
+    /// </summary>
+    private static (string Text, List<int> Positions) Normalize(string? raw, InlineCollection? inlines = null)
     {
         raw ??= "";
         var builder = new System.Text.StringBuilder(raw.Length);
         var positions = new List<int>(raw.Length);
         for (var index = 0; index < raw.Length; index++)
         {
+            if (raw[index] == '\uFFFC' && inlines is not null)
+            {
+                var latex = StrataMarkdown.GetSelectedInlineText(inlines, index, index + 1);
+                builder.Append(latex);
+                positions.AddRange(Enumerable.Repeat(index, latex.Length));
+                continue;
+            }
             if (raw[index] is '\u2005' or '\u2060' or '\uFFFC' or '\r' or '\u2066' or '\u2067' or '\u2068' or '\u2069')
                 continue;
             builder.Append(raw[index]);

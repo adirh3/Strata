@@ -899,10 +899,13 @@ public partial class StrataMarkdown : ContentControl
         EvictStaleCaches();
     }
 
-    private static bool RequiresMarkdownRendering(string text)
+    internal static bool RequiresMarkdownRendering(string text)
     {
         if (string.IsNullOrWhiteSpace(text))
             return false;
+
+        if (MathDelimiterParser.ContainsMath(text))
+            return true;
 
         if (!text.AsSpan().ContainsAny(MarkdownMarkers))
             return false;
@@ -1034,6 +1037,14 @@ public partial class StrataMarkdown : ContentControl
         for (int g = 0; g < diffStart; g++)
         {
             var grp = newGroups[g];
+
+            // A formula that ends in the appended text takes in blocks from earlier groups.
+            if (!GroupsEqual(oldBlocks, oldGroups[g], newBlocks, grp))
+            {
+                diffStart = g;
+                break;
+            }
+
             for (int i = 0; i < grp.Count; i++)
                 TrackCacheKeysForBlock(newBlocks[grp.StartIndex + i]);
         }
@@ -1080,7 +1091,16 @@ public partial class StrataMarkdown : ContentControl
                     continue;
                 }
 
-                // Text block in-place update (headings, blockquotes, single paragraphs, etc.)
+                // Display math block in-place update (smooth streaming for $$...$$ / \[...\] / ```math)
+                if (oldBlock.Kind == MdBlockKind.Math &&
+                    newBlock.Kind == MdBlockKind.Math &&
+                    g < _contentHost.Children.Count &&
+                    TryUpdateMathBlockInPlace(_contentHost.Children[g], newBlock.Content))
+                {
+                    continue;
+                }
+
+                // Text block in-place update (blockquotes, single paragraphs, tasks)
                 if (oldBlock.Kind == newBlock.Kind &&
                     oldBlock.Level == newBlock.Level &&
                     IsTextBlockKind(newBlock.Kind) &&
@@ -1271,6 +1291,7 @@ public partial class StrataMarkdown : ContentControl
             MdBlockKind.Sources => CreateSourcesControl(block.Content, block.IsClosed),
             MdBlockKind.Interactive => CreateInteractiveControl(block),
             MdBlockKind.Footnote => CreateFootnotesControl([block], 0, 1),
+            MdBlockKind.Math => CreateMathBlockControl(block.Content),
             _ => new MarkdownBorder(),
         };
     }
@@ -1366,7 +1387,7 @@ public partial class StrataMarkdown : ContentControl
             }
             else
             {
-                var content = StrataTextSelection.CleanSelectionText(StrataTextSelection.GetSelectableText(textBlock));
+                var content = StrataTextSelection.GetCopyableText(textBlock);
                 using var data = ChatClipboardData.CreateText(content);
                 try
                 {
@@ -1422,12 +1443,9 @@ public partial class StrataMarkdown : ContentControl
         FlowDirection flowDirection,
         string? sourceText = null)
     {
-        var visibleText = GetRenderedDirectionSource(textBlock);
-        if (string.IsNullOrWhiteSpace(visibleText))
-            visibleText = GetVisibleMarkdownDirectionSource(sourceText);
-
-        var resolvedDirection = StrataTextDirectionDetector.DetectLeading(visibleText)
-                                ?? StrataTextDirectionDetector.Detect(visibleText)
+        // Around code or a formula there may be nothing with a direction, such as the number of a list item.
+        var resolvedDirection = DetectDirection(GetRenderedDirectionSource(textBlock))
+                                ?? DetectDirection(GetVisibleMarkdownDirectionSource(sourceText))
                                 ?? flowDirection;
         var isRtl = resolvedDirection == FlowDirection.RightToLeft;
 
@@ -1438,6 +1456,9 @@ public partial class StrataMarkdown : ContentControl
         if (textBlock.Parent is InlineCodeLayer layer)
             layer.FlowDirection = resolvedDirection;
     }
+
+    private static FlowDirection? DetectDirection(string? text) =>
+        StrataTextDirectionDetector.DetectLeading(text) ?? StrataTextDirectionDetector.Detect(text);
 
     private static string? GetRenderedDirectionSource(SelectableTextBlock textBlock)
     {
@@ -1461,6 +1482,7 @@ public partial class StrataMarkdown : ContentControl
             switch (inline)
             {
                 case InlineCodeRun:
+                case InlineMathContainer:
                     break;
                 case Run run when !string.IsNullOrEmpty(run.Text):
                     source.Append(run.Text);
@@ -1488,18 +1510,15 @@ public partial class StrataMarkdown : ContentControl
              index < markdown.Length && source.Length < StrataTextDirectionDetector.DefaultScanLimit;
              index++)
         {
-            if (markdown[index] == '`')
+            // Code and formulas are written in Latin letters whatever the language of the text around them.
+            if (MathDelimiterParser.TryFindCodeOrMath(markdown, index, out var codeEnd, out var code))
             {
-                var codeEnd = markdown.IndexOf('`', index + 1);
-                if (codeEnd > index)
-                {
-                    codeSource ??= new StringBuilder();
-                    var remaining = StrataTextDirectionDetector.DefaultScanLimit - codeSource.Length;
-                    codeSource.Append(markdown, index + 1, Math.Min(codeEnd - index - 1, remaining));
-                    source.Append(' ');
-                    index = codeEnd;
-                    continue;
-                }
+                codeSource ??= new StringBuilder();
+                var remaining = StrataTextDirectionDetector.DefaultScanLimit - codeSource.Length;
+                codeSource.Append(code[..Math.Min(code.Length, remaining)]);
+                source.Append(' ');
+                index = codeEnd - 1;
+                continue;
             }
 
             if (markdown[index] == '[')
@@ -1657,8 +1676,11 @@ public partial class StrataMarkdown : ContentControl
 
     private static void ApplyFormattedInlines(SelectableTextBlock textBlock, InlineCollection inlines, double lineHeight)
     {
-        // A fixed text line height clips inline images instead of measuring their full height.
-        textBlock.LineHeight = inlines.Any(inline => inline is InlineUIContainer) ? double.NaN : lineHeight;
+        // A fixed text line height clips inline images instead of measuring their full height. Formulas keep it: the
+        // text block makes room for the tall ones.
+        textBlock.LineHeight = inlines.Any(inline => inline is InlineUIContainer and not InlineMathContainer)
+            ? double.NaN
+            : lineHeight;
         if (inlines.Count > 0)
             textBlock.Inlines = inlines;
     }
@@ -1699,6 +1721,7 @@ public partial class StrataMarkdown : ContentControl
         // Skip when forceInlines is set (merged groups need Run objects to preserve
         // previously added LineBreak/Run inlines from earlier items in the group).
         if (!forceInlines && span.IndexOfAny('`', '*', '[') < 0 && span.IndexOfAny('~', '_', '!') < 0
+            && span.IndexOfAny('$', '\\') < 0
             && span.IndexOf("://", StringComparison.Ordinal) < 0)
         {
             target.Text = PrepareDirectionalText(
@@ -1718,23 +1741,29 @@ public partial class StrataMarkdown : ContentControl
         {
             var c = span[pos];
 
-            // Inline code: `code`
-            if (c == '`')
+            // Inline code: `code` or ``code``
+            if (MarkdownParser.TryMatchCodeSpan(span, pos, out var codeEnd, out var code))
             {
-                int closePos = span[(pos + 1)..].IndexOf('`');
-                if (closePos >= 0)
-                {
-                    closePos += pos + 1;
-                    // Flush preceding plain text
-                    if (pos > textStart)
-                        inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos])));
+                // Flush preceding plain text
+                if (pos > textStart)
+                    inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos])));
 
-                    var codeText = text[(pos + 1)..closePos];
-                    inlines?.Add(CreateInlineCode(codeText, target.FontSize));
-                    pos = closePos + 1;
-                    textStart = pos;
-                    continue;
-                }
+                inlines?.Add(CreateInlineCode(code.ToString(), target.FontSize));
+                pos = codeEnd;
+                textStart = pos;
+                continue;
+            }
+
+            // Inline LaTeX math: $...$, \(...\), inline $$...$$, inline \[...\]
+            if (c is '$' or '\\' && MathDelimiterParser.TryMatchInlineMath(span, pos, out var mathEnd, out var latex, out var sourceMarkdown, out var isDisplayMath))
+            {
+                if (pos > textStart)
+                    inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos])));
+
+                inlines?.Add(CreateInlineMath(latex, sourceMarkdown, isDisplayMath, target.FontSize));
+                pos = mathEnd;
+                textStart = pos;
+                continue;
             }
 
             // Bold/Italic with *
@@ -1983,27 +2012,38 @@ public partial class StrataMarkdown : ContentControl
 
         while (pos < span.Length)
         {
-            if (span[pos] == '`')
+            if (MarkdownParser.TryMatchCodeSpan(span, pos, out var codeEnd, out var code))
             {
-                int closePos = span[(pos + 1)..].IndexOf('`');
-                if (closePos >= 0)
-                {
-                    closePos += pos + 1;
-                    foundSpecial = true;
+                foundSpecial = true;
 
-                    if (pos > textStart)
-                        inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos]))
-                        {
-                            FontWeight = weight,
-                            FontStyle = style
-                        });
+                if (pos > textStart)
+                    inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos]))
+                    {
+                        FontWeight = weight,
+                        FontStyle = style
+                    });
 
-                    var codeText = text[(pos + 1)..closePos];
-                    inlines?.Add(CreateInlineCode(codeText, target.FontSize, weight, style));
-                    pos = closePos + 1;
-                    textStart = pos;
-                    continue;
-                }
+                inlines?.Add(CreateInlineCode(code.ToString(), target.FontSize, weight, style));
+                pos = codeEnd;
+                textStart = pos;
+                continue;
+            }
+
+            // Inline LaTeX math inside styled spans (e.g., **$\alpha + \beta$**)
+            if (span[pos] is '$' or '\\' && MathDelimiterParser.TryMatchInlineMath(span, pos, out var nestedMathEnd, out var nestedLatex, out var nestedSource, out var nestedDisplay))
+            {
+                foundSpecial = true;
+                if (pos > textStart)
+                    inlines?.Add(new Run(PrepareDirectionalText(target, text[textStart..pos]))
+                    {
+                        FontWeight = weight,
+                        FontStyle = style
+                    });
+
+                inlines?.Add(CreateInlineMath(nestedLatex, nestedSource, nestedDisplay, target.FontSize));
+                pos = nestedMathEnd;
+                textStart = pos;
+                continue;
             }
 
             // Citation: [1](url), [^id] or ([Site](url)); an app's own link is its chip instead.
@@ -2221,13 +2261,20 @@ public partial class StrataMarkdown : ContentControl
     }
 
     /// <summary>
-    /// Finds closing delimiter sequence (e.g., **, ***) starting from <paramref name="start"/>.
+    /// Finds closing delimiter sequence (e.g., **, ***) starting from <paramref name="start"/>,
+    /// outside of the code and formulas on the way.
     /// Returns index of the first char of the closing delimiter, or -1 if not found.
     /// </summary>
-    private static int FindClosingDelimiter(ReadOnlySpan<char> span, int start, char delimiter, int count)
+    internal static int FindClosingDelimiter(ReadOnlySpan<char> span, int start, char delimiter, int count)
     {
         for (int i = start; i <= span.Length - count; i++)
         {
+            if (MathDelimiterParser.TryFindCodeOrMath(span, i, out var literalEnd, out _))
+            {
+                i = literalEnd - 1;
+                continue;
+            }
+
             if (span[i] == delimiter)
             {
                 int matchCount = 1;
@@ -2499,12 +2546,16 @@ public partial class StrataMarkdown : ContentControl
         StrataTextDirectionDetector.DetectLeading(GetVisibleMarkdownDirectionSource(block.Content));
 
     /// <summary>
-    /// Updates the SelectableTextBlock inside an existing paragraph/heading/bullet/numbered
+    /// Updates the SelectableTextBlock inside an existing paragraph/blockquote/task
     /// control in-place. Avoids recreating the Grid/Border/SelectableTextBlock subtree.
     /// Returns false if the control structure doesn't match expectations.
     /// </summary>
     private bool TryUpdateTextBlockInPlace(Control existing, string newContent, MdBlock? block = null)
     {
+        // A list item's marker and a heading's size aren't in their content, which is all that's written here.
+        if (block?.Kind is MdBlockKind.Heading or MdBlockKind.Bullet or MdBlockKind.NumberedItem)
+            return false;
+
         var tb = FindSelectableTextBlock(existing);
         if (tb is null)
             return false;
@@ -3848,6 +3899,10 @@ public partial class StrataMarkdown : ContentControl
                         run.FontSize = fontSize;
                         run.FontWeight = FontWeight.SemiBold;
                     }
+                    else if (inlines[j] is InlineMathContainer mathInline)
+                    {
+                        mathInline.SetFontSize(fontSize);
+                    }
                 }
             }
 
@@ -3868,8 +3923,9 @@ public partial class StrataMarkdown : ContentControl
         var source = new StringBuilder();
         for (var index = 0; index < group.Count; index++)
         {
+            // The blank line keeps code and formula delimiters from pairing up across blocks.
             if (index > 0)
-                source.AppendLine();
+                source.Append("\n\n");
             source.Append(blocks[group.StartIndex + index].Content);
         }
 
@@ -4836,6 +4892,149 @@ public partial class StrataMarkdown : ContentControl
         }
     }
 
+    private Control CreateMathBlockControl(string latex)
+    {
+        var math = new StrataMath
+        {
+            Latex = latex,
+            DisplayMode = true,
+            FontSize = _bodyFontSize * 1.15,
+            Margin = new Thickness(0, 6, 0, 6),
+        };
+        math.Classes.Add("strata-md-math");
+        return math;
+    }
+
+    private static bool TryUpdateMathBlockInPlace(Control existing, string newLatex)
+    {
+        if (existing is not StrataMath math)
+            return false;
+
+        math.Latex = newLatex;
+        return true;
+    }
+
+    private static InlineMathContainer CreateInlineMath(
+        string latex,
+        string sourceMarkdown,
+        bool displayStyle,
+        double fontSize)
+    {
+        var effectiveSize = fontSize > 0 ? fontSize : 14d;
+        var canvas = new StrataMath.InlineMathCanvas(latex, displayStyle, effectiveSize, foreground: null);
+        return new InlineMathContainer(latex, sourceMarkdown, canvas);
+    }
+
+    /// <summary>
+    /// How far a line of plain text reaches above and below its baseline, with the space that
+    /// <paramref name="lineHeight"/> leaves around it (<see cref="double.NaN"/> for the font's own line height).
+    /// </summary>
+    internal static (double Above, double Below) TextLineAround(TextMetrics text, double lineHeight)
+    {
+        var space = lineHeight > text.LineHeight ? lineHeight - text.Descent + text.Ascent : text.LineGap;
+        return (space / 2 - text.Ascent, space / 2 + text.Descent);
+    }
+
+    internal static bool HasInlineMath(InlineCollection inlines)
+    {
+        foreach (var inline in inlines)
+        {
+            if (inline is InlineMathContainer)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether a measured formula makes some of the text's lines taller than the others.</summary>
+    private static bool HasTallFormula(InlineCollection inlines) =>
+        inlines.Any(inline => inline is InlineMathContainer { IsTallerThanText: true });
+
+    /// <summary>
+    /// Extracts plain text for a character offset range <c>[start, end)</c> across <paramref name="inlines"/>,
+    /// replacing any <see cref="InlineMathContainer"/> with its LaTeX markdown source and any
+    /// <see cref="TaskMarkerRun"/> with its checkbox glyph so selection copy and accessibility read cleanly.
+    /// </summary>
+    internal static string GetSelectedInlineText(InlineCollection inlines, int start, int end)
+    {
+        if (end <= start)
+            return string.Empty;
+
+        var result = new StringBuilder();
+        var offset = 0;
+        foreach (var inline in inlines)
+        {
+            var length = inline switch
+            {
+                Run run => run.Text?.Length ?? 0,
+                LineBreak => Environment.NewLine.Length,
+                _ => 1,
+            };
+
+            var from = Math.Max(start, offset);
+            var to = Math.Min(end, offset + length);
+            offset += length;
+
+            if (to <= from)
+                continue;
+
+            switch (inline)
+            {
+                case TaskMarkerRun marker:
+                    result.Append(marker.Glyph);
+                    break;
+                case InlineMathContainer math:
+                    result.Append(math.SourceMarkdown);
+                    break;
+                case LineBreak:
+                    result.Append('\n');
+                    break;
+                case Run run when !string.IsNullOrEmpty(run.Text):
+                {
+                    var sliceStart = from - (offset - length);
+                    var sliceLen = to - from;
+                    if (sliceStart >= 0 && sliceStart + sliceLen <= run.Text.Length)
+                        result.Append(StrataTextSelection.CleanSelectionText(run.Text.Substring(sliceStart, sliceLen)));
+                    break;
+                }
+            }
+        }
+
+        return result.ToString();
+    }
+
+    /// <summary>
+    /// An <see cref="InlineUIContainer"/> hosting an inline LaTeX math formula rendered via
+    /// <see cref="StrataMath.InlineMathCanvas"/>, preserving its original LaTeX and markdown source
+    /// for clipboard export, selection, and screen readers.
+    /// </summary>
+    internal sealed class InlineMathContainer : InlineUIContainer
+    {
+        private readonly StrataMath.InlineMathCanvas _canvas;
+
+        public InlineMathContainer(string latex, string sourceMarkdown, StrataMath.InlineMathCanvas canvas)
+        {
+            Latex = latex;
+            SourceMarkdown = sourceMarkdown;
+            _canvas = canvas;
+            Child = canvas;
+            BaselineAlignment = BaselineAlignment.Baseline;
+        }
+
+        public string Latex { get; }
+
+        public string SourceMarkdown { get; }
+
+        /// <summary>Whether the formula needs a taller line than the text around it, once measured.</summary>
+        public bool IsTallerThanText => _canvas.IsTallerThanText;
+
+        public void SetFontSize(double fontSize) => _canvas.SetFontSize(fontSize);
+
+        public void SetForeground(IBrush? foreground) => _canvas.SetForeground(foreground);
+
+        public void SetTextAround(double lineWidth, TextWrapping textWrapping, FlowDirection textDirection, string punctuation) =>
+            _canvas.SetTextAround(lineWidth, textWrapping, textDirection, punctuation);
+    }
+
     /// <summary>
     /// A <see cref="Run"/> subclass that carries its own background brush without
     /// setting <see cref="Inline.Background"/>. This prevents the default text
@@ -4917,7 +5116,7 @@ public partial class StrataMarkdown : ContentControl
                     if (inline is InlineCodeRun { CodeBackground: { } bg } codeRun)
                     {
                         var length = codeRun.Text?.Length ?? 0;
-                        foreach (var rect in GetCodeRangeRects(layout, charOffset, length))
+                        foreach (var rect in GetWordRects(tb, charOffset, length))
                         {
                             context.DrawRectangle(bg, null,
                                 rect,
@@ -4967,7 +5166,7 @@ public partial class StrataMarkdown : ContentControl
                     }
                     else if (ReferenceEquals(inline, _hoveredLink) && _hoveredLinkBrush is { } hover)
                     {
-                        foreach (var rect in GetCodeRangeRects(layout, charOffset, _hoveredLink.Text?.Length ?? 0))
+                        foreach (var rect in GetWordRects(tb, charOffset, _hoveredLink.Text?.Length ?? 0))
                             context.DrawRectangle(hover, null, rect.Inflate(new Thickness(3, 0)), CodeCornerRadius, CodeCornerRadius);
                     }
 
@@ -4987,10 +5186,19 @@ public partial class StrataMarkdown : ContentControl
             return new Rect(textBounds.X + 1, center - height / 2, Math.Max(0, textBounds.Width - 2), height);
         }
 
-        private static IEnumerable<Rect> GetCodeRangeRects(TextLayout layout, int start, int length)
+        /// <summary>The boxes behind a range of words, line by line. A tall formula doesn't stretch them.</summary>
+        private static IEnumerable<Rect> GetWordRects(SelectableTextBlock textBlock, int start, int length)
         {
-            foreach (var (rect, _) in GetRangeBoxes(layout, start, length))
-                yield return rect;
+            var typeface = new Typeface(textBlock.FontFamily, textBlock.FontStyle, textBlock.FontWeight);
+            var text = new TextMetrics(typeface.GlyphTypeface, textBlock.FontSize);
+            var (above, below) = TextLineAround(text, textBlock.LineHeight);
+            var isStretched = HasTallFormula(textBlock.Inlines!);
+            foreach (var (rect, baseline) in GetRangeBoxes(textBlock.TextLayout, start, length))
+            {
+                yield return isStretched && rect.Height > above + below
+                    ? new Rect(rect.X, baseline - above, rect.Width, above + below)
+                    : rect;
+            }
         }
 
         /// <summary>The boxes a range of text occupies, line by line, each with its line's baseline.</summary>

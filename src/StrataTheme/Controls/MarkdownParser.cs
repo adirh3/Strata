@@ -26,6 +26,8 @@ public enum MdBlockKind
     Interactive,
     /// <summary>A footnote definition (<c>[^id]: text</c>): its id in <see cref="MdBlock.Language"/>, its text in <see cref="MdBlock.Content"/>.</summary>
     Footnote,
+    /// <summary>A display-mode LaTeX math block (<c>$$...$$</c>, <c>\[...\]</c>, or <c>```math</c>).</summary>
+    Math,
 }
 
 /// <summary>
@@ -80,7 +82,8 @@ public sealed class MarkdownParser
 
     /// <summary>
     /// Incrementally parses appended markdown. Reuses previously parsed blocks for the
-    /// unchanged prefix and only re-parses from the last block's start position onward.
+    /// unchanged prefix and only re-parses from the last block's start position onward, or from
+    /// an earlier paragraph that the appended text may extend.
     /// </summary>
     public static List<MdBlock> ParseIncrementalAppend(
         string previousNormalized,
@@ -99,18 +102,20 @@ public sealed class MarkdownParser
         if (lastBlockStart < 0 || lastBlockStart > nextNormalized.Length)
             return Parse(nextNormalized);
 
+        var reusedCount = CountReusableBlocks(previousBlocks, nextNormalized);
         var merged = new List<MdBlock>(Math.Max(previousBlocks.Count + 8, 16));
-        for (var i = 0; i < previousBlocks.Count - 1; i++)
+        for (var i = 0; i < reusedCount; i++)
             merged.Add(previousBlocks[i]);
 
+        var resumeStart = previousBlocks[reusedCount].SourceStart;
         ParseCore(
-            nextNormalized.AsSpan(lastBlockStart),
+            nextNormalized.AsSpan(resumeStart),
             merged,
             new StringBuilder(),
             new StringBuilder(),
             new StringBuilder(),
             new List<string>(),
-            lastBlockStart);
+            resumeStart);
 
         return merged;
     }
@@ -157,21 +162,40 @@ public sealed class MarkdownParser
         var neededCapacity = Math.Max(previousBlocks.Count + 8, 16);
         if (target.Capacity < neededCapacity)
             target.Capacity = neededCapacity;
-        for (var i = 0; i < previousBlocks.Count - 1; i++)
+        var reusedCount = CountReusableBlocks(previousBlocks, nextNormalized);
+        for (var i = 0; i < reusedCount; i++)
             target.Add(previousBlocks[i]);
 
+        var resumeStart = previousBlocks[reusedCount].SourceStart;
         _paragraphBuffer.Clear();
         _codeBuffer.Clear();
         _blockquoteBuffer.Clear();
         _tableBuffer.Clear();
         ParseCore(
-            nextNormalized.AsSpan(lastBlockStart),
+            nextNormalized.AsSpan(resumeStart),
             target,
             _paragraphBuffer,
             _codeBuffer,
             _blockquoteBuffer,
             _tableBuffer,
-            lastBlockStart);
+            resumeStart);
+    }
+
+    /// <summary>
+    /// How many blocks an append leaves as they are: all those before the last one, except the
+    /// paragraph that it may join and everything from a formula that now runs into it.
+    /// </summary>
+    private static int CountReusableBlocks(IReadOnlyList<MdBlock> previousBlocks, string next)
+    {
+        var count = previousBlocks.Count - 1;
+        var formulaStart = MathDelimiterParser.FindFormulaRunningInto(next, previousBlocks[count].SourceStart);
+
+        // What looked like a rule, an image or a formula so far can turn out to be the paragraph's next line.
+        if (count > 0 && previousBlocks[count - 1].Kind == MdBlockKind.Paragraph)
+            count--;
+        while (formulaStart >= 0 && count > 0 && previousBlocks[count].SourceStart > formulaStart)
+            count--;
+        return count;
     }
 
     // ── Core parser ─────────────────────────────────────────────
@@ -190,12 +214,15 @@ public sealed class MarkdownParser
         blockquoteBuffer.Clear();
         tableBuffer.Clear();
         var inCodeBlock = false;
+        var codeFence = default(ReadOnlySpan<char>);
         var codeLanguage = string.Empty;
 
         var paragraphStart = -1;
         var codeStart = -1;
         var tableStart = -1;
         var blockquoteStart = -1;
+        var formulaPosition = 0; // How far the paragraph has been searched for formulas
+        var formulaEnd = 0;      // Where the last one running over several lines ends
 
         // Enumerate lines using span slicing — no Split allocation
         var remaining = source;
@@ -218,6 +245,7 @@ public sealed class MarkdownParser
                 remaining = ReadOnlySpan<char>.Empty;
             }
 
+            var localLineStart = localOffset;
             var absoluteLineStart = baseOffset + localOffset;
             localOffset += consumedLength;
 
@@ -226,9 +254,10 @@ public sealed class MarkdownParser
                 lineSpan = lineSpan[..^1];
 
             // Check for fenced code blocks — trim leading whitespace so indented fences
-            // (e.g. inside list items) are recognized
+            // (e.g. inside list items) are recognized. A shorter fence inside belongs to the code.
             var trimmedSpan = lineSpan.TrimStart();
-            if (trimmedSpan.Length >= 3 && trimmedSpan[0] == '`' && trimmedSpan[1] == '`' && trimmedSpan[2] == '`')
+            var fence = CodeFenceAt(lineSpan);
+            if (inCodeBlock ? fence.StartsWith(codeFence) : !fence.IsEmpty)
             {
                 FlushParagraphBlock(paragraphBuffer, blocks, paragraphStart, absoluteLineStart);
                 paragraphStart = -1;
@@ -240,7 +269,8 @@ public sealed class MarkdownParser
                 if (!inCodeBlock)
                 {
                     inCodeBlock = true;
-                    codeLanguage = trimmedSpan.Length > 3 ? trimmedSpan[3..].Trim().ToString() : string.Empty;
+                    codeFence = fence;
+                    codeLanguage = trimmedSpan[fence.Length..].Trim().ToString();
                     codeBuffer.Clear();
                     codeStart = absoluteLineStart;
                 }
@@ -269,6 +299,37 @@ public sealed class MarkdownParser
                 if (codeBuffer.Length > 0)
                     codeBuffer.Append('\n');
                 codeBuffer.Append(lineSpan);
+                continue;
+            }
+
+            // A formula started earlier in the paragraph: its lines may look like a list or a table.
+            if (localLineStart < formulaEnd)
+            {
+                paragraphBuffer.Append('\n').Append(lineSpan);
+                FindFormulas(source, localOffset, ref formulaPosition, ref formulaEnd);
+                continue;
+            }
+
+            // Display math blocks: $$...$$ or \[...\] (single-line or multi-line)
+            if (MathDelimiterParser.TryReadBlockMath(source, localLineStart,
+                    out var math, out var isBracketMath, out var isMathClosed, out var mathEnd))
+            {
+                FlushParagraphBlock(paragraphBuffer, blocks, paragraphStart, absoluteLineStart);
+                paragraphStart = -1;
+                FlushBlockquoteBlock(blockquoteBuffer, blocks, blockquoteStart);
+                blockquoteStart = -1;
+                FlushTableBlock(tableBuffer, blocks, tableStart);
+                tableStart = -1;
+                blocks.Add(new MdBlock
+                {
+                    Kind = MdBlockKind.Math,
+                    Content = math.ToString().Replace("\r", ""),
+                    Language = isBracketMath ? "\\[" : "$$",
+                    SourceStart = absoluteLineStart,
+                    IsClosed = isMathClosed,
+                });
+                localOffset = mathEnd;
+                remaining = source[mathEnd..];
                 continue;
             }
 
@@ -425,10 +486,14 @@ public sealed class MarkdownParser
             }
 
             if (paragraphStart < 0)
+            {
                 paragraphStart = absoluteLineStart;
+                formulaPosition = localLineStart;
+            }
             if (paragraphBuffer.Length > 0)
                 paragraphBuffer.Append('\n');
             paragraphBuffer.Append(lineSpan);
+            FindFormulas(source, localOffset, ref formulaPosition, ref formulaEnd);
         }
 
         var endOffset = baseOffset + source.Length;
@@ -454,6 +519,133 @@ public sealed class MarkdownParser
         FlushParagraphBlock(paragraphBuffer, blocks, paragraphStart, endOffset);
     }
 
+    /// <summary>
+    /// Searches a paragraph's line for formulas that end on a later one, and moves
+    /// <paramref name="position"/> past what it has read. Formulas between single dollar signs don't
+    /// hold lines together: over several lines, two prices are likelier.
+    /// </summary>
+    private static void FindFormulas(ReadOnlySpan<char> source, int lineEnd, ref int position, ref int formulaEnd)
+    {
+        while (position < lineEnd)
+        {
+            var next = source[position..lineEnd].IndexOfAny('`', '$', '\\');
+            if (next < 0)
+            {
+                position = lineEnd;
+                return;
+            }
+            position += next;
+
+            // Code and single dollar signs only pair up within the line: the other one may be in another block.
+            if (MathDelimiterParser.TryFindCodeOrMath(source[..lineEnd], position, out var end, out _))
+                position = end;
+            else if ((source[position] == '\\' || source[position..].StartsWith("$$")) &&
+                     MathDelimiterParser.TryFindInlineMath(source, position, out end, out _, out _))
+                position = formulaEnd = end;
+            else
+                position++;
+        }
+    }
+
+    // ── Inline helpers ──────────────────────────────────────────
+
+    /// <summary>
+    /// The code span that starts at a position. A run of backticks is closed by the next run of the same
+    /// length, so code between two backticks can hold single ones. Without such a run in the paragraph,
+    /// the first backtick pairs with the next one, and so does what is left of the run it pairs with.
+    /// </summary>
+    internal static bool TryMatchCodeSpan(ReadOnlySpan<char> text, int start, out int end, out ReadOnlySpan<char> code)
+    {
+        end = start;
+        code = default;
+        if (start >= text.Length || text[start] != '`')
+            return false;
+
+        var fence = BacktickRun(text, start);
+        var nextBacktick = fence > 1 ? start + 1 : -1;
+        var isRestOfRun = start > 0 && text[start - 1] == '`';
+        // The text of a quote still holds its code blocks, and those can have blank lines.
+        var isBlock = fence > 2 && StartsLine(text, start);
+        for (var position = start + fence; position < text.Length && !(isRestOfRun && nextBacktick >= 0);)
+        {
+            var next = text[position..].IndexOfAny('`', '\n');
+            if (next < 0)
+                break;
+
+            position += next;
+            if (text[position] == '\n')
+            {
+                position++;
+                if (!isBlock && text[position..NextLineStart(text, position)].IsWhiteSpace())
+                    break;
+                continue;
+            }
+
+            var run = BacktickRun(text, position);
+            if (run == fence)
+            {
+                code = text[(start + fence)..position];
+                end = position + run;
+
+                // The space that keeps the code's own backticks apart from the delimiters isn't part of it.
+                if (fence > 1 && code[0] == ' ' && code[^1] == ' ' && !code.IsWhiteSpace())
+                    code = code[1..^1];
+                return true;
+            }
+
+            if (nextBacktick < 0)
+                nextBacktick = position;
+            position += run;
+        }
+
+        if (nextBacktick < 0)
+            return false;
+        code = text[(start + 1)..nextBacktick];
+        end = nextBacktick + 1;
+        return true;
+    }
+
+    /// <summary>
+    /// The backticks or tildes that start a code fence on a line, or nothing. The code ends at the next
+    /// line that starts with as many of them. Tildes only count up to three spaces from the margin:
+    /// compilers and Python underline code with them, further in.
+    /// </summary>
+    internal static ReadOnlySpan<char> CodeFenceAt(ReadOnlySpan<char> line)
+    {
+        var trimmedLine = line.TrimStart();
+        if (trimmedLine.IsEmpty || trimmedLine[0] is not ('`' or '~'))
+            return default;
+        var indentation = line[..^trimmedLine.Length];
+        if (trimmedLine[0] == '~' && (indentation.Length > 3 || indentation.Contains('\t')))
+            return default;
+        var length = trimmedLine.IndexOfAnyExcept(trimmedLine[0]);
+        var fence = length < 0 ? trimmedLine : trimmedLine[..length];
+        return fence.Length < 3 ? default : fence;
+    }
+
+    /// <summary>Whether a backslash before this character only keeps it from being read as markdown.</summary>
+    internal static bool IsEscapable(char character) =>
+        character is '`' or '*' or '_' or '[' or ']' or '<' or '>' or '#' or '~' or '$';
+
+    private static int BacktickRun(ReadOnlySpan<char> text, int start)
+    {
+        var length = text[start..].IndexOfAnyExcept('`');
+        return length < 0 ? text.Length - start : length;
+    }
+
+    private static bool StartsLine(ReadOnlySpan<char> text, int position)
+    {
+        var before = text[..position].TrimEnd(" \t");
+        return before.IsEmpty || before[^1] == '\n';
+    }
+
+    /// <summary>Where the line after a position starts, or the text's length.</summary>
+    internal static int NextLineStart(ReadOnlySpan<char> text, int position)
+    {
+        var lineBreak = text[position..].IndexOf('\n');
+        return lineBreak < 0 ? text.Length : position + lineBreak + 1;
+    }
+
     // ── Block detection helpers ─────────────────────────────────
 
     /// <summary>A footnote definition line, <c>[^id]: text</c>, indented at most three spaces as GitHub writes them.</summary>
@@ -475,14 +667,14 @@ public sealed class MarkdownParser
         return true;
     }
 
-    /// <summary>A footnote's id: a short name without spaces or brackets, such as <c>1</c> or <c>note</c>.</summary>
+    /// <summary>A footnote's id: a short name without spaces, brackets or escapes, such as <c>1</c> or <c>note</c>.</summary>
     internal static bool IsFootnoteId(ReadOnlySpan<char> id)
     {
         if (id.Length is 0 or > 32)
             return false;
         foreach (var c in id)
         {
-            if (char.IsWhiteSpace(c) || c is '[' or ']' or '^')
+            if (char.IsWhiteSpace(c) || c is '[' or ']' or '^' or '\\')
                 return false;
         }
         return true;
@@ -492,6 +684,7 @@ public sealed class MarkdownParser
     {
         if (language.Equals("chart", StringComparison.OrdinalIgnoreCase)) return MdBlockKind.Chart;
         if (language.Equals("mermaid", StringComparison.OrdinalIgnoreCase)) return MdBlockKind.Mermaid;
+        if (language.Equals("math", StringComparison.OrdinalIgnoreCase)) return MdBlockKind.Math;
         if (language.Equals("confidence", StringComparison.OrdinalIgnoreCase)) return MdBlockKind.Confidence;
         if (language.Equals("comparison", StringComparison.OrdinalIgnoreCase)) return MdBlockKind.Comparison;
         if (language.Equals("card", StringComparison.OrdinalIgnoreCase)) return MdBlockKind.Card;
@@ -800,43 +993,98 @@ public sealed class MarkdownParser
         }
 
         var cells = new List<string>();
-        var cell = new StringBuilder();
-        var inCode = false;
+        var cellStart = 0;
         for (var index = 0; index < trimmed.Length; index++)
         {
-            var character = trimmed[index];
-            if (character == '\\' && index + 1 < trimmed.Length)
+            if (trimmed[index] == '\\')
             {
-                var next = trimmed[index + 1];
-                if (next == '|' || next == '\\' && !inCode)
-                {
-                    cell.Append(next);
-                    index++;
-                    continue;
-                }
-                if (next == '\\')
-                {
-                    cell.Append('\\').Append('\\');
-                    index++;
-                    continue;
-                }
+                index++;
             }
-            if (character == '|')
+            else if (trimmed[index] == '|')
             {
-                cells.Add(cell.ToString());
-                cell.Clear();
-                inCode = false;
-            }
-            else
-            {
-                if (character == '`' && (inCode || index == 0 || trimmed[index - 1] != '\\'))
-                    inCode = !inCode;
-                cell.Append(character);
+                cells.Add(UnescapeTableCell(trimmed.AsSpan(cellStart..index)));
+                cellStart = index + 1;
             }
         }
-        if (cell.Length > 0 || trimmed.Length == 0 || trimmed[^1] != '|')
-            cells.Add(cell.ToString());
+        if (cellStart < trimmed.Length)
+            cells.Add(UnescapeTableCell(trimmed.AsSpan(cellStart)));
         return cells.ToArray();
+    }
+
+    /// <summary>
+    /// Takes the backslash off an escaped pipe, and off an escaped backslash in words. Code is literal, and in a
+    /// formula two backslashes start a new row.
+    /// </summary>
+    private static string UnescapeTableCell(ReadOnlySpan<char> cell)
+    {
+        var words = UnescapeTableCell(cell, words: null);
+        return MathDelimiterParser.ContainsMath(words) ? UnescapeTableCell(cell, words) : words;
+    }
+
+    /// <param name="cell">The cell as it's written.</param>
+    /// <param name="words">The cell read as if it held no formula, to find those it does hold.</param>
+    private static string UnescapeTableCell(ReadOnlySpan<char> cell, string? words)
+    {
+        var result = new StringBuilder(cell.Length);
+        var inCode = false;
+        var formulaEnd = 0;
+        var keptInFormulas = 0;
+        for (var index = 0; index < cell.Length; index++)
+        {
+            var character = cell[index];
+            if ((index == 0 || cell[index - 1] != '\\') && StartsWithSharePath(cell[index..]))
+            {
+                result.Append(@"\\");
+                index++;
+                continue;
+            }
+
+            // Escaped dollar signs, "\\$x\\$", only look like a formula until they're unescaped.
+            if (words is not null && !inCode && index >= formulaEnd &&
+                MathDelimiterParser.TryFindInlineMath(cell, index, out var end, out _, out _) &&
+                MathDelimiterParser.TryFindInlineMath(words, result.Length - keptInFormulas, out _, out _, out _))
+            {
+                formulaEnd = end;
+            }
+
+            if (character == '\\' && index + 1 < cell.Length && cell[index + 1] is '|' or '\\')
+            {
+                index++;
+                if (cell[index] == '\\' && (inCode || index < formulaEnd))
+                {
+                    result.Append('\\');
+                    if (!inCode)
+                        keptInFormulas++;
+                }
+                result.Append(cell[index]);
+                continue;
+            }
+
+            if (character == '`' && (inCode || index == 0 || cell[index - 1] != '\\'))
+                inCode = !inCode;
+            result.Append(character);
+        }
+        return result.ToString();
+    }
+
+    /// <summary>
+    /// Whether this is a Windows network path with a dollar sign, <c>\\server\c$\logs</c>, without any escaping.
+    /// With one backslash less it would look like a command: <c>\server\c$</c> as in <c>$\alpha\beta$</c>.
+    /// </summary>
+    private static bool StartsWithSharePath(ReadOnlySpan<char> text)
+    {
+        if (!text.StartsWith(@"\\"))
+            return false;
+
+        for (var position = 2; position < text.Length; position++)
+        {
+            if (text[position] == '\\' && text[position - 1] == '\\')
+                return false;
+            if (text[position] == '$' && MathDelimiterParser.EndsNetworkName(text, position))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>Trims each cell string in-place, avoiding LINQ Select/ToArray allocation.</summary>

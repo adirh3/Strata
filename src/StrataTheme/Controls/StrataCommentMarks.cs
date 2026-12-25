@@ -184,11 +184,11 @@ internal sealed class StrataCommentMarks
 
     private List<Span> Locate(IReadOnlyList<StrataCommentHighlight> highlights)
     {
-        var blocks = StrataTextSelection.TextBlocksIn(_host);
+        var content = StrataTextSelection.TextAndFormulasIn(_host);
         var spans = new List<Span>();
         foreach (var highlight in highlights)
         {
-            foreach (var found in StrataExcerptLocator.Locate(blocks, highlight.Quote))
+            foreach (var found in StrataExcerptLocator.Locate(content, highlight.Quote))
                 spans.Add(new Span(highlight, found.Block, found.Start, found.End, found.Block.Text, found.Block.Inlines));
         }
 
