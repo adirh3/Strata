@@ -1024,7 +1024,7 @@ public sealed class MarkdownParser
         for (var index = 0; index < cell.Length; index++)
         {
             var character = cell[index];
-            if (!inCode && (index == 0 || cell[index - 1] != '\\') && StartsWithSharePath(cell[index..]))
+            if ((index == 0 || cell[index - 1] != '\\') && StartsWithSharePath(cell[index..]))
             {
                 result.Append(@"\\");
                 index++;
@@ -1068,7 +1068,7 @@ public sealed class MarkdownParser
         if (!text.StartsWith(@"\\"))
             return false;
 
-        for (var position = 2; position < text.Length && !char.IsWhiteSpace(text[position]); position++)
+        for (var position = 2; position < text.Length; position++)
         {
             if (text[position] == '\\' && text[position - 1] == '\\')
                 return false;

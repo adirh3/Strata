@@ -504,7 +504,7 @@ public static class MathDelimiterParser
     /// <summary>Whether a quotation mark comes before what it quotes. A prime comes after its letter: <c>f'(x)</c>.</summary>
     private static bool OpensQuote(ReadOnlySpan<char> content, int index) =>
         content[index] == '“' ||
-        content[index] != '”' && index > 0 &&
+        index > 0 &&
         (char.IsWhiteSpace(content[index - 1]) || content[index - 1] is '(' or '[' or '=' or ',' or ':' or '+' or '.' or '>');
 
     /// <summary>Whether a <c>^</c> has no base but is followed by a set of characters, as in <c>^[a-z]</c> or <c>^\d</c>.</summary>
