@@ -25,22 +25,21 @@ public static class MathDelimiterParser
         Operator = 2,
         Letter = 4,
         Digit = 8,
-        Whitespace = 16,
         /// <summary>Two letters or more in a row.</summary>
-        Word = 32,
+        Word = 16,
         /// <summary>Three letters or more in a row.</summary>
-        LongWord = 64,
+        LongWord = 32,
         /// <summary>Two words next to each other, at least one of them long.</summary>
-        Phrase = 128,
-        OpenParenthesis = 256,
+        Phrase = 64,
+        OpenParenthesis = 128,
         /// <summary>The last quotation mark opens a quote: the delimiter is what's quoted.</summary>
-        OpenQuote = 512,
+        OpenQuote = 256,
         /// <summary>What only regular expressions have: <c>\.</c>, or <c>^[a-z]</c> and <c>^\d</c> without a base.</summary>
-        Pattern = 1024,
+        Pattern = 512,
         /// <summary>
         /// A Chinese, Japanese or Korean word outside parentheses. One that ends a name isn't: <c>x轴</c>.
         /// </summary>
-        EastAsianWord = 2048,
+        EastAsianWord = 1024,
     }
 
     /// <summary>
@@ -167,8 +166,7 @@ public static class MathDelimiterParser
         if (inner.IsWhiteSpace() || !opensAlone && (hasBlankLine || close < 0) || hasBlankLine && close < 0)
             return false;
         if (opener == Opener.Bracket && IsBracketedText(inner) ||
-            IsProse(opensAlone ? inner.Trim() : inner.TrimEnd(), opener == Opener.Bracket,
-                isStandalone: close >= 0 && !hasBlankLine))
+            IsProse(inner.Trim(), opener == Opener.Bracket, isStandalone: close >= 0 && !hasBlankLine))
         {
             return false;
         }
@@ -240,7 +238,7 @@ public static class MathDelimiterParser
         var isMath = opener is Opener.Dollar or Opener.DoubleDollar
             ? IsDollarMath(inner, text[(close + delimiterLength)..], opener == Opener.Dollar,
                 followsText: position > 0 && char.IsAsciiLetterOrDigit(text[position - 1]))
-            : !(opener == Opener.Bracket && IsBracketedText(inner)) && !IsProse(inner, isBracket: true, isStandalone: true);
+            : !(opener == Opener.Bracket && IsBracketedText(inner)) && !IsProse(inner.Trim(), isBracket: true, isStandalone: true);
         if (!isMath)
             return false;
 
@@ -298,7 +296,8 @@ public static class MathDelimiterParser
             return false;
 
         var next = after.IsEmpty ? '\0' : after[0];
-        if (char.IsAsciiDigit(next) || next is '{' or '@' or '#' || next == '(' && content[0] == '(' ||
+        if (char.IsAsciiDigit(next) || next is '{' or '@' or '#' ||
+            next == '(' && content[0] == '(' && !content.Contains('^') ||
             next == '.' && after.Length > 1 && char.IsAsciiDigit(after[1]))
         {
             return false;
@@ -333,7 +332,7 @@ public static class MathDelimiterParser
         // Names keep their underscores, so one doesn't make a formula of "$MY_VAR$OTHER". Nor does an equals sign
         // between two of them: "df$total = df$price", "$n = [int]$env:N".
         if ((char.IsAsciiLetter(next) || next is '_' or '(') &&
-            (!CanEndTerm(content) || hasWord && content.IndexOfAny("\\^{}") < 0 &&
+            (!CanEndTerm(content.TrimEnd()) || hasWord && content.IndexOfAny("\\^{}") < 0 &&
              (!content.Contains('=') || followsText || EndsWithCast(content))))
         {
             return false;
@@ -458,16 +457,34 @@ public static class MathDelimiterParser
             return true;
         }
 
+        // Spaces that only come after commas separate names or numbers: "dp(i, j)", "[left, right]", "1, 2, 3".
+        if (IsList(content))
+            return false;
+
         var traits = Describe(content);
         var hasSyntax = traits.HasFlag(Traits.Syntax);
         var hasOperator = traits.HasFlag(Traits.Operator);
         if (traits.HasFlag(Traits.Phrase))
             return !hasSyntax || !isBracket && !isStandalone;
-        if (isBracket || hasSyntax || !traits.HasFlag(Traits.Whitespace))
+        if (isBracket || hasSyntax)
             return false;
         if (!traits.HasFlag(Traits.Letter))
             return !traits.HasFlag(Traits.Digit) || !hasOperator && char.IsAsciiDigit(content.TrimStart()[0]);
         return traits.HasFlag(Traits.Word) && !hasOperator || traits.HasFlag(Traits.LongWord) && !isStandalone;
+    }
+
+    private static bool IsList(ReadOnlySpan<char> content)
+    {
+        var last = ' ';
+        foreach (var character in content)
+        {
+            if (!char.IsWhiteSpace(character))
+                last = character;
+            else if (last is not (',' or ';'))
+                return false;
+        }
+
+        return true;
     }
 
     private static Traits Describe(ReadOnlySpan<char> content)
@@ -481,7 +498,6 @@ public static class MathDelimiterParser
             var character = content[index];
             if (char.IsWhiteSpace(character))
             {
-                traits |= Traits.Whitespace;
                 isSpaced = true;
                 continue;
             }

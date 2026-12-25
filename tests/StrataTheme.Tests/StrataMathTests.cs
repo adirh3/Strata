@@ -451,6 +451,7 @@ public class StrataMathUnitTests
     // Words between price signs stay words, formulas may spell their terms out.
     [InlineData("$$ Great deal $$", "Paragraph($$ Great deal $$)")]
     [InlineData("$$ · Thai · $$", "Paragraph($$ · Thai · $$)")]
+    [InlineData("$$ 0, 1, 1, 2, ... $$", "Math(0, 1, 1, 2, ...)")]
     [InlineData("$$\n\nRegular paragraph\n\n$$", "Paragraph($$) Paragraph(Regular paragraph) Paragraph($$)")]
     [InlineData("\\[See the next section\\]", "Paragraph(\\[See the next section\\])")]
     [InlineData("$$ Net Income = Revenue - Expenses $$", "Math(Net Income = Revenue - Expenses)")]
@@ -706,6 +707,7 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData("$net income$ and \\(see section two\\)", "")]
     [InlineData(@"$\$5 million$, \(\# of items\), \(price \$5 per unit\), $\$5$, $\#S$ and $x\_1$", @"\$5 | \#S | x\_1")]
     [InlineData("$O(n log n)$", "")]
+    [InlineData("$net income (a, b)$, $cost(five each)$, $due(now), or later$ and \\(see (now), or later\\)", "")]
     // Chinese, Japanese and Korean have no spaces around the signs
     [InlineData("100$和200$的区别, 100$と200$の違い, 100$와 200$의 차이, $和$.fn的区别", "")]
     [InlineData("$，$。$、$；$：$？$！$）$】$》$」$, $由+变-，则$由+变-。则$由+变-、则$由+变-；则$由+变-：则$", "")]
@@ -728,12 +730,17 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData(@"$f'(x)$, $y'' + y' = 0$, $f^{'}$, $x^\star$, 25 $^\circ$C, $f^[n]$, $a ^\dagger$ and Li$^[1]$", @"f'(x) | y'' + y' = 0 | f^{'} | x^\star | ^\circ | f^[n] | a ^\dagger | ^[1]")]
     [InlineData(@"$:=$, $* \to X$, $*$-algebra, $\text{is ""x"" or ""y}$ and $50\%$", @":= | * \to X | * | \text{is ""x"" or ""y} | 50\%")]
     [InlineData(@"As $f\,'(x)$, $f(x_0)$, $a ^n$, $\beta ^n$ and $sin ^2 x$", @"f\,'(x) | f(x_0) | a ^n | \beta ^n | sin ^2 x")]
+    [InlineData(@"$$ \frac{a}{b} $$where $(x+1)^n$(for $n>0$) and $(\cos x)^n$($n>1$)", @"\frac{a}{b} | (x+1)^n | n>0 | (\cos x)^n | n>1")]
+    // Names and numbers separated by commas
+    [InlineData("Is $dp(i, j)$ or $T(root; u)$ in $(now, rem)$ or $[left, right)$?", "dp(i, j) | T(root; u) | (now, rem) | [left, right)")]
+    [InlineData(@"For $low, high$ in $1, 2, 3$, $$dist(src, dst)$$ is \( dist(dst, src) \).", "low, high | 1, 2, 3 | dist(src, dst) | dist(dst, src)")]
     [InlineData("$x=1,$则", "x=1,")]
     [InlineData("With $p$ $<0.05$ or $.5x$, and $w = \"ab\"$", "p | <0.05 | .5x | w = \"ab\"")]
     [InlineData(@"\$$x$", "x")]
     [InlineData(@"$a \\\alpha\beta$, $x\\y\\z$, $x\\\\y\\$ and $0^-$", @"a \\\alpha\beta | x\\y\\z | x\\\\y\\ | 0^-")]
     // Formulas without LaTeX syntax
     [InlineData("$2x - 1$, $2 x$, $3 × 4$, $10 - 5$, $𝑥 + 𝑦$", "2x - 1 | 2 x | 3 × 4 | 10 - 5 | 𝑥 + 𝑦")]
+    [InlineData(@"Over \(dx dy\), \(1 000\) times", "dx dy | 1 000")]
     [InlineData("$[0, 1)$, $(0, 1]$, $]0, 1[$", "[0, 1) | (0, 1] | ]0, 1[")]
     [InlineData("Then $$ad - bc$$, $$ab$$ and $$nRT / V$$.", "ad - bc | ab | nRT / V")]
     [InlineData(@"So $$a \$$ b$$ and $$\text{if $x$}$$.", @"a \$$ b | \text{if $x$}")]
