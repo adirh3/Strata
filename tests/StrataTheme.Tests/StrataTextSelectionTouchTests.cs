@@ -628,8 +628,9 @@ public sealed class StrataTextSelectionTouchTests(AvaloniaFixture fixture)
         await fixture.Dispatch(async () =>
         {
             const string source = "$$a$$\n\nResult\n\n$$x^2$$";
+            var question = new StrataMarkdown { Markdown = "$$z$$", IsInline = true };
             var markdown = new StrataMarkdown { Markdown = source, IsInline = true, StreamingRebuildThrottleMs = 0 };
-            var host = new Border { Margin = new Thickness(16), Child = markdown };
+            var host = new StackPanel { Margin = new Thickness(16), Children = { question, markdown } };
             StrataTextSelection.SetIsSelectionScope(host, true);
             StrataTextSelection.SetIsLongPressSelectionEnabled(host, true);
             var window = ShowWindow(host);
