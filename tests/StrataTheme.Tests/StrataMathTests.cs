@@ -845,6 +845,7 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData("Use `$x_1$` here")]
     [InlineData("Use `` $x_1$ `` or $y_1$ here")]
     [InlineData(@"Match ""\\[(.*?)\\]"" or ""\\[a=b\\]"", then a \\[6pt] b \\[\baselineskip] c \\[x=1]")]
+    [InlineData(@"Match [a\](b) or set PS1='\[\e[96m\](\D{%j})\[\e[0m\]'")]
     public async Task TypedText_CopiedAsMarkdown_ReadsBackAsItWasTyped(string text)
     {
         await fixture.Dispatch(() =>

@@ -339,6 +339,7 @@ internal static partial class MarkdownClipboardFormatter
 
     private static void AppendInlineHtml(StringBuilder builder, string text)
     {
+        Dictionary<int, int>? labels = null;
         var index = 0;
         while (index < text.Length)
         {
@@ -379,9 +380,9 @@ internal static partial class MarkdownClipboardFormatter
                 continue;
             }
 
-            if (text[index] == '!' && TryAppendLink(builder, text, ref index, isImage: true))
+            if (text[index] == '!' && TryAppendLink(builder, text, ref index, isImage: true, ref labels))
                 continue;
-            if (text[index] == '[' && TryAppendLink(builder, text, ref index, isImage: false))
+            if (text[index] == '[' && TryAppendLink(builder, text, ref index, isImage: false, ref labels))
                 continue;
             if (TryAppendDelimited(builder, text, ref index, "***", "<strong><em>", "</em></strong>"))
                 continue;
@@ -426,14 +427,19 @@ internal static partial class MarkdownClipboardFormatter
         return true;
     }
 
-    private static bool TryAppendLink(StringBuilder builder, string text, ref int index, bool isImage)
+    private static bool TryAppendLink(
+        StringBuilder builder,
+        string text,
+        ref int index,
+        bool isImage,
+        ref Dictionary<int, int>? labels)
     {
         var labelStart = index + (isImage ? 2 : 1);
         if (isImage && (index + 1 >= text.Length || text[index + 1] != '['))
             return false;
 
-        var bracketClose = FindLabelEnd(text, labelStart);
-        if (bracketClose < 0 || bracketClose + 1 >= text.Length || text[bracketClose + 1] != '(')
+        labels ??= FindLabels(text);
+        if (!labels.TryGetValue(labelStart, out var bracketClose))
             return false;
 
         var targetStart = bracketClose + 2;
@@ -488,27 +494,32 @@ internal static partial class MarkdownClipboardFormatter
     private static void AppendLabelHtml(StringBuilder builder, string label) =>
         AppendInlineHtml(builder, Regex.Replace(label, @"(?<!\\)\\\[", "["));
 
-    /// <summary>The bracket that closes a label, or -1: not one that is escaped, in code or closing another.</summary>
-    private static int FindLabelEnd(string text, int labelStart)
+    /// <summary>
+    /// Where the labels of links and images start and end. Brackets are paired once for the whole text, which can
+    /// be a log that opens thousands of them. Those that are escaped or in code don't count, and a link holds images
+    /// but no other link.
+    /// </summary>
+    private static Dictionary<int, int> FindLabels(string text)
     {
-        var depth = 0;
-        for (var index = labelStart; index < text.Length; index++)
+        var labels = new Dictionary<int, int>();
+        var starts = new Stack<int>();
+        for (var index = 0; index < text.Length; index++)
         {
             if (MarkdownParser.TryMatchCodeSpan(text, index, out var codeEnd, out _))
                 index = codeEnd - 1;
-            else if (text[index] == '\\')
+            else if (text[index] == '\\' && index + 1 < text.Length && MarkdownParser.IsEscapable(text[index + 1]))
                 index++;
             else if (text[index] == '[')
-                depth++;
-            else if (text[index] == ']')
+                starts.Push(index + 1);
+            else if (text[index] == ']' && starts.TryPop(out var start) && text.AsSpan(index + 1).StartsWith("("))
             {
-                if (depth == 0)
-                    return index;
-                depth--;
+                labels[start] = index;
+                if (start < 2 || text[start - 2] != '!')
+                    starts.Clear();
             }
         }
 
-        return -1;
+        return labels;
     }
 
     private static int FindClosingParenthesis(string text, int targetStart)
