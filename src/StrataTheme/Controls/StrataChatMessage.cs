@@ -24,7 +24,8 @@ using StrataTheme.Animation;
 namespace StrataTheme.Controls;
 
 // Position the toolbar before Avalonia attaches and styles the template. Moving it
-// afterwards makes every assistant answer style its entire action subtree twice.
+// afterwards makes every assistant answer style its entire action subtree twice, and
+// a menu button its host never shows would be styled just to stay hidden.
 internal sealed class MessageLayoutTemplate : IControlTemplate
 {
     [Avalonia.Metadata.Content]
@@ -33,9 +34,15 @@ internal sealed class MessageLayoutTemplate : IControlTemplate
     public TemplateResult<Control>? Build(TemplatedControl control)
     {
         var result = Layout.Build(control);
-        if (result?.NameScope is { } scope && control is StrataChatMessage { Role: StrataChatRole.Assistant }
+        if (result?.NameScope is not { } scope || control is not StrataChatMessage message)
+            return result;
+
+        if (!message.HasContextMenu && scope.Find<Button>("PART_MoreButton") is { Parent: Panel buttons } more)
+            buttons.Children.Remove(more);
+        if (message.Role == StrataChatRole.Assistant
             && scope.Find<Border>("PART_ActionLayer") is { Parent: Panel row } actions
-            && scope.Find<WrapPanel>("PART_HeaderRow") is { } footer)
+            && scope.Find<WrapPanel>("PART_HeaderRow") is { } footer
+            && !ReferenceEquals(row, footer))
         {
             row.Children.Remove(actions);
             footer.Children.Insert(0, actions);
@@ -427,7 +434,8 @@ public partial class StrataChatMessage : TemplatedControl
 
     /// <summary>
     /// The message's own menu, opened by a right-click, a long press or More. A host that answers those itself (a phone,
-    /// where a long press selects text) turns it off, and the message then builds none. On by default.
+    /// where a long press selects text) turns it off before the message is shown, which then builds neither the menu nor
+    /// More. On by default.
     /// </summary>
     public static readonly StyledProperty<bool> HasContextMenuProperty =
         AvaloniaProperty.Register<StrataChatMessage, bool>(nameof(HasContextMenu), true);
@@ -549,6 +557,8 @@ public partial class StrataChatMessage : TemplatedControl
         // handled events too: tunnel on press to dismiss, bubble on release once the selection is final.
         AddHandler(PointerPressedEvent, OnSelectionPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, OnSelectionPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+        // A default never changes, so nothing would tell of it until the template is applied, which then styles its parts twice.
+        UpdateAllPseudoClasses();
     }
 
     public event EventHandler<StrataCopyRequestedEventArgs>? CopyRequested

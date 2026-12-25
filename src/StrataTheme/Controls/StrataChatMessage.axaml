@@ -643,7 +643,8 @@
         <Setter Property="Role" Value="Assistant" />
         <Setter Property="UseInlineEdit" Value="False" />
         <Setter Property="Template">
-          <ControlTemplate>
+          <controls:MessageLayoutTemplate>
+          <ControlTemplate TargetType="controls:StrataChatMessage">
             <StackPanel Name="PART_Root" Background="Transparent">
               <Border Name="PART_Bubble" Background="Transparent" RenderTransformOrigin="0.5,0.5" RenderTransform="scale(1)">
                 <Border.Transitions>
@@ -678,14 +679,6 @@
                             IsVisible="False" ToolTip.Tip="{TemplateBinding ShareLabel}" AutomationProperties.Name="{TemplateBinding ShareLabel}">
                       <Path Classes="strata-message-icon" Data="{DynamicResource Icon.MessageShare}" />
                     </Button>
-                    <Button Name="PART_EditButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
-                            ToolTip.Tip="{controls:InteractiveLabel edit}" AutomationProperties.Name="{controls:InteractiveLabel edit}">
-                      <Path Classes="strata-message-icon" Data="{DynamicResource Icon.MessageEdit}" />
-                    </Button>
-                    <Button Name="PART_RegenerateButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
-                            ToolTip.Tip="{controls:InteractiveLabel retry}" AutomationProperties.Name="{controls:InteractiveLabel retry}">
-                      <Path Classes="strata-message-icon" Data="{DynamicResource Icon.MessageRetry}" />
-                    </Button>
                     <Button Name="PART_MoreButton" Theme="{StaticResource StrataMessageActionButton}" Classes="subtle strata-message-action"
                             ToolTip.Tip="{TemplateBinding MoreActionsLabel}" AutomationProperties.Name="{TemplateBinding MoreActionsLabel}">
                       <Path Classes="strata-message-icon" Data="{DynamicResource Icon.MessageMore}" />
@@ -713,6 +706,7 @@
               </Border>
             </StackPanel>
           </ControlTemplate>
+          </controls:MessageLayoutTemplate>
         </Setter>
       </ControlTheme>
 

@@ -198,6 +198,43 @@ public class StrataChatMessageTests
         });
     }
 
+    [Fact]
+    public async Task AnAnswerBuildsOnlyTheActionsItsHostHas()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var window = new Window { Width = 400, Height = 300 };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
+            {
+                Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
+            });
+            try
+            {
+                window.Show();
+                var theme = Assert.IsType<Avalonia.Styling.ControlTheme>(window.FindResource("StrataChatMessage.Answer"));
+                StrataChatMessage Answer(bool hasMenu) => new() { Theme = theme, HasContextMenu = hasMenu, Content = new TextBlock { Text = "An answer." } };
+                var desktop = Answer(hasMenu: true);
+                var phone = Answer(hasMenu: false);
+                window.Content = new StackPanel { Children = { desktop, phone } };
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                string[] Actions(StrataChatMessage message) =>
+                    message.GetVisualDescendants().OfType<Button>().Select(button => button.Name!).ToArray();
+                Assert.Equal(["PART_CopyButton", "PART_ReplyButton", "PART_ShareButton", "PART_MoreButton"], Actions(desktop));
+                Assert.Equal(["PART_CopyButton", "PART_ReplyButton", "PART_ShareButton"], Actions(phone));
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public async Task ItsDefaultStatesAreKnownBeforeItsPartsAreStyled()
+    {
+        await _fixture.Dispatch(() =>
+            Assert.Superset(new HashSet<string> { ":assistant", ":editable" }, new StrataChatMessage().Classes.ToHashSet()));
+    }
+
     [Theory]
     [InlineData("הרץ dotnet run --project SomeVeryLongProjectName", FlowDirection.RightToLeft)]
     [InlineData("Run שלום עולם בדיקה ארוכה בעברית", FlowDirection.LeftToRight)]

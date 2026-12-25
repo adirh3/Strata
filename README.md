@@ -358,7 +358,8 @@ branching (`CanFork`). Copy briefly shows a confirmation checkmark.
 For a fixed-role desktop transcript that edits in its composer, use the
 `StrataChatMessage.Prompt` (compact user metadata) and `StrataChatMessage.Answer` themes.
 They inherit the same bubble and action states, without creating the inline editor or
-both label and icon variants in every row. Use the default theme for changing roles,
+both label and icon variants in every row. An answer there has Copy, Reply, Share and the
+overflow menu; editing and retrying belong to the prompt it answers. Use the default theme for changing roles,
 inline editing or status footers. `StrataChatMessage.Hosted` is for hosts that supply
 their own actions as well as their own editor.
 
