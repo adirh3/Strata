@@ -64,10 +64,11 @@ public static class SlideFadeEntrance
     /// The host must own its opacity and transform. Hiding, detaching or replaying cancels the motion.
     /// A <paramref name="fromScale"/> below 1 also grows the host into place from
     /// <paramref name="scaleOrigin"/> (relative to its bounds; its bottom centre by default).
+    /// An <paramref name="offsetX"/> brings it in from the side, as a page that follows another.
     /// </summary>
     public static void PlayComposited(
         Control host, double offsetY = 12, TimeSpan? duration = null, TimeSpan? delay = null,
-        double fromScale = 1, Point? scaleOrigin = null)
+        double fromScale = 1, Point? scaleOrigin = null, double offsetX = 0)
     {
         StopComposited(host);
         if (!host.IsAttachedToVisualTree() || !host.IsEffectivelyVisible)
@@ -75,7 +76,10 @@ public static class SlideFadeEntrance
 
         var entrance = new CompositedMotion(
             host, offsetY, duration ?? TimeSpan.FromMilliseconds(260), delay ?? TimeSpan.Zero,
-            fromScale, scaleOrigin ?? new Point(0.5, 1));
+            fromScale, scaleOrigin ?? new Point(0.5, 1))
+        {
+            OffsetX = offsetX
+        };
         CompositedMotions.Add(host, entrance);
         entrance.Queue();
     }
@@ -149,6 +153,8 @@ public static class SlideFadeEntrance
             host.DetachedFromVisualTree += OnDetached;
         }
 
+        public double OffsetX { get; init; }
+
         /// <summary>The host goes away instead of coming in.</summary>
         public bool Leaves { get; init; }
         public bool Fades { get; init; } = true;
@@ -198,7 +204,7 @@ public static class SlideFadeEntrance
             rise.DelayTime = _delay;
             rise.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
             rise.StopBehavior = AnimationStopBehavior.SetToFinalValue;
-            var away = new Vector3D(0, _offsetY, 0);
+            var away = new Vector3D(OffsetX, _offsetY, 0);
             rise.InsertKeyFrame(0f, Leaves ? default : away, easing);
             rise.InsertKeyFrame(1f, Leaves ? away : default, easing);
 
