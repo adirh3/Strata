@@ -786,8 +786,9 @@ message is sent is left out of it. The new-line key is the Enter that doesn't se
 Set it only for an unfocused, empty draft, then clear it on input focus or when draft content
 is present. The layout smoothly unfolds from one row into an editor above the secondary tools;
 it does not clip or replace the editor. `LeadingContent` supplies a persistent leading action
-such as attachment, alongside the always-available Send/Stop action. Existing `ToolbarContent`
-remains the secondary tools area. Selected context and attachments stay visible in either state.
+such as attachment, alongside the always-available Send/Stop action, which is the desktop's button
+in every state: a 38 px disc in a 48 px target. Existing `ToolbarContent` remains the secondary
+tools area. Selected context and attachments stay visible in either state.
 Mobile context chips use one horizontally scrollable row so extra skills do not crowd the editor.
 Keep multiline drafts expanded when focus leaves. Native hosts should release actual input
 focus on keyboard dismissal, not merely change this presentation property.
