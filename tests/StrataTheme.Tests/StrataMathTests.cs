@@ -1079,6 +1079,34 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
         });
     }
 
+    [Theory]
+    [InlineData(@"\qquad\qquad\qquad")]
+    [InlineData(@"\hspace{4cm}")]
+    public async Task InlineMath_BlankTooWideForItsLine_StaysBlank(string blank)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown(
+                $"The capital is ${blank}$.\n\n| Item | Price | Signature |\n|---|---|---|\n| Paper | 4.50 | ${blank}$ |",
+                ThemeVariant.Light);
+            try
+            {
+                for (var width = 400; width > 40; width -= 30)
+                {
+                    md.Width = width;
+                    Dispatcher.UIThread.RunJobs();
+                    var formulas = md.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>().ToList();
+                    Assert.Equal(2, formulas.Count);
+                    Assert.All(formulas, formula => Assert.Empty(Drawn(formula)));
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Fact]
     public async Task TableCell_InAColumnRoundedToThePixel_KeepsItsLastWordsAndFormula()
     {

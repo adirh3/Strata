@@ -1080,6 +1080,9 @@ internal static class MathLayoutEngine
     {
         public SpaceMathBox(double width) => Width = width;
         public override void Draw(DrawingContext ctx, double originX, double baselineY) { }
+
+        /// <summary>Like the space at the end of a line of text, it takes what room is left.</summary>
+        public override IReadOnlyList<MathBox> BreakLines(double width) => [EmptyMathBox.Instance];
     }
 
     private sealed class InvisibleMathBox : MathBox
@@ -1139,6 +1142,10 @@ internal static class MathLayoutEngine
         {
             var items = new List<RowItem>();
             AddItemsTo(items, 0, canStartLine: false);
+
+            // Only spaces, as in a blank to fill in.
+            if (items.Count == 0)
+                return [EmptyMathBox.Instance];
 
             // Lines fill up from the last one, so the short line comes first: the text after the formula follows a
             // full line, and never a lone last term.
