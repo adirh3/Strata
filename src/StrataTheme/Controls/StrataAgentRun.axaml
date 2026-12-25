@@ -533,10 +533,13 @@
           <Setter Property="FontSize" Value="12" />
         </Style>
         <Style Selector="^.list /template/ TextBlock#PART_Title">
-          <Setter Property="FontSize" Value="12.5" />
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkLabel}" />
         </Style>
-        <Style Selector="^.list /template/ TextBlock#PART_Byline">
-          <Setter Property="FontSize" Value="10.5" />
+        <Style Selector="^.list /template/ TextBlock#PART_Byline, ^.list /template/ TextBlock#PART_ActivityText">
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkAgentMeta}" />
+        </Style>
+        <Style Selector="^.list /template/ TextBlock#PART_StatusText, ^.list /template/ TextBlock#PART_TimingText">
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkAgentTime}" />
         </Style>
         <Style Selector="^.list /template/ StackPanel#PART_LiveRow">
           <Setter Property="Margin" Value="0,7,0,1" />

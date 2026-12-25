@@ -45,6 +45,9 @@
   <!-- The initial in the small mark of an agent. -->
   <x:Double x:Key="Font.SizeWorkAgent">9</x:Double>
   <x:Double x:Key="Font.SizeWorkAgentMark">8.5</x:Double>
+  <!-- An agent's row in a list: who it is and what it does now, and its clock. -->
+  <x:Double x:Key="Font.SizeWorkAgentMeta">10.5</x:Double>
+  <x:Double x:Key="Font.SizeWorkAgentTime">10</x:Double>
 
   <!-- ── A message and what surrounds its words (StrataChatMessage, StrataFileAttachment) ──
        Also the same at every density, and restated for touch. -->
