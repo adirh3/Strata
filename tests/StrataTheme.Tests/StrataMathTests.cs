@@ -855,6 +855,46 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
         });
     }
 
+    [Theory]
+    [InlineData("1. Start with the equation:\n\n$$a = b$$\n\n2. So both sides are equal")]
+    [InlineData("$$a = b$$\n\n- So both sides are equal")]
+    [InlineData("$$a = b$$\n\n## So both sides are equal")]
+    public async Task StrataMarkdown_TextStreamingInAfterAFormula_KeepsItsMarkerAndSize(string markdown)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (expectedWindow, expected) = CreateHostedMarkdown(markdown, ThemeVariant.Light);
+            var (window, md) = CreateHostedMarkdown("", ThemeVariant.Light);
+            try
+            {
+                md.StreamingRebuildThrottleMs = 0;
+                for (var length = 1; length <= markdown.Length; length++)
+                {
+                    md.Markdown = markdown[..length];
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                Assert.Equal(TextsAndSizes(expected), TextsAndSizes(md));
+
+                md.FlowDirection = FlowDirection.RightToLeft;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(TextsAndSizes(expected), TextsAndSizes(md));
+            }
+            finally
+            {
+                window.Close();
+                expectedWindow.Close();
+            }
+        });
+
+        static List<string> TextsAndSizes(StrataMarkdown md) =>
+            md.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Select(block => block.Inlines is { Count: > 0 } inlines
+                    ? $"{inlines.Text}, {inlines[^1].FontSize:0.##}"
+                    : $"{block.Text}, {block.FontSize:0.##}")
+                .ToList();
+    }
+
     [Fact]
     public async Task StrataMarkdown_FormulaBeforeRightToLeftText_DoesNotSetItsDirection()
     {

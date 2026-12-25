@@ -1100,7 +1100,7 @@ public partial class StrataMarkdown : ContentControl
                     continue;
                 }
 
-                // Text block in-place update (headings, blockquotes, single paragraphs, etc.)
+                // Text block in-place update (blockquotes, single paragraphs, tasks)
                 if (oldBlock.Kind == newBlock.Kind &&
                     oldBlock.Level == newBlock.Level &&
                     IsTextBlockKind(newBlock.Kind) &&
@@ -2546,12 +2546,16 @@ public partial class StrataMarkdown : ContentControl
         StrataTextDirectionDetector.DetectLeading(GetVisibleMarkdownDirectionSource(block.Content));
 
     /// <summary>
-    /// Updates the SelectableTextBlock inside an existing paragraph/heading/bullet/numbered
+    /// Updates the SelectableTextBlock inside an existing paragraph/blockquote/task
     /// control in-place. Avoids recreating the Grid/Border/SelectableTextBlock subtree.
     /// Returns false if the control structure doesn't match expectations.
     /// </summary>
     private bool TryUpdateTextBlockInPlace(Control existing, string newContent, MdBlock? block = null)
     {
+        // A list item's marker and a heading's size aren't in their content, which is all that's written here.
+        if (block?.Kind is MdBlockKind.Heading or MdBlockKind.Bullet or MdBlockKind.NumberedItem)
+            return false;
+
         var tb = FindSelectableTextBlock(existing);
         if (tb is null)
             return false;
