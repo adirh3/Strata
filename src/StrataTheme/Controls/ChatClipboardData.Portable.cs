@@ -274,8 +274,14 @@ internal static partial class MarkdownClipboardFormatter
     {
         var line = text.Replace("\r", "").Replace("\n", " ");
         var words = EscapeWords(line, isLabel);
-        return MathDelimiterParser.ContainsMath(words) ? EscapeWords(line, isLabel, escapeDollars: true) : words;
+        return ReadsMath(words) ? EscapeWords(line, isLabel, escapeDollars: true) : words;
     }
+
+    /// <summary>
+    /// Whether escaped words would be read back with a formula in them. An escaped backtick starts no code there,
+    /// so it can't protect the dollar signs after it.
+    /// </summary>
+    internal static bool ReadsMath(string markdown) => MathDelimiterParser.ContainsMath(markdown.Replace(@"\`", @"\'"));
 
     /// <summary>
     /// Keeps words from being read as markdown. Outside the label of a link, a backslash before an opening bracket
@@ -289,11 +295,14 @@ internal static partial class MarkdownClipboardFormatter
     }
 
     /// <summary>
-    /// Puts a backslash before each character that matches, except between \( and \): that always reads as a formula,
-    /// which is copied the way it's written.
+    /// Puts a backslash before each character that matches, except in a formula between \( and \), which is copied
+    /// the way it's written.
     /// </summary>
     internal static string AddBackslashes(string text, string characters) =>
-        Regex.Replace(text, $@"\\\\|\\\((?:[^\\]|\\[^()])*\\\)|{characters}", match => match.Length > 1 ? match.Value : @"\" + match.Value);
+        Regex.Replace(text, $@"\\\\|\\\((?:[^\\]|\\[^()])*\\\)|{characters}", match =>
+            match.Length == 1 ? @"\" + match.Value
+            : match.Value == @"\\" || MathDelimiterParser.TryFindInlineMath(match.Value, 0, out _, out _, out _) ? match.Value
+            : match.Value[..2] + AddBackslashes(match.Value[2..], characters));
 
     internal static void AppendRow(StringBuilder result, IEnumerable<string> cells) =>
         result.Append("| ").AppendJoin(" | ", cells.Select(EscapeTableCell)).Append(" |\n");

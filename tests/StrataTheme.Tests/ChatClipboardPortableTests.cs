@@ -36,18 +36,18 @@ public sealed class ChatClipboardPortableTests
     {
         const string source = """
             ```card
-            {"header":"Plan [v=2] for $x^2$ and \\(x_1\\)"}
+            {"header":"Plan [v=2] for $x^2$ and \\(x_1\\), \\(see https://a.example/x_1\\)"}
             ```
 
             ```sources
-            {"sources":[{"title":"The [new] $B_s$ report","url":"https://a.example/"},{"title":"[PDF] Report [a=b]","url":"https://b.example/"},{"title":"Draft [a=b](c)"}]}
+            {"sources":[{"title":"The [new] $B_s$ report","url":"https://a.example/"},{"title":"[PDF] Report [a=b]","url":"https://b.example/"},{"title":"Draft [a=b](c)"},{"title":"Write `$x_1$`"}]}
             ```
             """;
         Assert.Equal(
-            "### Plan [v=2\\] for \\$x^2\\$ and \\(x_1\\)\n\n- [The \\[new\\] \\$B\\_s\\$ report](https://a.example/)\n- [\\[PDF\\] Report \\[a=b\\]](https://b.example/)\n- Draft [a=b\\](c)",
+            "### Plan [v=2\\] for \\$x^2\\$ and \\(x_1\\), \\(see https://a.example/x\\_1\\)\n\n- [The \\[new\\] \\$B\\_s\\$ report](https://a.example/)\n- [\\[PDF\\] Report \\[a=b\\]](https://b.example/)\n- Draft [a=b\\](c)\n- Write \\`\\$x\\_1\\$\\`",
             MarkdownClipboardFormatter.ToPortableMarkdown(source));
         Assert.Equal(
-            "Plan [v=2] for $x^2$ and \\(x_1\\)\n\n- The [new] $B_s$ report\n\n- [PDF] Report [a=b]\n\n- Draft [a=b](c)",
+            "Plan [v=2] for $x^2$ and \\(x_1\\), \\(see https://a.example/x_1\\)\n\n- The [new] $B_s$ report\n\n- [PDF] Report [a=b]\n\n- Draft [a=b](c)\n\n- Write `$x_1$`",
             MarkdownClipboardFormatter.ToPlainText(source));
     }
 

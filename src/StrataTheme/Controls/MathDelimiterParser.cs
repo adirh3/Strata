@@ -227,6 +227,12 @@ public static class MathDelimiterParser
         var inner = text[start..close];
         if (inner.IsWhiteSpace())
             return false;
+
+        // An escaped backtick is code shown as text, except for an accent: "\text{o\`u}".
+        var backtick = inner.IndexOf('`');
+        if (backtick >= 0 && !inner[..backtick].Contains('{'))
+            return false;
+
         var isMath = opener is Opener.Dollar or Opener.DoubleDollar
             ? IsDollarMath(inner, text[(close + delimiterLength)..], opener == Opener.Dollar,
                 followsText: position > 0 && char.IsAsciiLetterOrDigit(text[position - 1]))
@@ -447,6 +453,8 @@ public static class MathDelimiterParser
 
             switch (character)
             {
+                case '\\' when index + 1 < content.Length && MarkdownParser.IsEscapable(content[index + 1]):
+                    continue;
                 case '\\':
                     traits |= Traits.Syntax;
                     if (content[(index + 1)..].StartsWith("."))
@@ -550,7 +558,8 @@ public static class MathDelimiterParser
             opener = text[position + 1] switch
             {
                 '(' => Opener.Parenthesis,
-                '[' => Opener.Bracket,
+                // After other backslashes it's an escaped bracket: "\\\[a-z\]", or "\\\[6pt\]" for a line break.
+                '[' when position == 0 || text[position - 1] != '\\' => Opener.Bracket,
                 _ => Opener.None,
             };
         }

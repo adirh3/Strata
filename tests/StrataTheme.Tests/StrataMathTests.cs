@@ -636,6 +636,7 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData("A lone ` before $x^2$", "x^2")]
     [InlineData("`$x^2$ and `` $y^2$` then $z^2$", "z^2")]
     [InlineData(@"\(x `\) + y` \)", "")]
+    [InlineData(@"Escaped $\`x^2\`$ and \(\`x_1\`\), but $\text{o\`u}$", @"\text{o\`u}")]
     // Price tiers
     [InlineData("Price tier: $$$ vs $$", "")]
     [InlineData("Price tier: $$ vs $$", "")]
@@ -689,10 +690,12 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData(@"Write $...$, $$...$$, \(...\) or \[ … \]", "")]
     // Words would lose their spaces
     [InlineData("$net income$ and \\(see section two\\)", "")]
+    [InlineData(@"$\$5 million$, \(\# of items\), \(price \$5 per unit\), $\$5$, $\#S$ and $x\_1$", @"\$5 | \#S | x\_1")]
     [InlineData("$O(n log n)$", "")]
     // Brackets escaped to show as such, as in web pages turned into markdown
     [InlineData(@"Paris\[1\]\[2, 3\], \[sic\], \[C++\], \[YOUR\_NAME\] and \[\#12\]", "")]
     [InlineData(@"- \[x\] done, see [\[1\]](https://example.com)", "")]
+    [InlineData(@"Match ""\\\[a=b\\\]"" or write \\\[x^2\]", "")]
     [InlineData(@"History \[[edit](https://example.com/?title=Foo&action=edit)\]", "")]
     [InlineData(@"Career \[[edit](/wiki/Foo_bar)\] and life \[[edit](#life_=)\]", "")]
     [InlineData(@"\[x^2\], \[x_1\], \[x = 5\], \[\alpha\], \[ x + 1 \] and \[ \mathcal{F}[f](k) \]", @"x^2 | x_1 | x = 5 | \alpha | x + 1 | \mathcal{F}[f](k)")]
@@ -803,6 +806,23 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
             {
                 window.Close();
             }
+        });
+    }
+
+    [Theory]
+    [InlineData(@"grep '\(https*://[^ ]*\)\|\(error codes*\)' access_log.txt, sed 's/\(a_b\)~\(c_d\)~/\1/'")]
+    [InlineData(@"See \(https://example.com/a_b~c\), a_b and \(x_1\)")]
+    [InlineData(@"Always use `\(` and `\)` around formulas, or \(`a_b`\)")]
+    [InlineData("Use `$x_1$` here")]
+    [InlineData("Use `` $x_1$ `` or $y_1$ here")]
+    [InlineData(@"Match ""\\[(.*?)\\]"" or ""\\[a=b\\]"", then a \\[6pt] b \\[\baselineskip] c \\[x=1]")]
+    public async Task TypedText_CopiedAsMarkdown_ReadsBackAsItWasTyped(string text)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var block = new SelectableTextBlock { Text = text };
+            var copied = ChatClipboardData.SelectionMarkdown([new StrataTextSelection.TextRange(block, 0, text.Length)]);
+            Assert.Equal(text, MarkdownClipboardFormatter.ToPlainText(copied));
         });
     }
 

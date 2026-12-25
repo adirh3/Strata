@@ -78,7 +78,7 @@ internal static partial class ChatClipboardData
     private static string RangeMarkdown(StrataTextSelection.TextRange range)
     {
         var markdown = RangeMarkdown(range, escapeDollars: false);
-        return MathDelimiterParser.ContainsMath(markdown) ? RangeMarkdown(range, escapeDollars: true) : markdown;
+        return MarkdownClipboardFormatter.ReadsMath(markdown) ? RangeMarkdown(range, escapeDollars: true) : markdown;
     }
 
     private static string RangeMarkdown(StrataTextSelection.TextRange range, bool escapeDollars)
