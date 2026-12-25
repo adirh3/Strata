@@ -33,6 +33,10 @@ public static class MathDelimiterParser
         /// <summary>Two words next to each other, at least one of them long.</summary>
         Phrase = 128,
         OpenParenthesis = 256,
+        /// <summary>The last quotation mark opens a quote: the delimiter is what's quoted.</summary>
+        OpenQuote = 512,
+        /// <summary>What only regular expressions have: <c>\.</c>, or <c>^[a-z]</c> and <c>^\d</c> without a base.</summary>
+        Pattern = 1024,
     }
 
     /// <summary>
@@ -274,8 +278,8 @@ public static class MathDelimiterParser
 
     /// <summary>
     /// Tells a formula between dollar signs from prices (<c>$5/$10</c>), variables
-    /// (<c>$HOME/$USER</c>, <c>${a}${b}</c>, <c>$(A)$(B)</c>), regular expressions (<c>^a$|^b$</c>) and prose
-    /// that happens to sit between two of them.
+    /// (<c>$HOME/$USER</c>, <c>${a}${b}</c>, <c>$(A)$(B)</c>), regular expressions (<c>^a$|^b$</c>), signs that
+    /// are only quoted (<c>'$' or 'C$'</c>) and prose that happens to sit between two of them.
     /// </summary>
     private static bool IsDollarMath(
         ReadOnlySpan<char> content, ReadOnlySpan<char> after, bool isSingle, bool followsText)
@@ -294,7 +298,7 @@ public static class MathDelimiterParser
         var hasSyntax = traits.HasFlag(Traits.Syntax);
         var hasWord = traits.HasFlag(Traits.Word);
         if (content.Length > 1 &&
-            (content[0] is ')' or ',' or ';' or '/' || content[0] == '.' && !char.IsAsciiDigit(content[1]) ||
+            (ContinuesText(content) || traits.HasFlag(Traits.OpenQuote) || traits.HasFlag(Traits.Pattern) ||
              traits.HasFlag(Traits.OpenParenthesis) && !hasSyntax))
         {
             return false;
@@ -326,6 +330,20 @@ public static class MathDelimiterParser
         return !isSingle || !followsText || hasSyntax || content.Length == 1 ||
                !hasWord && (char.IsLetter(content[0]) || content[0] == '(');
     }
+
+    /// <summary>
+    /// Whether what follows a dollar sign belongs to the text before it: it ends a quote, bold text, a tag or
+    /// a pair, or separates words.
+    /// </summary>
+    private static bool ContinuesText(ReadOnlySpan<char> content) => content[0] switch
+    {
+        ')' or ',' or ';' or '/' or '\'' or '"' or '’' or '”' or '“' or '»' => true,
+        '.' => !char.IsAsciiDigit(content[1]),
+        ':' or '?' or '!' => char.IsWhiteSpace(content[1]),
+        '*' => content[1] == '*',
+        '<' => content.StartsWith("</") || content.StartsWith("<br"),
+        _ => false,
+    };
 
     /// <summary>
     /// Whether text may directly follow a formula that ends this way, as in <c>$n$th</c> or <c>$v$(m/s)</c>.
@@ -431,6 +449,8 @@ public static class MathDelimiterParser
             {
                 case '\\':
                     traits |= Traits.Syntax;
+                    if (content[(index + 1)..].StartsWith("."))
+                        traits |= Traits.Pattern;
                     index++;
                     while (index + 1 < content.Length && char.IsAsciiLetter(content[index]) && char.IsAsciiLetter(content[index + 1]))
                         index++;
@@ -441,6 +461,8 @@ public static class MathDelimiterParser
                     break;
                 case '^' or '_' or '=' or '}':
                     traits |= Traits.Syntax;
+                    if (character == '^' && StartsPattern(content, index))
+                        traits |= Traits.Pattern;
                     break;
                 case '+' or '-' or '−' or '*' or '/' or '<' or '>' or '×' or '÷' or '±' or '≤' or '≥' or '≠' or '≈':
                     traits |= Traits.Operator;
@@ -450,6 +472,9 @@ public static class MathDelimiterParser
                     continue;
                 case ')' or ']':
                     parentheses = Math.Max(0, parentheses - 1);
+                    continue;
+                case '"' or '\'' or '“' or '”':
+                    traits = OpensQuote(content, index) ? traits | Traits.OpenQuote : traits & ~Traits.OpenQuote;
                     continue;
                 default:
                     // Mathematical letters such as 𝑥 take two chars.
@@ -466,6 +491,27 @@ public static class MathDelimiterParser
         }
 
         return parentheses > 0 ? traits | Traits.OpenParenthesis : traits;
+    }
+
+    /// <summary>Whether a quotation mark comes before what it quotes. A prime comes after its letter: <c>f'(x)</c>.</summary>
+    private static bool OpensQuote(ReadOnlySpan<char> content, int index) =>
+        content[index] == '“' ||
+        content[index] != '”' && index > 0 &&
+        (char.IsWhiteSpace(content[index - 1]) || content[index - 1] is '(' or '[' or '=' or ',' or ':' or '+' or '.' or '>');
+
+    /// <summary>Whether a <c>^</c> has no base but is followed by a set of characters, as in <c>^[a-z]</c> or <c>^\d</c>.</summary>
+    private static bool StartsPattern(ReadOnlySpan<char> content, int caret)
+    {
+        if (caret == 0 || !char.IsWhiteSpace(content[caret - 1]) &&
+            content[caret - 1] is not ('\'' or '"' or '(' or '/' or '|' or ':' or '=' or '*'))
+        {
+            return false;
+        }
+
+        var next = content[(caret + 1)..];
+        return next.StartsWith("[") ||
+               next.Length > 1 && next[0] == '\\' && next[1] is 'd' or 'w' or 's' &&
+               (next.Length == 2 || !char.IsAsciiLetter(next[2]));
     }
 
     /// <summary>The closing brace of the group that opens at <paramref name="start"/>, or the end of the text.</summary>
@@ -513,7 +559,7 @@ public static class MathDelimiterParser
         {
             opener = DollarRun(text, position) switch
             {
-                1 when EndsNetworkName(text, position) => Opener.None,
+                1 when IsPartOfText(text, position) => Opener.None,
                 1 => Opener.Dollar,
                 2 => Opener.DoubleDollar,
                 _ => Opener.None,
@@ -548,7 +594,7 @@ public static class MathDelimiterParser
                     var run = DollarRun(text, index);
                     if (opener == Opener.Dollar || run > 1)
                     {
-                        closes = opener == Opener.Dollar ? run == 1 && !EndsNetworkName(text, index) : run == 2;
+                        closes = opener == Opener.Dollar ? run == 1 && !IsPartOfText(text, index) : run == 2;
                         return index;
                     }
                     break;
@@ -577,6 +623,16 @@ public static class MathDelimiterParser
     {
         var length = text[start..].IndexOfAnyExcept('$');
         return length < 0 ? text.Length - start : length;
+    }
+
+    private static bool IsPartOfText(ReadOnlySpan<char> text, int dollar) =>
+        EndsNetworkName(text, dollar) || NumbersArgument(text, dollar);
+
+    /// <summary>Whether the dollar sign numbers an argument of a format string: <c>%1$s</c>, <c>%2$.1f</c>.</summary>
+    private static bool NumbersArgument(ReadOnlySpan<char> text, int dollar)
+    {
+        var beforeNumber = text[..dollar].LastIndexOfAnyExceptInRange('0', '9');
+        return beforeNumber >= 0 && beforeNumber < dollar - 1 && text[beforeNumber] == '%';
     }
 
     /// <summary>
