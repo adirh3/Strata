@@ -637,6 +637,10 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData("A lone ` before $x^2$", "x^2")]
     [InlineData("`$x^2$ and `` $y^2$` then $z^2$", "z^2")]
     [InlineData(@"\(x `\) + y` \)", "")]
+    // In a quote, a code block can hold blank lines, but not a sentence.
+    [InlineData("Run:\n  ```sh\n  CC=gcc\n\n  echo $x_1$ y\n  ```", "")]
+    [InlineData("Open it with ``` first.\n\nThen $x^2$.\n\nClose it with ```.", "x^2")]
+    [InlineData("` opens it.\n\nThen $x^2$.\n\n` closes it.", "x^2")]
     [InlineData(@"Escaped $\`x^2\`$ and \(\`x_1\`\), but $\text{o\`u}$", @"\text{o\`u}")]
     // Price tiers
     [InlineData("Price tier: $$$ vs $$", "")]
@@ -807,12 +811,63 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     }
 
     [Theory]
+    [InlineData("> ```python\n> import my_mod\n>\n> y = a_b * 2 * 3\n> ```", "python\nimport my_mod\n\ny = a_b * 2 * 3")]
+    [InlineData("> Run:\n> ```\n> # Load\n>\n> - a_b * 2\n> ```\n> then $x_1$", "Run:\n\n# Load\n\n- a_b * 2\n\nthen $x_1$")]
+    [InlineData("> ````\n> ```\n> a_b\n>\n> c_d_e\n> ```\n> ````", "```\na_b\n\nc_d_e\n```")]
+    public async Task StrataMarkdown_CodeBlockInAQuote_RendersAndCopiesExactly(string markdown, string text)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown(markdown, ThemeVariant.Light);
+            try
+            {
+                var block = Assert.Single(md.GetVisualDescendants().OfType<SelectableTextBlock>());
+                Assert.Single(block.Inlines!.OfType<StrataMarkdown.InlineCodeRun>());
+                Assert.DoesNotContain(block.Inlines!, inline => inline.FontStyle == FontStyle.Italic);
+                Assert.Equal(text, MarkdownClipboardFormatter.ToPlainText(markdown));
+
+                block.SelectAll();
+                var range = new StrataTextSelection.TextRange(block, block.SelectionStart, block.SelectionEnd);
+                var copied = ChatClipboardData.SelectionMarkdown([range]);
+                Assert.Equal(text, MarkdownClipboardFormatter.ToPlainText(copied));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData("a_b * 2", "`a_b * 2`")]
+    [InlineData("my_mod\n\ny = a_b", "\n```\nmy_mod\n\ny = a_b\n```\n")]
+    public async Task StrataMarkdown_PartOfACodeBlockInAQuote_CopiesAsCode(string selected, string copied)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var (window, md) = CreateHostedMarkdown("> ```\n> import my_mod\n>\n> y = a_b * 2 * 3\n>   ```", ThemeVariant.Light);
+            try
+            {
+                var block = Assert.Single(md.GetVisualDescendants().OfType<SelectableTextBlock>());
+                var start = Assert.Single(block.Inlines!.OfType<StrataMarkdown.InlineCodeRun>()).Text!.IndexOf(selected);
+                var range = new StrataTextSelection.TextRange(block, start, start + selected.Length);
+                Assert.Equal(copied, ChatClipboardData.SelectionMarkdown([range]));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Theory]
     [InlineData("See [note], arr[i_0] and [mode=fast]", @"See [note\], arr[i\_0\] and [mode=fast\]")]
     [InlineData("- [ TODO ] **[Draft]** [a_b](https://example.com/)", @"- [ TODO \] **[Draft\]** [a\_b](https://example.com/)")]
     [InlineData(@"Costs \$5, see \[1] and \[x]", @"Costs \\$5, see \\[1\] and \\[x\]")]
     [InlineData("echo $USER_NAME$HOST_NAME", @"echo \$USER\_NAME\$HOST\_NAME")]
     [InlineData("A $5 fee, [a] and $x^2$", @"A \$5 fee, [a\] and $x^2$")]
     [InlineData("From $5 to $10 a month", "From $5 to $10 a month")]
+    [InlineData("Run `a_b\nc_d` now", "Run `a_b\nc_d` now")]
     [InlineData("Read [The $B_s$ meson](https://example.com/)", @"Read [The \$B\_s\$ meson](https://example.com/)")]
     [InlineData(@"**[\(B_s~x\) for $5](https://example.com/)** or ~~\(a_1\)~~", @"[**\(B_s~x\) for \$5**](https://example.com/) or ~~\(a_1\)~~")]
     [InlineData("Read [\\(x_1\n+ y_1\\)](https://example.com/)", "Read [\\(x_1\n+ y_1\\)](https://example.com/)")]

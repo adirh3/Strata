@@ -564,6 +564,8 @@ public sealed class MarkdownParser
         var fence = BacktickRun(text, start);
         var nextBacktick = fence > 1 ? start + 1 : -1;
         var isRestOfRun = start > 0 && text[start - 1] == '`';
+        // The text of a quote still holds its code blocks, and those can have blank lines.
+        var isBlock = fence > 2 && StartsLine(text, start);
         for (var position = start + fence; position < text.Length && !(isRestOfRun && nextBacktick >= 0);)
         {
             var next = text[position..].IndexOfAny('`', '\n');
@@ -574,7 +576,7 @@ public sealed class MarkdownParser
             if (text[position] == '\n')
             {
                 position++;
-                if (text[position..NextLineStart(text, position)].IsWhiteSpace())
+                if (!isBlock && text[position..NextLineStart(text, position)].IsWhiteSpace())
                     break;
                 continue;
             }
@@ -629,6 +631,12 @@ public sealed class MarkdownParser
     {
         var length = text[start..].IndexOfAnyExcept('`');
         return length < 0 ? text.Length - start : length;
+    }
+
+    private static bool StartsLine(ReadOnlySpan<char> text, int position)
+    {
+        var before = text[..position].TrimEnd(" \t");
+        return before.IsEmpty || before[^1] == '\n';
     }
 
     /// <summary>Where the line after a position starts, or the text's length.</summary>

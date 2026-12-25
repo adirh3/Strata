@@ -84,10 +84,7 @@ internal static partial class ChatClipboardData
     private static string RangeMarkdown(StrataTextSelection.TextRange range, bool escapeDollars)
     {
         if (range.Block.FindAncestorOfType<StrataCodeBlock>() is { } code)
-        {
-            var fence = range.Text.Contains("```", StringComparison.Ordinal) ? "````" : "```";
-            return $"{fence}{code.Language}\n{range.Text}\n{fence}";
-        }
+            return CodeBlock(range.Text, code.Language);
         if (range.Block.Inlines is not { Count: > 0 } inlines)
             return EscapeSelection(range.Text, isLabel: false, escapeDollars);
 
@@ -131,7 +128,12 @@ internal static partial class ChatClipboardData
             }
             var target = inline is Run link ? markdown?.GetLinkTarget(link) : null;
             if (inline is StrataMarkdown.InlineCodeRun)
-                selected = CodeSpan(selected);
+            {
+                // The code block of a quote ends with the line break before its closing fence.
+                var isBlock = StrataTextSelection.CleanSelectionText(text).TrimEnd(' ').EndsWith('\n');
+                var lines = selected.Trim('\n');
+                selected = isBlock && lines.Contains('\n') ? $"\n{CodeBlock(lines)}\n" : CodeSpan(selected);
+            }
             else if (inline is StrataMarkdown.CitationRun citation)
                 selected = citation.Label;
             else if (inline is StrataMarkdown.AppLinkRun appLink)
@@ -155,6 +157,12 @@ internal static partial class ChatClipboardData
         part = Regex.Replace(part, @"(?m)^(\s*)☐ ", "$1- [ ] ");
         part = Regex.Replace(part, @"(?m)^(\s*)☑ ", "$1- [x] ");
         return part;
+    }
+
+    private static string CodeBlock(string code, string? language = null)
+    {
+        var fence = code.Contains("```", StringComparison.Ordinal) ? "````" : "```";
+        return $"{fence}{language}\n{code}\n{fence}";
     }
 
     /// <summary>Writes code between more backticks when it holds some itself.</summary>
