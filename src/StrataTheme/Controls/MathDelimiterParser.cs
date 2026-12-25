@@ -640,7 +640,7 @@ public static class MathDelimiterParser
     /// <c>\\server\c$\logs</c>, <c>\\\\server\\c$\\logs</c> with its backslashes escaped, or
     /// <c>\\$env:SERVER\$drive$\logs</c> in a script.
     /// </summary>
-    private static bool EndsNetworkName(ReadOnlySpan<char> text, int end)
+    internal static bool EndsNetworkName(ReadOnlySpan<char> text, int end)
     {
         var separator = 0;
         while (true)

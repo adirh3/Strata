@@ -1024,6 +1024,13 @@ public sealed class MarkdownParser
         for (var index = 0; index < cell.Length; index++)
         {
             var character = cell[index];
+            if (!inCode && (index == 0 || cell[index - 1] != '\\') && StartsWithSharePath(cell[index..]))
+            {
+                result.Append(@"\\");
+                index++;
+                continue;
+            }
+
             // Escaped brackets, "\\\[1\\\]", only look like a formula until they're unescaped.
             if (words is not null && !inCode && index >= formulaEnd &&
                 MathDelimiterParser.TryFindInlineMath(cell, index, out var end, out _, out _) &&
@@ -1050,6 +1057,26 @@ public sealed class MarkdownParser
             result.Append(character);
         }
         return result.ToString();
+    }
+
+    /// <summary>
+    /// Whether this is a Windows network path with a dollar sign, <c>\\server\c$\logs</c>, without any escaping.
+    /// With one backslash less it would look like a command: <c>\server\c$</c> as in <c>$\alpha\beta$</c>.
+    /// </summary>
+    private static bool StartsWithSharePath(ReadOnlySpan<char> text)
+    {
+        if (!text.StartsWith(@"\\"))
+            return false;
+
+        for (var position = 2; position < text.Length && !char.IsWhiteSpace(text[position]); position++)
+        {
+            if (text[position] == '\\' && text[position - 1] == '\\')
+                return false;
+            if (text[position] == '$' && MathDelimiterParser.EndsNetworkName(text, position))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>Trims each cell string in-place, avoiding LINQ Select/ToArray allocation.</summary>

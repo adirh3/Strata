@@ -1073,6 +1073,27 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
         });
     }
 
+    [Fact]
+    public async Task TableCell_WithNetworkPaths_KeepsThemOnScreenAndInCopies()
+    {
+        await fixture.Dispatch(() =>
+        {
+            const string command = @"robocopy \\srv1\c$\data \\srv2\c$\data /MIR";
+            const string table = $"| A | B |\n| --- | --- |\n| {command} | x |";
+            var (window, md) = CreateHostedMarkdown(table, ThemeVariant.Light);
+            try
+            {
+                Assert.Contains(md.GetVisualDescendants().OfType<SelectableTextBlock>(),
+                    cell => (cell.Inlines?.Text ?? cell.Text) == command);
+                Assert.Equal($"A\tB\n{command}\tx", MarkdownClipboardFormatter.ToPlainText(table));
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Theory]
     [InlineData("So $x$ is")]
     [InlineData("# So $x$ is")]
