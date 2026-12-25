@@ -1031,7 +1031,7 @@ public sealed class MarkdownParser
                 continue;
             }
 
-            // Escaped brackets, "\\\[1\\\]", only look like a formula until they're unescaped.
+            // Escaped dollar signs, "\\$x\\$", only look like a formula until they're unescaped.
             if (words is not null && !inCode && index >= formulaEnd &&
                 MathDelimiterParser.TryFindInlineMath(cell, index, out var end, out _, out _) &&
                 MathDelimiterParser.TryFindInlineMath(words, result.Length - keptInFormulas, out _, out _, out _))

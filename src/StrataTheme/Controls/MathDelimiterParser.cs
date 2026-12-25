@@ -37,6 +37,10 @@ public static class MathDelimiterParser
         OpenQuote = 512,
         /// <summary>What only regular expressions have: <c>\.</c>, or <c>^[a-z]</c> and <c>^\d</c> without a base.</summary>
         Pattern = 1024,
+        /// <summary>
+        /// A Chinese, Japanese or Korean word outside parentheses. One that ends a name isn't: <c>x轴</c>.
+        /// </summary>
+        EastAsianWord = 2048,
     }
 
     /// <summary>
@@ -310,6 +314,14 @@ public static class MathDelimiterParser
             return false;
         }
 
+        // Chinese, Japanese and Korean leave no space between their words or punctuation and the signs around them.
+        if (content[0] is '，' or '。' or '、' or '；' or '：' or '？' or '！' or '）' or '】' or '》' or '」' ||
+            traits.HasFlag(Traits.EastAsianWord) && !hasSyntax && !traits.HasFlag(Traits.Operator) ||
+            IsEastAsian(content[0]) && IsEastAsian(content[^1]) && content.IndexOfAny("，。、；：") > 0)
+        {
+            return false;
+        }
+
         // The second price or variable is still to come: "$5-$10", "$HOME/$USER".
         if (!hasSyntax && (hasWord || char.IsAsciiDigit(content[0])) && content[^1] is '-' or '–' or '—' or '/')
             return false;
@@ -318,12 +330,17 @@ public static class MathDelimiterParser
         if (content[0] == '|' && (content.StartsWith("|^") || followsText && content.Count('|') % 2 == 1))
             return false;
 
-        // Names keep their underscores, so one doesn't make a formula of "$MY_VAR$OTHER".
+        // Names keep their underscores, so one doesn't make a formula of "$MY_VAR$OTHER". Nor does an equals sign
+        // between two of them: "df$total = df$price", "$n = [int]$env:N".
         if ((char.IsAsciiLetter(next) || next is '_' or '(') &&
-            (!CanEndTerm(content) || hasWord && content.IndexOfAny("\\^={}") < 0))
+            (!CanEndTerm(content) || hasWord && content.IndexOfAny("\\^{}") < 0 &&
+             (!content.Contains('=') || followsText || EndsWithCast(content))))
         {
             return false;
         }
+
+        if (next is '?' or '!' && EndsWithAssignment(content))
+            return false;
 
         // Over several lines a list is likelier: "Budget $$", "- a", "- b$$".
         if (!hasSyntax && content.Contains('\n'))
@@ -365,6 +382,45 @@ public static class MathDelimiterParser
         '°' => true,
         var last => char.IsLetterOrDigit(last) && (content.Length == 1 || content[^2] != '\\'),
     };
+
+    /// <summary>Whether it ends with a type that converts the variable after it: <c>(int)</c>, <c>[string]</c>.</summary>
+    private static bool EndsWithCast(ReadOnlySpan<char> content)
+    {
+        var start = content.LastIndexOfAny("([");
+        return start > 0 && !char.IsLetterOrDigit(content[start - 1]) &&
+               content.Length - start > "(ab)".Length && IsName(content[(start + 1)..^1]);
+    }
+
+    /// <summary>
+    /// Whether it ends with the start of a statement that keeps <c>$?</c> or <c>$!</c> in a variable, as scripts do:
+    /// <c>"$cmd"; status=$?</c>.
+    /// </summary>
+    private static bool EndsWithAssignment(ReadOnlySpan<char> content)
+    {
+        var separator = content.LastIndexOfAny(";&|\n");
+        if (separator < 0 || content.IndexOf('=') != content.Length - 1 || IsEscaped(content, separator) ||
+            content[separator] == '|' && !char.IsWhiteSpace(content[separator + 1]))
+        {
+            return false;
+        }
+
+        // The name may come after "local" or "export".
+        return IsName(content[(separator + 1)..^1].Trim());
+    }
+
+    private static bool IsName(ReadOnlySpan<char> text)
+    {
+        foreach (var character in text)
+        {
+            if (!char.IsAsciiLetterOrDigit(character) && character is not ('_' or '.' or ' '))
+                return false;
+        }
+
+        return !text.IsEmpty;
+    }
+
+    private static bool IsEastAsian(char letter) =>
+        letter is >= '\u3040' and <= '\u9fff' or >= '\uac00' and <= '\ud7a3';
 
     /// <summary>
     /// Whether <c>\[...\]</c> only shows brackets, as in <c>\[1\]</c> or <c>\[YOUR\_NAME\]</c>: markdown made
@@ -440,6 +496,8 @@ public static class MathDelimiterParser
                 }
 
                 traits |= Traits.Letter;
+                if (parentheses == 0 && IsEastAsian(character))
+                    traits |= Traits.EastAsianWord;
                 if (length > 1)
                     traits |= Traits.Word;
                 if (length > 2)
@@ -475,10 +533,10 @@ public static class MathDelimiterParser
                 case '+' or '-' or '−' or '*' or '/' or '<' or '>' or '×' or '÷' or '±' or '≤' or '≥' or '≠' or '≈':
                     traits |= Traits.Operator;
                     break;
-                case '(':
+                case '(' or '（':
                     parentheses++;
                     continue;
-                case ')' or ']':
+                case ')' or '）' or ']':
                     parentheses = Math.Max(0, parentheses - 1);
                     continue;
                 case '"' or '\'' or '“' or '”':
@@ -504,10 +562,13 @@ public static class MathDelimiterParser
     /// <summary>Whether a quotation mark comes before what it quotes. A prime comes after its letter: <c>f'(x)</c>.</summary>
     private static bool OpensQuote(ReadOnlySpan<char> content, int index) =>
         content[index] == '“' ||
-        index > 0 &&
+        index > 0 && !IsEscaped(content, index - 1) &&
         (char.IsWhiteSpace(content[index - 1]) || content[index - 1] is '(' or '[' or '=' or ',' or ':' or '+' or '.' or '>');
 
-    /// <summary>Whether a <c>^</c> has no base but is followed by a set of characters, as in <c>^[a-z]</c> or <c>^\d</c>.</summary>
+    /// <summary>
+    /// Whether a <c>^</c> starts a regular expression: it has no base, and either a set of characters after it, as in
+    /// <c>^[a-z]</c> or <c>^\d</c>, or a match operator or a word before it, as in <c>$x =~ ^(a|b)$</c>.
+    /// </summary>
     private static bool StartsPattern(ReadOnlySpan<char> content, int caret)
     {
         if (caret == 0 || !char.IsWhiteSpace(content[caret - 1]) &&
@@ -517,9 +578,22 @@ public static class MathDelimiterParser
         }
 
         var next = content[(caret + 1)..];
-        return next.StartsWith("[") ||
-               next.Length > 1 && next[0] == '\\' && next[1] is 'd' or 'w' or 's' &&
-               (next.Length == 2 || !char.IsAsciiLetter(next[2]));
+        if (next.StartsWith("[") ||
+            next.Length > 1 && next[0] == '\\' && next[1] is 'd' or 'w' or 's' &&
+            (next.Length == 2 || !char.IsAsciiLetter(next[2])))
+        {
+            return true;
+        }
+
+        var before = content[..caret].TrimEnd();
+        if (before.Contains("=~", StringComparison.Ordinal))
+            return true;
+
+        var wordStart = before.Length;
+        while (wordStart > 0 && char.IsLetter(before[wordStart - 1]))
+            wordStart--;
+        return before.Length - wordStart > 2 && !IsEscaped(content, wordStart) &&
+               !next.IsEmpty && (next[0] == '(' || char.IsLetter(next[0]));
     }
 
     /// <summary>The closing brace of the group that opens at <paramref name="start"/>, or the end of the text.</summary>
@@ -637,11 +711,18 @@ public static class MathDelimiterParser
     private static bool IsPartOfText(ReadOnlySpan<char> text, int dollar) =>
         EndsNetworkName(text, dollar) || NumbersArgument(text, dollar);
 
-    /// <summary>Whether the dollar sign numbers an argument of a format string: <c>%1$s</c>, <c>%2$.1f</c>.</summary>
+    /// <summary>
+    /// Whether the dollar sign numbers an argument of a format string: <c>%1$s</c>, <c>%2$,.1f</c>. In
+    /// <c>$n%2$</c>, no letter after it says how to write one.
+    /// </summary>
     private static bool NumbersArgument(ReadOnlySpan<char> text, int dollar)
     {
-        var beforeNumber = text[..dollar].LastIndexOfAnyExceptInRange('0', '9');
-        return beforeNumber >= 0 && beforeNumber < dollar - 1 && text[beforeNumber] == '%';
+        var percent = text[..dollar].LastIndexOfAnyExceptInRange('0', '9');
+        if (percent < 0 || percent == dollar - 1 || text[percent] != '%' || IsEscaped(text, percent))
+            return false;
+
+        var conversion = text[(dollar + 1)..].TrimStart("+-,.0123456789");
+        return !conversion.IsEmpty && char.IsAsciiLetter(conversion[0]);
     }
 
     /// <summary>

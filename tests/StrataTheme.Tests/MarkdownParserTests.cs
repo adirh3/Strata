@@ -285,6 +285,7 @@ public class MarkdownParserTests
     [InlineData(@"| `a\\b`, $\binom{1 \\ 2}{3}$, $\binom{4 \\ 5}{6}$ | C:\\Temp |", @"`a\\b`, $\binom{1 \\ 2}{3}$, $\binom{4 \\ 5}{6}$", @"C:\Temp")]
     [InlineData(@"| ^\\$\\d+$ | \\(a \\\\ b\\) |", @"^\$\d+$", @"\(a \\ b\)")]
     [InlineData(@"| \\srv1\c$\a to \\srv2\d$\b | \\$src\c$\a, $1 \\ 2$, \\srv |", @"\\srv1\c$\a to \\srv2\d$\b", @"\\$src\c$\a, $1 \\ 2$, \srv")]
+    [InlineData(@"| Use \\$a_1\\$ for $a_1$ | $a \\ b$ |", @"Use \$a_1\$ for $a_1$", @"$a \\ b$")]
     [InlineData(@"| \\\\srv1\\c$\\a to \\\\srv2\\d$\\b | `\\srv\c$`, \\\\srv\d$ |", @"\\srv1\c$\a to \\srv2\d$\b", @"`\\srv\c$`, \\srv\d$")]
     public void TableCells_PreserveEscapedPipesAndCodePaths(string row, string first, string second)
     {
