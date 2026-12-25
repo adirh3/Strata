@@ -583,10 +583,12 @@ public class StrataMathUnitTests
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"Expected linear-time parsing, took {sw.Elapsed}");
     }
 
-    [Fact]
-    public void BacktickRunsThatNeverPair_AreReadInLinearTime()
+    [Theory]
+    [InlineData("`", "a``", " and $x$")]
+    [InlineData("$x", " ^2", "$")]
+    public void ContainsMath_RepeatedPatterns_StaysLinearTime(string start, string repeated, string end)
     {
-        var markdown = "`" + string.Concat(Enumerable.Repeat("a``", 20_000)) + " and $x$";
+        var markdown = start + string.Concat(Enumerable.Repeat(repeated, 200_000)) + end;
 
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         Assert.True(MathDelimiterParser.ContainsMath(markdown));
@@ -694,7 +696,10 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData("Call $.get/$.post", "")]
     [InlineData("Then $n = [int]$env:COUNT, $ip = [Net.IPAddress]$text, $now = [string]$(date), $id = (int)$_GET['id'] and $sum = (float)$price * $qty", "")]
     [InlineData("The $(AB=CD)$s, $p=P(win)$s, $y=sin (ab)$s and $y=sin (a+b)$s", "(AB=CD) | p=P(win) | y=sin (ab) | y=sin (a+b)")]
-    [InlineData("Run df$total = df$price * df$qty, then df[df$age == df$max, ]", "")]
+    [InlineData(@"Then $names = [string[]]$list and $user\_id = (int)$token['user\_id']", "")]
+    [InlineData("Run df$unit_cost=df$price, df$total = df$price * df$qty, then df[df$age == df$max, ]", "")]
+    [InlineData("Run plot(d$x, d$y), cor(x$a,y$b), lm(d$y ~ d$x) or df$x2 = df$x^2; df$y2 = df$y^2", "")]
+    [InlineData("Run mv /tmp/a_$$ /tmp/b_$$", "")]
     [InlineData("$F=ma$(Newton), $n=2k$th, $k=10$s, $AB=5$cm and let$AB=x^2$be", "F=ma | n=2k | k=10 | AB=5 | AB=x^2")]
     [InlineData("Run \"$cmd\"; exit_code=$?, \"$cmd\" || local rc=$?, \"$cmd\" & pid=$! or\n\"$cmd\"\nstatus=$?", "")]
     [InlineData(@"What is $AB + CD=$? Or $|AB| =$? $|k|a=$? $a=1; b=$? $3\;kg=$? In $ABC; AB=$ 5", @"AB + CD= | |AB| = | |k|a= | a=1; b= | 3\;kg= | ABC; AB=")]
@@ -705,8 +710,22 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData(@"Set $x = re.match(r'^\d+$', s), $y = re.match(r""^\w+$"", s), $z.match(/^\d+$/) or $n:^\d+$", "")]
     [InlineData("Match $x with (^[a-z]+$), $y with **^[0-9]+$**", "")]
     [InlineData("if [[ $x =~ ^(yes|no)$ ]]; then echo ok; fi. For $5 the regex ^a+b$ matches, for $6 the regex ^(a|b)$", "")]
+    [InlineData("if ($method !~ ^(GET|HEAD)$) { return 405; }", "")]
+    [InlineData("^表示行首，$表示行尾，^$表示空行", "")]
     [InlineData(@"RewriteCond $1 !\.(gif|jpe?g|png)$ [NC], test: /\.jsx?$|\.tsx?$/", "")]
     [InlineData(@"Write $...$, $$...$$, \(...\) or \[ … \]", "")]
+    // Formulas pair their braces, or only miss one
+    [InlineData(@"Try { $group: { \_id: ""$\_id""} }, $x = {sign: ""$""}, {$a\_1}$, $\d{2$, $^$ or $_$", "")]
+    [InlineData(@"So $x \geqslant 3}$, $\boxed{C)$, $70_{10$, $n^{d/2$ or $\fbox{$\pi$}$", @"x \geqslant 3} | \boxed{C) | 70_{10 | n^{d/2 | \pi")]
+    [InlineData(@"Fill in $x+y=\_\_\_$, $\_\_$, $f(7.5) = ____$ and $$2x = \_\_$$", @"x+y=\_\_\_ | \_\_ | f(7.5) = ____ | 2x = \_\_")]
+    [InlineData(@"Nothing after $T _$, $x = __$, $\sqrt{5}^$ or $C_{1} C_$", "")]
+    [InlineData("At least [$___] per claim and [$___] in total.", "")]
+    // The amount after an equals sign, still to come or left out
+    [InlineData("Each book cost $6, so the total is 17*6=$____.", "")]
+    [InlineData("Each book cost $6, so the total is 17*6=$?", "")]
+    [InlineData("She bought 5 shorts at $7 each, 5*7=$", "")]
+    [InlineData(@"Is $17*6=$ 102, $5ab - 3ac =$ 0, $ABC=$ 7, $2\cos x + 3abc=$ 1, $$8abc=$$ 2 or $3abc + 1$?", @"17*6= | 5ab - 3ac = | ABC= | 2\cos x + 3abc= | 8abc= | 3abc + 1")]
+    [InlineData(@"With $\{x \mid x > 0\}$, $\left\{ y \right.$ or $a \\{b}$", @"\{x \mid x > 0\} | \left\{ y \right. | a \\{b}")]
     // Words would lose their spaces
     [InlineData("$net income$ and \\(see section two\\)", "")]
     [InlineData(@"$\$5 million$, \(\# of items\), \(price \$5 per unit\), $\$5$, $\#S$ and $x\_1$", @"\$5 | \#S | x\_1")]
@@ -727,17 +746,18 @@ public sealed class StrataMathUiTests(AvaloniaFixture fixture)
     [InlineData(@"\[x^2\], \[x_1\], \[x = 5\], \[\alpha\], \[ x + 1 \] and \[ \mathcal{F}[f](k) \]", @"x^2 | x_1 | x = 5 | \alpha | x + 1 | \mathcal{F}[f](k)")]
     // Formulas touching text, or made of a single sign
     [InlineData(@"3$\sigma$, 2$x$, 5$\times$, 2$(n+1)$, 90$°$, 25$°$C", @"\sigma | x | \times | (n+1) | ° | °")]
+    [InlineData("A$_{i, j}$B, so$$x + y$$is", "_{i, j} | x + y")]
     [InlineData("the $n$th, $x^*$s and $|V|$th", "n | x^* | |V|")]
     [InlineData(@"$v$(m/s), the $(n+1)$th, $a[i]$s and $|\psi\rangle$", @"v | (n+1) | a[i] | |\psi\rangle")]
     [InlineData("a $($ or $+$ sign", "( | +")]
     [InlineData("\"$x$\", '$y$', **$z$** and **$t$**, <b>$u$</b>", "x | y | z | t | u")]
     [InlineData(@"$f'(x)$, $y'' + y' = 0$, $f^{'}$, $x^\star$, 25 $^\circ$C, $f^[n]$, $a ^\dagger$ and Li$^[1]$", @"f'(x) | y'' + y' = 0 | f^{'} | x^\star | ^\circ | f^[n] | a ^\dagger | ^[1]")]
     [InlineData(@"$:=$, $* \to X$, $*$-algebra, $\text{is ""x"" or ""y}$ and $50\%$", @":= | * \to X | * | \text{is ""x"" or ""y} | 50\%")]
-    [InlineData(@"As $f\,'(x)$, $f(x_0)$, $a ^n$, $\beta ^n$ and $sin ^2 x$", @"f\,'(x) | f(x_0) | a ^n | \beta ^n | sin ^2 x")]
+    [InlineData(@"As $f\,'(x)$, $f(x_0)$, $a ^n$, $\beta ^n$, $~^{12}C ~ ^{14}C$ and $sin ^2 x$", @"f\,'(x) | f(x_0) | a ^n | \beta ^n | ~^{12}C ~ ^{14}C | sin ^2 x")]
     [InlineData(@"$$ \frac{a}{b} $$where $(x+1)^n$(for $n>0$) and $(\cos x)^n$($n>1$)", @"\frac{a}{b} | (x+1)^n | n>0 | (\cos x)^n | n>1")]
     // Names and numbers separated by commas
     [InlineData("Is $dp(i, j)$ or $T(root; u)$ in $(now, rem)$ or $[left, right)$?", "dp(i, j) | T(root; u) | (now, rem) | [left, right)")]
-    [InlineData(@"For $low, high$ in $1, 2, 3$, $$dist(src, dst)$$ is \( dist(dst, src) \).", "low, high | 1, 2, 3 | dist(src, dst) | dist(dst, src)")]
+    [InlineData(@"For $low, high$ in $1, 2, 3$, $$dist(src, dst)$$ is \( dist(dst, src) \), like \(PAB, PBC, PCA\).", "low, high | 1, 2, 3 | dist(src, dst) | dist(dst, src) | PAB, PBC, PCA")]
     [InlineData("$x=1,$则", "x=1,")]
     [InlineData("With $p$ $<0.05$ or $.5x$, and $w = \"ab\"$", "p | <0.05 | .5x | w = \"ab\"")]
     [InlineData(@"\$$x$", "x")]

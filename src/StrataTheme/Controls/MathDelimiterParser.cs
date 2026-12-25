@@ -40,6 +40,10 @@ public static class MathDelimiterParser
         /// A Chinese, Japanese or Korean word outside parentheses. One that ends a name isn't: <c>x轴</c>.
         /// </summary>
         EastAsianWord = 1024,
+        /// <summary>
+        /// What LaTeX can't read: a brace without its other half, or a <c>^</c> or <c>_</c> at the end.
+        /// </summary>
+        Broken = 2048,
     }
 
     /// <summary>
@@ -313,6 +317,11 @@ public static class MathDelimiterParser
             return false;
         }
 
+        // Code cut in half, unless LaTeX shows that only a brace is missing: "$\boxed{C)$". What ends with an opening
+        // brace is around another formula, "$\fbox{$\pi$}$", and an empty script would be left out.
+        if (traits.HasFlag(Traits.Broken) && (content[^1] is '{' or '^' or '_' || !HasLatex(content)))
+            return false;
+
         // Chinese, Japanese and Korean leave no space between their words or punctuation and the signs around them.
         if (content[0] is '，' or '。' or '、' or '；' or '：' or '？' or '！' or '）' or '】' or '》' or '」' ||
             traits.HasFlag(Traits.EastAsianWord) && !hasSyntax && !traits.HasFlag(Traits.Operator) ||
@@ -321,19 +330,24 @@ public static class MathDelimiterParser
             return false;
         }
 
-        // The second price or variable is still to come: "$5-$10", "$HOME/$USER".
-        if (!hasSyntax && (hasWord || char.IsAsciiDigit(content[0])) && content[^1] is '-' or '–' or '—' or '/')
+        // The second price or variable is still to come: "$5-$10", "$HOME/$USER", "$7 each so 5*7=$35".
+        if (!hasSyntax && (hasWord || char.IsAsciiDigit(content[0])) && content[^1] is '-' or '–' or '—' or '/' ||
+            isSingle && char.IsAsciiDigit(content[0]) && content[^1] == '=' && traits.HasFlag(Traits.LongWord) &&
+            content.IndexOfAny("\\^_{}") < 0)
+        {
             return false;
+        }
 
         // A bar on its own opens a ket, except where a regular expression offers another choice.
         if (content[0] == '|' && (content.StartsWith("|^") || followsText && content.Count('|') % 2 == 1))
             return false;
 
         // Names keep their underscores, so one doesn't make a formula of "$MY_VAR$OTHER". Nor does an equals sign
-        // between two of them: "df$total = df$price", "$n = [int]$env:N".
+        // between two of them: "df$total = df$price", "$n = [int]$env:N", or a space after a name: "plot(d$x, d$y)".
         if ((char.IsAsciiLetter(next) || next is '_' or '(') &&
-            (!CanEndTerm(content.TrimEnd()) || hasWord && content.IndexOfAny("\\^{}") < 0 &&
-             (!content.Contains('=') || followsText || EndsWithCast(content))))
+            (!CanEndTerm(content.TrimEnd()) || EndsWithCast(content) ||
+             hasWord && content.IndexOfAny("\\^{}") < 0 && (!content.Contains('=') || followsText) ||
+             isSingle && followsText && char.IsAsciiLetter(content[0]) && content.IndexOfAny(" ,") > 0))
         {
             return false;
         }
@@ -382,12 +396,15 @@ public static class MathDelimiterParser
         var last => char.IsLetterOrDigit(last) && (content.Length == 1 || content[^2] != '\\'),
     };
 
-    /// <summary>Whether it ends with a type that converts the variable after it: <c>(int)</c>, <c>[string]</c>.</summary>
+    /// <summary>
+    /// Whether it ends with a type that converts the variable after it: <c>(int)</c>, <c>[string]</c>, <c>[string[]]</c>.
+    /// </summary>
     private static bool EndsWithCast(ReadOnlySpan<char> content)
     {
+        content = content.EndsWith("[]]") ? content[..^3] : content[..^1];
         var start = content.LastIndexOfAny("([");
         return start > 0 && !char.IsLetterOrDigit(content[start - 1]) &&
-               content.Length - start > "(ab)".Length && IsName(content[(start + 1)..^1]);
+               content.Length - start > "(ab".Length && IsName(content[(start + 1)..]);
     }
 
     /// <summary>
@@ -473,6 +490,21 @@ public static class MathDelimiterParser
         return traits.HasFlag(Traits.Word) && !hasOperator || traits.HasFlag(Traits.LongWord) && !isStandalone;
     }
 
+    /// <summary>Whether it has a command of two letters or more, such as <c>\frac</c>, or a script in braces.</summary>
+    private static bool HasLatex(ReadOnlySpan<char> content)
+    {
+        for (; content.Length > 2; content = content[1..])
+        {
+            if (content[0] == '\\' && char.IsAsciiLetter(content[1]) && char.IsAsciiLetter(content[2]) ||
+                content[0] is '^' or '_' && content[1] == '{')
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool IsList(ReadOnlySpan<char> content)
     {
         var last = ' ';
@@ -493,6 +525,7 @@ public static class MathDelimiterParser
         var parentheses = 0;
         var previousWord = 0;
         var isSpaced = false;
+        var hasMatchOperator = false;
         for (var index = 0; index < content.Length; index++)
         {
             var character = content[index];
@@ -540,11 +573,25 @@ public static class MathDelimiterParser
                 case '{':
                     traits |= Traits.Syntax;
                     index = FindGroupEnd(content, index);
+                    if (index == content.Length)
+                        traits |= Traits.Broken;
                     break;
-                case '^' or '_' or '=' or '}':
+                case '}':
+                    traits |= Traits.Syntax | Traits.Broken;
+                    break;
+                case '^' or '_':
                     traits |= Traits.Syntax;
-                    if (character == '^' && StartsPattern(content, index))
+                    // Unlike a blank to fill in: "$x = \_\_$", "$x = ____$".
+                    if (index == content.Length - 1 && !IsEscaped(content, index) && !content.EndsWith("___"))
+                        traits |= Traits.Broken;
+                    if (character == '^' && StartsPattern(content, index, hasMatchOperator))
                         traits |= Traits.Pattern;
+                    break;
+                case '=':
+                    traits |= Traits.Syntax;
+                    break;
+                case '~' when index > 0 && content[index - 1] is '=' or '!':
+                    hasMatchOperator = true;
                     break;
                 case '+' or '-' or '−' or '*' or '/' or '<' or '>' or '×' or '÷' or '±' or '≤' or '≥' or '≠' or '≈':
                     traits |= Traits.Operator;
@@ -585,7 +632,7 @@ public static class MathDelimiterParser
     /// Whether a <c>^</c> starts a regular expression: it has no base, and either a set of characters after it, as in
     /// <c>^[a-z]</c> or <c>^\d</c>, or a match operator or a word before it, as in <c>$x =~ ^(a|b)$</c>.
     /// </summary>
-    private static bool StartsPattern(ReadOnlySpan<char> content, int caret)
+    private static bool StartsPattern(ReadOnlySpan<char> content, int caret, bool followsMatchOperator)
     {
         if (caret == 0 || !char.IsWhiteSpace(content[caret - 1]) &&
             content[caret - 1] is not ('\'' or '"' or '(' or '/' or '|' or ':' or '=' or '*'))
@@ -594,7 +641,7 @@ public static class MathDelimiterParser
         }
 
         var next = content[(caret + 1)..];
-        if (next.StartsWith("[") ||
+        if (followsMatchOperator || next.StartsWith("[") ||
             next.Length > 1 && next[0] == '\\' && next[1] is 'd' or 'w' or 's' &&
             (next.Length == 2 || !char.IsAsciiLetter(next[2])))
         {
@@ -602,9 +649,6 @@ public static class MathDelimiterParser
         }
 
         var before = content[..caret].TrimEnd();
-        if (before.Contains("=~", StringComparison.Ordinal))
-            return true;
-
         var wordStart = before.Length;
         while (wordStart > 0 && char.IsLetter(before[wordStart - 1]))
             wordStart--;

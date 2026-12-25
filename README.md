@@ -452,7 +452,7 @@ fence, `latex` included. Brackets escaped to show as such, like `\[1\]` or `\[TO
 
 A formula too wide for its line goes on over several lines, ending them after its operators, or shows its
 wrapped LaTeX when a part that can't be broken is still too wide. A command Strata doesn't draw shows as its
-LaTeX source, and so does a whole formula that isn't valid LaTeX, so nothing is left out silently. Selecting,
+LaTeX source, and so does a whole formula it can't read, so no term is left out silently. Selecting,
 copying and quoting give a formula back as LaTeX, which is also what assistive technology reads.
 
 `StrataMath` draws a single formula on its own: set `Latex`, and `DisplayMode` to false for one without the
