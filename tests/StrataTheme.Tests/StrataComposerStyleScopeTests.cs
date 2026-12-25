@@ -202,10 +202,11 @@ public sealed class StrataComposerStyleScopeTests(AvaloniaFixture fixture)
         finally { window.Close(); }
     });
 
+    /// <summary>But for Stop, whose quiet disc a touch composer's own fill would swallow (ATouchComposersStopDiscStandsOut).</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public Task ATouchComposersSendButtonHasTheDesktopsLookInEveryState(bool dark) => fixture.Dispatch(() =>
+    public Task ATouchComposersSendButtonHasTheDesktopsLook(bool dark) => fixture.Dispatch(() =>
     {
         var composer = new StrataChatComposer();
         var window = Host(composer, dark);
@@ -222,7 +223,6 @@ public sealed class StrataComposerStyleScopeTests(AvaloniaFixture fixture)
             composer.SteerWhileBusy = true;
             Same("steer");
             composer.PromptText = "";
-            Same("stop");
             composer.IsBusy = false;
             composer.IsEditing = true;
             Same("update");

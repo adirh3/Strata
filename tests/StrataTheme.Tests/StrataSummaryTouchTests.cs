@@ -158,6 +158,42 @@ public sealed class StrataSummaryTouchTests(AvaloniaFixture fixture)
             double Right(Control part) => part.TranslatePoint(new Point(part.Bounds.Width, 0), Part<Border>("PART_Pill"))!.Value.X;
         });
 
+    /// <summary>A page put away keeps its chips, and one whose name grew meanwhile has room for it once the page is back.</summary>
+    [Fact]
+    public Task AChipThatChangedWhileItsPageWasAwayShowsItsWholeName() =>
+        fixture.Dispatch(() =>
+        {
+            var chip = new StrataThink { Label = "Search", Icon = StrataIcons.Search, Content = "Details", MaxWidth = 760 };
+            var page = new StackPanel { Margin = new Thickness(16, 100), Children = { chip } };
+            var window = new Window { Width = 900, Height = 700 };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
+            {
+                Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
+            });
+            window.Content = page;
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var pill = Part<Border>("PART_Pill");
+                // Its width would otherwise still be on its way.
+                pill.Transitions = null;
+                window.Content = null;
+                Dispatcher.UIThread.RunJobs();
+                chip.Label = "Searched the repository";
+
+                window.Content = page;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.False(Part<TextBlock>("PART_LabelText").TextLayout.TextLines[0].HasCollapsed);
+                var chevron = Part<StrataLineIcon>("PART_ExpandIcon");
+                Assert.InRange(chevron.TranslatePoint(new Point(chevron.Bounds.Width, 0), pill)!.Value.X, 1, pill.Bounds.Width);
+            }
+            finally { window.Close(); }
+
+            T Part<T>(string name) where T : Control => chip.GetVisualDescendants().OfType<T>().Single(part => part.Name == name);
+        });
+
     /// <summary>A card at work or opened from it has room for a longer name than a chip, and shows all of it.</summary>
     [Fact]
     public Task ACardAtWorkShowsItsWholeName() =>

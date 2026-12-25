@@ -857,6 +857,62 @@ public class StrataComposerPickerTests
         });
     }
 
+    /// <summary>A touch composer is filled itself, so its disc to stop has to stand out from that in every theme, and what is on it too.</summary>
+    [Theory]
+    [InlineData("Light", 1.2, 4.5)]
+    [InlineData("Dark", 1.2, 4.5)]
+    [InlineData("HighContrast", 3, 4.5)]
+    public async Task ATouchComposersStopDiscStandsOut(string theme, double disc, double glyph)
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var host = Host.Create();
+            host.Window.RequestedThemeVariant = theme switch
+            {
+                "Light" => ThemeVariant.Light,
+                "Dark" => ThemeVariant.Dark,
+                _ => StrataThemeVariants.HighContrast
+            };
+            host.Composer.Classes.Add("mobile");
+            host.Composer.PromptText = "Go on";
+            Dispatcher.UIThread.RunJobs();
+            var send = host.Composer.GetVisualDescendants().OfType<Button>().Single(static button => button.Name == "PART_SendButton");
+            var surface = send.GetVisualDescendants().OfType<Border>().Single(static border => border.Name == "PART_Surface");
+            var fill = Solid(host.Composer.GetVisualDescendants().OfType<Border>().First(static border => border.Name == "PART_Root").Background);
+            if (theme == "HighContrast")
+                Assert.True(Contrast(Solid(send.Foreground), Solid(surface.Background)) >= glyph);
+
+            host.Composer.PromptText = "";
+            host.Composer.IsBusy = true;
+            Dispatcher.UIThread.RunJobs();
+            var stop = Over(Solid(surface.Background), fill);
+            Assert.True(Contrast(stop, fill) >= disc, $"{stop} on {fill}");
+            Assert.True(Contrast(Solid(send.Foreground), stop) >= glyph, $"{send.Foreground} on {stop}");
+            host.Window.Close();
+        });
+
+        static Color Solid(IBrush? brush) => Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+
+        static Color Over(Color top, Color below)
+        {
+            byte Mix(byte upper, byte lower) => (byte)Math.Round((upper * top.A + lower * (255 - top.A)) / 255d);
+            return Color.FromRgb(Mix(top.R, below.R), Mix(top.G, below.G), Mix(top.B, below.B));
+        }
+
+        static double Contrast(Color one, Color other)
+        {
+            var (a, b) = (Luminance(one), Luminance(other));
+            return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+        }
+
+        static double Luminance(Color color)
+        {
+            static double Linear(byte channel) =>
+                channel / 255d is var value && value <= 0.03928 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);
+            return 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+        }
+    }
+
     [Fact]
     public async Task VoiceBarLanguage_ShowsTheChosenOne_AndItsMenuChoosesAnother()
     {

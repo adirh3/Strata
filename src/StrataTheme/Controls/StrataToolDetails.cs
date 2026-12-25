@@ -49,6 +49,7 @@ public class StrataToolDetails : Decorator
         AvaloniaProperty.Register<StrataToolDetails, bool>(nameof(IsFailed));
 
     private bool _isStale = true;
+    private double _markdownSize = 12.5;
 
     static StrataToolDetails()
     {
@@ -57,6 +58,13 @@ public class StrataToolDetails : Decorator
         ProgressProperty.Changed.AddClassHandler<StrataToolDetails>((control, _) => control.MarkStale());
         IsFailedProperty.Changed.AddClassHandler<StrataToolDetails>((control, _) => control.MarkStale());
     }
+
+    /// <summary>Creates the details of a step.</summary>
+    public StrataToolDetails() => ResourcesChanged += (_, _) =>
+    {
+        if (ReadMarkdownSize() && Child is not null)
+            MarkStale();
+    };
 
     public string? Parameters
     {
@@ -94,6 +102,7 @@ public class StrataToolDetails : Decorator
         if (_isStale)
         {
             _isStale = false;
+            ReadMarkdownSize();
             Child = Build(Parameters, Progress, Result, IsFailed);
         }
 
@@ -144,12 +153,19 @@ public class StrataToolDetails : Decorator
     }
 
     // Sized before it gets its text, so the text is laid out once.
-    private StrataMarkdown CreateMarkdown(string text)
+    private StrataMarkdown CreateMarkdown(string text) => new() { IsInline = true, FontSize = _markdownSize, Markdown = text };
+
+    /// <summary>
+    /// Reads the size its markdown takes; true when that is another than before. A binding to this control's resources
+    /// would keep every progress update that a later one replaced.
+    /// </summary>
+    private bool ReadMarkdownSize()
     {
-        var markdown = new StrataMarkdown { IsInline = true };
-        markdown.Bind(StrataMarkdown.FontSizeProperty, this.GetResourceObservable("Font.SizeWorkLabel"));
-        markdown.Markdown = text;
-        return markdown;
+        if (!this.TryFindResource("Font.SizeWorkLabel", ActualThemeVariant, out var value) || value is not double size || size == _markdownSize)
+            return false;
+
+        _markdownSize = size;
+        return true;
     }
 
     private static Grid BuildFields(IReadOnlyList<KeyValuePair<string, string>> fields)

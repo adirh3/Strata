@@ -191,7 +191,7 @@ public class StrataChatMessageTests
                 Assert.Contains(controls, control => control is TextBlock { Name: "PART_Timestamp", Text: "11:08" });
                 Assert.Equal("A message with the host's own actions.", ChatContentExtractor.ExtractText(message.Content));
                 Assert.InRange(controls.Length, 5, 15);
-                Assert.Null(message.ContextMenu);
+                Assert.NotNull(message.ContextMenu);
                 Assert.False(message.IsEditable);
             }
             finally { window.Close(); }

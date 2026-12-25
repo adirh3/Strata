@@ -43,6 +43,58 @@ public sealed class StrataToolDetailsTests
     public void AnythingButFieldLines_StaysMarkdown(string? text)
         => Assert.Null(StrataToolDetails.ParseFields(text));
 
+    /// <summary>A step at work reports again and again. What a later update replaced is let go of, and none loses the size it had.</summary>
+    [Fact]
+    public async Task ReplacedProgressIsLetGoOf_AndTheTextFollowsItsSize()
+    {
+        var replaced = new List<WeakReference>();
+        Window? window = null;
+        StrataToolDetails? details = null;
+        await _fixture.Dispatch(() =>
+        {
+            details = new StrataToolDetails();
+            window = new Window { Width = 480, Height = 300, Content = details };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
+            {
+                Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
+            });
+            window.Show();
+            for (var update = 0; update < 5; update++)
+                replaced.Add(ReportProgress(details, window, $"Indexing **{update}** of 400 files"));
+            Assert.Equal(12.5, Progress(details).FontSize);
+        });
+
+        await _fixture.Dispatch(() =>
+        {
+            for (var frame = 0; frame < 3; frame++)
+            {
+                Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+            }
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            // The renderer can still hold the one it drew last.
+            Assert.DoesNotContain(replaced.SkipLast(2), static text => text.IsAlive);
+
+            window!.Resources["Font.SizeWorkLabel"] = 16d;
+            window.UpdateLayout();
+            Assert.Equal(16, Progress(details!).FontSize);
+            window.Close();
+        });
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference ReportProgress(StrataToolDetails details, Window window, string text)
+        {
+            details.Progress = text;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            return new WeakReference(Progress(details));
+        }
+
+        static StrataMarkdown Progress(StrataToolDetails details) => details.GetVisualDescendants().OfType<StrataMarkdown>().Single();
+    }
+
     [Fact]
     public Task ToolDetailsHonorHostTemplateStylesAcrossExpansion() =>
         _fixture.Dispatch(() =>

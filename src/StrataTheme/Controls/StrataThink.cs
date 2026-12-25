@@ -9,6 +9,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace StrataTheme.Controls;
 
@@ -51,6 +52,7 @@ public class StrataThink : TemplatedControl
     private bool _initialWidthTransitionSuppressed;
     private bool _isUserInteractionExpand;
     private bool _isCollapsedWidthClamped;
+    private bool _isMeasuredAway;
     private object? _displayedContent;
     private object? _displayedPreviewContent;
     // Whether the live activity card is shown: follows IsActive after ActivityRevealDelay/ActivitySettleDelay.
@@ -264,6 +266,14 @@ public class StrataThink : TemplatedControl
             SyncActivityShown();
             UpdateActivityPresentation();
         }
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        // Its parts have their sizes by now, which don't resolve outside the tree.
+        if (_isMeasuredAway && this.IsAttachedToVisualTree())
+            ApplyWidthForState();
+        return base.MeasureOverride(availableSize);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -492,6 +502,8 @@ public class StrataThink : TemplatedControl
         FitLabel(double.PositiveInfinity);
 
         _headerRow.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        // Outside the tree it measures too narrow, and is measured again once it is back.
+        _isMeasuredAway = !this.IsAttachedToVisualTree();
         var width = Math.Max(56, _headerRow.DesiredSize.Width + HorizontalChrome);
 
         if (Parent is Control parent && parent.Bounds.Width > 1 && width > parent.Bounds.Width)

@@ -57,6 +57,8 @@
           <SolidColorBrush x:Key="Brush.ComposerOrbWorking" Color="{DynamicResource Color.Surface2}" />
           <SolidColorBrush x:Key="Brush.ComposerOrbWorkingHover" Color="{DynamicResource Color.ControlPressed}" />
           <SolidColorBrush x:Key="Brush.ComposerOrbWorkingForeground" Color="{DynamicResource Color.TextPrimary}" />
+          <!-- A touch composer is filled itself, so its disc is a shade over that. -->
+          <SolidColorBrush x:Key="Brush.ComposerTouchOrbWorking" Color="#1A18181C" />
           <LinearGradientBrush x:Key="Brush.ComposerOrbListening" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Offset="0" Color="#8B5CF6" />
             <GradientStop Offset="1" Color="#EC4899" />
@@ -112,6 +114,7 @@
           <SolidColorBrush x:Key="Brush.ComposerOrbWorking" Color="#1C1C24" />
           <SolidColorBrush x:Key="Brush.ComposerOrbWorkingHover" Color="#2A2A34" />
           <SolidColorBrush x:Key="Brush.ComposerOrbWorkingForeground" Color="{DynamicResource Color.TextOnAccent}" />
+          <SolidColorBrush x:Key="Brush.ComposerTouchOrbWorking" Color="#29FFFFFF" />
           <LinearGradientBrush x:Key="Brush.ComposerOrbListening" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Offset="0" Color="#A78BFA" />
             <GradientStop Offset="1" Color="#F472B6" />
@@ -131,6 +134,13 @@
             <GradientStop Offset="0.6" Color="#A78BFA" />
             <GradientStop Offset="1" Color="#F472B6" />
           </LinearGradientBrush>
+        </ResourceDictionary>
+        <!-- High contrast: solid, as its accent is. An arrow is hard to make out on a gradient, and so is a quiet disc.
+             The rest is Dark's. -->
+        <ResourceDictionary x:Key="{x:Static strata:StrataThemeVariants.HighContrast}">
+          <SolidColorBrush x:Key="Brush.ComposerOrbReady" Color="{DynamicResource Color.AccentDefault}" />
+          <SolidColorBrush x:Key="Brush.ComposerOrbReadyHover" Color="{DynamicResource Color.AccentHover}" />
+          <SolidColorBrush x:Key="Brush.ComposerTouchOrbWorking" Color="{DynamicResource Color.DangerDefault}" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
       <StreamGeometry x:Key="Composer.Icon.Remove">M6.4 6.4a1 1 0 0 1 1.4 0L12 10.6l4.2-4.2a1 1 0 1 1 1.4 1.4L13.4 12l4.2 4.2a1 1 0 1 1-1.4 1.4L12 13.4l-4.2 4.2a1 1 0 0 1-1.4-1.4L10.6 12 6.4 7.8a1 1 0 0 1 0-1.4z</StreamGeometry>
@@ -1906,6 +1916,13 @@
   </Style>
   <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_SendButton /template/ Border#PART_FocusRing">
     <Setter Property="Margin" Value="3" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton /template/ Border#PART_Surface,
+                   controls|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.ComposerTouchOrbWorking}" />
   </Style>
   <!-- The breath hugs the 38dp disc, not the whole 48dp target. -->
   <Style Selector="controls|StrataChatComposer.mobile /template/ Border#PART_SendHalo">
