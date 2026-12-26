@@ -6,6 +6,8 @@
 
   <ControlTheme x:Key="{x:Type controls:StrataApprovalCard}" TargetType="controls:StrataApprovalCard">
     <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <!-- Details scroll sideways, as a diff needs. A host whose details are prose turns that off, so they wrap. -->
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
     <Setter Property="Template">
       <ControlTemplate>
         <!-- Fills up to a reading width from the start edge, like the messages around it. A MaxWidth on
@@ -41,7 +43,7 @@
                                              Foreground="{DynamicResource Brush.TextSecondary}"
                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
                   </Border>
-                  <TextBlock Grid.Column="1"
+                  <TextBlock Name="PART_Title" Grid.Column="1"
                              Text="{TemplateBinding Title}"
                              FontSize="13.5"
                              FontWeight="SemiBold"
@@ -57,7 +59,8 @@
                     <StackPanel Orientation="Horizontal" Spacing="5">
                       <Ellipse Name="PART_StatusDot" Width="6" Height="6" VerticalAlignment="Center"
                                Fill="{DynamicResource Brush.WarningDefault}" />
-                      <TextBlock Text="{TemplateBinding StatusText}"
+                      <TextBlock Name="PART_StatusText"
+                                 Text="{TemplateBinding StatusText}"
                                  FontSize="11"
                                  FontWeight="SemiBold"
                                  VerticalAlignment="Center"
@@ -96,7 +99,7 @@
                                            Data="{x:Static controls:StrataIcons.ShieldCheck}"
                                            Foreground="{DynamicResource Brush.AccentDefault}"
                                            VerticalAlignment="Top" Margin="0,1,0,0" />
-                  <TextBlock Grid.Column="1" TextWrapping="Wrap" FontSize="12.5"
+                  <TextBlock Name="PART_NoteText" Grid.Column="1" TextWrapping="Wrap" FontSize="12.5"
                              Foreground="{DynamicResource Brush.TextSecondary}">
                     <Run Text="{Binding NoteLabel, RelativeSource={RelativeSource TemplatedParent}}" FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
                     <Run Text=" " />
@@ -109,7 +112,7 @@
                                            Data="{x:Static controls:StrataIcons.Alert}"
                                            Foreground="{DynamicResource Brush.WarningDefault}"
                                            VerticalAlignment="Top" Margin="0,1,0,0" />
-                  <TextBlock Grid.Column="1" Text="{TemplateBinding Warning}" TextWrapping="Wrap" FontSize="12.5"
+                  <TextBlock Name="PART_WarningText" Grid.Column="1" Text="{TemplateBinding Warning}" TextWrapping="Wrap" FontSize="12.5"
                              Foreground="{DynamicResource Brush.TextSecondary}" />
                 </Grid>
 
@@ -120,11 +123,11 @@
                                 HorizontalAlignment="Left"
                                 IsChecked="{Binding IsDetailsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                     <StackPanel Orientation="Horizontal" Spacing="4">
-                      <TextBlock Text="{TemplateBinding DetailsLabel}" FontSize="12" VerticalAlignment="Center" />
+                      <TextBlock Name="PART_DetailsLabel" Text="{TemplateBinding DetailsLabel}" FontSize="12" VerticalAlignment="Center" />
                       <controls:StrataLineIcon Name="PART_DetailsChevron" Width="12" Height="12" StrokeThickness="1.8"
                                                Data="{x:Static controls:StrataIcons.ChevronDown}"
                                                VerticalAlignment="Center"
-                                               RenderTransformOrigin="0.5,0.5" />
+                                               RenderTransformOrigin="50%,50%" />
                     </StackPanel>
                   </ToggleButton>
                   <Border Name="PART_Details"
@@ -133,7 +136,8 @@
                           BorderBrush="{DynamicResource Brush.GlassDivider}"
                           BorderThickness="1"
                           ClipToBounds="True">
-                    <ScrollViewer MaxHeight="280" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer MaxHeight="280" VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}">
                       <ContentPresenter Content="{TemplateBinding Details}" Margin="10,8" />
                     </ScrollViewer>
                   </Border>
@@ -167,10 +171,10 @@
                                          Data="{x:Static controls:StrataIcons.Clock}"
                                          Foreground="{DynamicResource Brush.TextTertiary}" IsVisible="False" />
               </Panel>
-              <TextBlock Grid.Column="1" Text="{TemplateBinding Receipt}"
+              <TextBlock Name="PART_ReceiptText" Grid.Column="1" Text="{TemplateBinding Receipt}"
                          FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"
                          Foreground="{DynamicResource Brush.TextSecondary}" />
-              <TextBlock Grid.Column="2" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+              <TextBlock Name="PART_ReceiptSubject" Grid.Column="2" FontSize="12.5" VerticalAlignment="Center" MaxLines="1" TextTrimming="CharacterEllipsis"
                          Foreground="{DynamicResource Brush.TextTertiary}">
                 <Run Text="· " />
                 <Run Text="{Binding Title, RelativeSource={RelativeSource TemplatedParent}}" />
@@ -269,6 +273,41 @@
     </Style>
     <Style Selector="^ /template/ ToggleButton.approval-disclosure:checked">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+
+    <!-- ─── Touch: words at the scale of the messages around it, and Details a finger's target ─── -->
+    <Style Selector="^:touch /template/ TextBlock#PART_Title">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
+    </Style>
+    <Style Selector="^:touch /template/ TextBlock#PART_StatusText">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+    </Style>
+    <Style Selector="^:touch /template/ TextBlock#PART_Intention, ^:touch /template/ TextBlock#PART_NoteText,
+                     ^:touch /template/ TextBlock#PART_WarningText, ^:touch /template/ TextBlock#PART_Error,
+                     ^:touch /template/ SelectableTextBlock#PART_SubjectText">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+    </Style>
+    <!-- Code runs wide, so more of a command shows at the smallest rung. -->
+    <Style Selector="^:touch:code /template/ SelectableTextBlock#PART_SubjectText">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+    </Style>
+    <Style Selector="^:touch /template/ TextBlock#PART_ReceiptText, ^:touch /template/ TextBlock#PART_ReceiptSubject">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+    </Style>
+    <Style Selector="^:touch /template/ ToggleButton.approval-disclosure">
+      <Setter Property="MinHeight" Value="48" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Interactive}" />
+    </Style>
+    <Style Selector="^:touch /template/ TextBlock#PART_DetailsLabel">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+    </Style>
+    <Style Selector="^:touch /template/ StackPanel#PART_DetailsArea">
+      <Setter Property="Margin" Value="0,2,0,0" />
+      <Setter Property="Spacing" Value="0" />
+    </Style>
+    <Style Selector="^:touch:has-details:not(:details-open) /template/ ContentPresenter#PART_Actions">
+      <Setter Property="Margin" Value="0,2,0,0" />
     </Style>
   </ControlTheme>
 
