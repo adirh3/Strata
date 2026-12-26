@@ -344,6 +344,7 @@ public sealed class AnimationLifecycleTests
     [InlineData("replay", 0)]
     [InlineData("hide", 1)]
     [InlineData("detach", 1)]
+    [InlineData("detach and replay", 0)]
     [InlineData("never shown", 1)]
     public Task CompositedExitIsCalledOffByItsOwnerAndEndedByAnyoneElse(string interruption, int expectedLeft) =>
         _fixture.Dispatch(() =>
@@ -371,8 +372,15 @@ public sealed class AnimationLifecycleTests
                         parent.IsVisible = false;
                         break;
                     case "detach":
+                    case "detach and replay":
                         parent.Child = null;
                         parent.Child = target;
+                        if (interruption == "detach and replay")
+                        {
+                            SlideFadeEntrance.PlayCompositedFrom(target, 0, TimeSpan.FromMinutes(1), offsetX: 16);
+                            SlideFadeEntrance.StopComposited(target);
+                        }
+                        Dispatcher.UIThread.RunJobs();
                         break;
                 }
 
@@ -396,6 +404,32 @@ public sealed class AnimationLifecycleTests
                 using var frame = window.CaptureRenderedFrame();
                 Dispatcher.UIThread.RunJobs();
             }
+        });
+
+    [Fact]
+    public Task DetachingAnAncestorDuringExitLetsTheOwnerRemoveTheChildOnce() =>
+        _fixture.Dispatch(() =>
+        {
+            var target = new Border();
+            var hosts = new Panel { Children = { target } };
+            var window = new Window { Content = hosts, Width = 200, Height = 160 };
+            try
+            {
+                window.Show();
+                var detached = 0;
+                var completed = 0;
+                target.DetachedFromVisualTree += (_, _) => detached++;
+                SlideFadeEntrance.LeaveComposited(target, duration: TimeSpan.FromMinutes(1), left: () =>
+                {
+                    completed++;
+                    hosts.Children.Remove(target);
+                });
+                window.Content = null;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Empty(hosts.Children);
+                Assert.Equal((1, 1), (detached, completed));
+            }
+            finally { window.Close(); }
         });
 
     private static T GetRenderedVisualValue<T>(CompositionVisual visual, string property)

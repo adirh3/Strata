@@ -64,11 +64,16 @@ public static class SlideFadeEntrance
     /// The host must own its opacity and transform. Hiding, detaching or replaying cancels the motion.
     /// A <paramref name="fromScale"/> below 1 also grows the host into place from
     /// <paramref name="scaleOrigin"/> (relative to its bounds; its bottom centre by default).
-    /// An <paramref name="offsetX"/> brings it in from the side, as a page that follows another.
     /// </summary>
     public static void PlayComposited(
         Control host, double offsetY = 12, TimeSpan? duration = null, TimeSpan? delay = null,
-        double fromScale = 1, Point? scaleOrigin = null, double offsetX = 0)
+        double fromScale = 1, Point? scaleOrigin = null) =>
+        PlayCompositedFrom(host, offsetY, duration, offsetX: 0, delay, fromScale, scaleOrigin);
+
+    /// <summary>A page following another can also enter from the side.</summary>
+    internal static void PlayCompositedFrom(
+        Control host, double offsetY, TimeSpan? duration, double offsetX, TimeSpan? delay = null,
+        double fromScale = 1, Point? scaleOrigin = null)
     {
         StopComposited(host);
         if (!host.IsAttachedToVisualTree() || !host.IsEffectivelyVisible)
@@ -230,7 +235,14 @@ public static class SlideFadeEntrance
             _completion = DispatcherTimer.RunOnce(Finish, _duration + _delay, DispatcherPriority.Background);
         }
 
-        private void OnDetached(object? sender, VisualTreeAttachmentEventArgs e) => Finish();
+        private void OnDetached(object? sender, VisualTreeAttachmentEventArgs e)
+        {
+            // Removing a child while Avalonia is detaching its ancestor would detach the child twice.
+            if (Left is not null)
+                Dispatcher.UIThread.Post(Finish);
+            else
+                StopComposited(_host);
+        }
 
         /// <summary>Ends the motion where it was going: at rest, or away.</summary>
         private void Finish()

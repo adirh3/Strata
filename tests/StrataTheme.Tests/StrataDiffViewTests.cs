@@ -64,6 +64,7 @@ public sealed class StrataDiffViewTests(AvaloniaFixture fixture)
             UnifiedDiffBuilder.BuildFromEdits([("a\nb\nc", "a\nx\nc"), (null, "@@ -1 +1 @@\n+new\ndiff --git a b"), ("gone", null)], isCreate: false),
             UnifiedDiffBuilder.BuildFromEdits([("one", "two")], isCreate: false),
             UnifiedDiffBuilder.BuildFromEdits([(null, "1\n\n3")], isCreate: true),
+            UnifiedDiffBuilder.BuildFromSnapshots("before\nkeep", "after\nkeep"),
             UnifiedDiffBuilder.BuildFromSnapshots(string.Join('\n', Enumerable.Range(1, 40)), string.Join('\n', Enumerable.Range(1, 40).Where(line => line is not (9 or 30)))),
             UnifiedDiffBuilder.BuildFromEdits([], isCreate: false),
         ];

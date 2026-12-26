@@ -269,8 +269,8 @@ public static class UnifiedDiffBuilder
         var oldNumbers = lines.Where(static line => line.OldLineNumber.HasValue).Select(static line => line.OldLineNumber!.Value).ToList();
         var newNumbers = lines.Where(static line => line.NewLineNumber.HasValue).Select(static line => line.NewLineNumber!.Value).ToList();
 
-        var oldStart = first.OldLineNumber ?? Math.Max(0, (first.NewLineNumber ?? 1) - 1);
-        var newStart = first.NewLineNumber ?? Math.Max(0, (first.OldLineNumber ?? 1) - 1);
+        var oldStart = oldNumbers.Count > 0 ? oldNumbers[0] : Math.Max(0, (first.NewLineNumber ?? 1) - 1);
+        var newStart = newNumbers.Count > 0 ? newNumbers[0] : Math.Max(0, (first.OldLineNumber ?? 1) - 1);
 
         return $"@@ -{oldStart},{oldNumbers.Count} +{newStart},{newNumbers.Count} @@";
     }

@@ -24,10 +24,11 @@ using StrataTheme.Animation;
 namespace StrataTheme.Controls;
 
 // Position the toolbar before Avalonia attaches and styles the template. Moving it
-// afterwards makes every assistant answer style its entire action subtree twice, and
-// a menu button its host never shows would be styled just to stay hidden.
+// afterwards makes every assistant answer style its entire action subtree twice.
 internal sealed class MessageLayoutTemplate : IControlTemplate
 {
+    public bool ReadOnlyAnswer { get; set; }
+
     [Avalonia.Metadata.Content]
     public required IControlTemplate Layout { get; set; }
 
@@ -37,8 +38,13 @@ internal sealed class MessageLayoutTemplate : IControlTemplate
         if (result?.NameScope is not { } scope || control is not StrataChatMessage message)
             return result;
 
-        if (!message.HasContextMenu && scope.Find<Button>("PART_MoreButton") is { Parent: Panel buttons } more)
-            buttons.Children.Remove(more);
+        if (ReadOnlyAnswer)
+        {
+            if (scope.Find<Button>("PART_EditButton") is { Parent: Panel editRow } edit)
+                editRow.Children.Remove(edit);
+            if (scope.Find<Button>("PART_RegenerateButton") is { Parent: Panel retryRow } retry)
+                retryRow.Children.Remove(retry);
+        }
         if (message.Role == StrataChatRole.Assistant
             && scope.Find<Border>("PART_ActionLayer") is { Parent: Panel row } actions
             && scope.Find<WrapPanel>("PART_HeaderRow") is { } footer
@@ -434,8 +440,7 @@ public partial class StrataChatMessage : TemplatedControl
 
     /// <summary>
     /// The message's own menu, opened by a right-click, a long press or More. A host that answers those itself (a phone,
-    /// where a long press selects text) turns it off before the message is shown, which then builds neither the menu nor
-    /// More. On by default.
+    /// where a long press selects text) turns it off to hide More and skip building the menu. On by default.
     /// </summary>
     public static readonly StyledProperty<bool> HasContextMenuProperty =
         AvaloniaProperty.Register<StrataChatMessage, bool>(nameof(HasContextMenu), true);

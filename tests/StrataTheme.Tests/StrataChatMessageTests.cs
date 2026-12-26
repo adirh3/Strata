@@ -211,18 +211,44 @@ public class StrataChatMessageTests
             try
             {
                 window.Show();
-                var theme = Assert.IsType<Avalonia.Styling.ControlTheme>(window.FindResource("StrataChatMessage.Answer"));
-                StrataChatMessage Answer(bool hasMenu) => new() { Theme = theme, HasContextMenu = hasMenu, Content = new TextBlock { Text = "An answer." } };
+                var theme = Assert.IsType<Avalonia.Styling.ControlTheme>(window.FindResource("StrataChatMessage.ReadOnlyAnswer"));
+                StrataChatMessage Answer(bool hasMenu) => new()
+                {
+                    Theme = theme, HasContextMenu = hasMenu,
+                    Content = new TextBlock { Text = "An answer." }
+                };
                 var desktop = Answer(hasMenu: true);
                 var phone = Answer(hasMenu: false);
-                window.Content = new StackPanel { Children = { desktop, phone } };
+                var layers = new VisualLayerManager { EnableOverlayLayer = true, Child = new StackPanel { Children = { desktop, phone } } };
+                SetEnablePopupOverlayLayer(layers, true);
+                window.Content = layers;
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
 
                 string[] Actions(StrataChatMessage message) =>
                     message.GetVisualDescendants().OfType<Button>().Select(button => button.Name!).ToArray();
                 Assert.Equal(["PART_CopyButton", "PART_ReplyButton", "PART_ShareButton", "PART_MoreButton"], Actions(desktop));
-                Assert.Equal(["PART_CopyButton", "PART_ReplyButton", "PART_ShareButton"], Actions(phone));
+                var more = FindButton(phone, "PART_MoreButton");
+                Assert.False(more.IsEffectivelyVisible);
+                Assert.Null(phone.ContextMenu);
+
+                phone.HasContextMenu = true;
+                window.UpdateLayout();
+                Assert.True(more.IsEffectivelyVisible);
+                Assert.Equal(phone.MoreActionsLabel, Avalonia.Automation.AutomationProperties.GetName(more));
+                Click(more);
+                Assert.True(phone.ContextMenu?.IsOpen);
+                phone.ContextMenu!.Close();
+
+                var edits = 0;
+                var retries = 0;
+                desktop.EditRequested += (_, _) => edits++;
+                desktop.RegenerateRequested += (_, _) => retries++;
+                desktop.Theme = Assert.IsType<Avalonia.Styling.ControlTheme>(window.FindResource("StrataChatMessage.Answer"));
+                window.UpdateLayout();
+                Click(FindButton(desktop, "PART_EditButton"));
+                Click(FindButton(desktop, "PART_RegenerateButton"));
+                Assert.Equal((1, 1), (edits, retries));
             }
             finally { window.Close(); }
         });
