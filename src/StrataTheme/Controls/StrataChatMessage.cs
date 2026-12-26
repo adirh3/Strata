@@ -1585,7 +1585,7 @@ public partial class StrataChatMessage : TemplatedControl
         if (!HasSelectionActions || IsEditing || !_isAttachedToVisualTree || StrataTextSelection.HasTouchSelection(this))
             return;
 
-        var selectedText = StrataTextSelection.GetActiveSelectedText(this) ?? textBlock.SelectedText;
+        var selectedText = SelectedTextIn(textBlock);
         if (string.IsNullOrWhiteSpace(selectedText))
         {
             TryOpenHighlightedComment(textBlock, releasePoint);
@@ -1606,6 +1606,11 @@ public partial class StrataChatMessage : TemplatedControl
         // PopupAnimationHelper, where Open() would be ignored until the fade finishes.
         popup.IsOpen = true;
     }
+
+    /// <summary>The words and formulas the actions quote: a selection across blocks, or the one in <paramref name="textBlock"/>.</summary>
+    private string SelectedTextIn(SelectableTextBlock textBlock) =>
+        StrataTextSelection.GetActiveSelectedText(this)
+        ?? new StrataTextSelection.TextRange(textBlock, textBlock.SelectionStart, textBlock.SelectionEnd).Text;
 
     /// <summary>
     /// Anchor for the selection pill: the top of the selected line nearest the pointer, at the
@@ -1867,7 +1872,7 @@ public partial class StrataChatMessage : TemplatedControl
             return;
 
         if (_selectionReplySource is not { } source
-            || !string.Equals(source.SelectedText, _selectionReplyText, StringComparison.Ordinal))
+            || !string.Equals(SelectedTextIn(source), _selectionReplyText, StringComparison.Ordinal))
         {
             HideSelectionReply();
         }

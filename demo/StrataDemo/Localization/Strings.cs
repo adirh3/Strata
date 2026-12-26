@@ -290,6 +290,13 @@ public sealed class Strings
             ["MermaidDiagrams.Subtitle"] = "Flowcharts, sequences, state machines, class diagrams, timelines, and quadrant charts rendered from standard Mermaid syntax via StrataMarkdown.",
             ["MermaidDiagrams.Footer"] = "Use ```mermaid fenced blocks with graph/flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, timeline, or quadrantChart syntax. Pie and xychart-beta also supported.",
 
+            // Math formulas
+            ["MathFormulas"] = "Math Formulas",
+            ["MathFormulas.Subtitle"] = "LaTeX math in text, lists, tables, and equations of its own, drawn natively via StrataMarkdown.",
+            ["MathFormulas.Content"] = "The roots of $ax^2 + bx + c = 0$ are $x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$. The area under a bell curve is:\n\n$$\\int_{-\\infty}^{\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi}$$\n\n| **Measure** | **Formula** |\n|---|---|\n| Mean | $\\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i$ |\n| Variance | $\\sigma^2 = \\frac{1}{n} \\sum_{i=1}^{n} (x_i - \\bar{x})^2$ |\n\n- Prices such as $5 and $20 stay text, and so does `$x$` in code.\n- A command Strata doesn't draw shows its source: $\\unknown{x}$.",
+            ["MathFormulas.WideContent"] = "In a narrow column, a long formula such as $a_{1} + a_{2} + a_{3} + a_{4} + a_{5} + a_{6} + a_{7} + a_{8} + a_{9} + a_{10} + a_{11} + a_{12} + a_{13} + a_{14} + a_{15} = 0$ goes on over several lines.",
+            ["MathFormulas.Footer"] = "Write $...$ or \\(...\\) within text, and $$...$$, \\[...\\], or a ```math fence for an equation of its own.",
+
             // RTL chart regression samples
             ["RtlCharts"] = "RTL Chart Regression Samples",
             ["RtlCharts.Subtitle"] = "Hebrew and mixed-direction labels across line, bar, donut, and pie charts.",
@@ -692,6 +699,13 @@ public sealed class Strings
             ["MermaidDiagrams"] = "תרשימי Mermaid",
             ["MermaidDiagrams.Subtitle"] = "תרשימי זרימה, רצפים, מכונות מצב, תרשימי מחלקות, צירי זמן ותרשימי רבעים מתחביר Mermaid סטנדרטי באמצעות StrataMarkdown.",
             ["MermaidDiagrams.Footer"] = "השתמשו בבלוקי ```mermaid עם graph/flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, timeline או quadrantChart. תמיכה גם ב-pie ו-xychart-beta.",
+
+            // Math formulas
+            ["MathFormulas"] = "נוסחאות מתמטיות",
+            ["MathFormulas.Subtitle"] = "נוסחאות LaTeX בתוך טקסט, רשימות וטבלאות וגם כמשוואות נפרדות, ש-StrataMarkdown מצייר ישירות.",
+            ["MathFormulas.Content"] = "השורשים של $ax^2 + bx + c = 0$ הם $x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$. השטח מתחת לעקומת הפעמון הוא:\n\n$$\\int_{-\\infty}^{\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi}$$\n\n| **מדד** | **נוסחה** |\n|---|---|\n| ממוצע | $\\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i$ |\n| שונות | $\\sigma^2 = \\frac{1}{n} \\sum_{i=1}^{n} (x_i - \\bar{x})^2$ |\n\n- מחירים כמו $5 או $20 נשארים טקסט, וכך גם `$x$` בתוך קוד.\n- פקודה ש-Strata לא מציירת מוצגת כפי שנכתבה: $\\unknown{x}$.",
+            ["MathFormulas.WideContent"] = "בעמודה צרה, נוסחה ארוכה כמו $a_{1} + a_{2} + a_{3} + a_{4} + a_{5} + a_{6} + a_{7} + a_{8} + a_{9} + a_{10} + a_{11} + a_{12} + a_{13} + a_{14} + a_{15} = 0$ נמשכת על פני כמה שורות.",
+            ["MathFormulas.Footer"] = "כתבו \u2066$...$\u2069 או \u2066\\(...\\)\u2069 בתוך טקסט, ו-\u2066$$...$$\u2069, \u2066\\[...\\]\u2069 או בלוק \u2066```math\u2069 למשוואה נפרדת.",
 
             // RTL chart regression samples
             ["RtlCharts"] = "דוגמאות רגרסיה לתרשימי RTL",

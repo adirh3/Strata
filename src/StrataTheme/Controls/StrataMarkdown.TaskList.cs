@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Rendering;
@@ -47,6 +48,11 @@ public partial class StrataMarkdown
         };
         for (var index = start; index < inlines.Count; index++)
         {
+            if (inlines[index] is InlineMathContainer math)
+            {
+                math.SetForeground(done);
+                continue;
+            }
             if (inlines[index] is not Run run || run is TaskMarkerRun)
                 continue;
             // Text struck by its own ~~ keeps markdown's decoration, which copying reads back as ~~.
@@ -110,14 +116,58 @@ public partial class StrataMarkdown
         protected override AutomationPeer OnCreateAutomationPeer() => new TaskAwarePeer(this);
 
         /// <summary>
+        /// Measures the text for whole pixels, and tells its formulas about the text around them, for the ones too wide
+        /// for a line of it.
+        /// </summary>
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            // A table rounds its columns to whole pixels once they're measured. A text that needed the rest of a pixel
+            // would then wrap onto a line there's no height for, and its last words or formula would disappear.
+            var scale = LayoutHelper.GetLayoutScale(this);
+            availableSize = availableSize.WithWidth(Math.Floor(availableSize.Width * scale + 0.001) / scale);
+
+            if (Inlines is { } inlines)
+            {
+                var lineWidth = availableSize.Deflate(Padding).Width;
+                for (var index = 0; index < inlines.Count; index++)
+                    if (inlines[index] is InlineMathContainer math)
+                        math.SetTextAround(lineWidth, TextWrapping, FlowDirection, PunctuationAfter(inlines, index));
+            }
+
+            return base.MeasureOverride(availableSize);
+        }
+
+        /// <summary>
+        /// The punctuation right after a formula. There's none to keep next to it when something touches its other side,
+        /// such as an opening bracket: the room left for the one would take the other.
+        /// </summary>
+        private static string PunctuationAfter(InlineCollection inlines, int index)
+        {
+            if (index > 0 && inlines[index - 1] is Run { Text: [.., var before] } && !char.IsWhiteSpace(before))
+                return string.Empty;
+            if (index + 1 >= inlines.Count || inlines[index + 1] is not Run { Text: { } after })
+                return string.Empty;
+            var length = 0;
+            while (length < after.Length && char.IsPunctuation(after[length]))
+                length++;
+            return after[..length];
+        }
+
+        /// <summary>
         /// Selected text only takes the selection's colour. Avalonia also lays it out at the block's own size and
         /// without its decorations, so a heading in one block with the text below it shrank as it was selected.
+        /// A text with a formula taller than its lines has each line as tall as what's on it.
         /// </summary>
         protected override TextLayout CreateTextLayout(string? text)
         {
             var start = Math.Min(SelectionStart, SelectionEnd);
             var end = Math.Max(SelectionStart, SelectionEnd);
-            if (start == end || SelectionForegroundBrush is not { } foreground || Inlines is not { Count: > 0 })
+            if (Inlines is not { Count: > 0 } inlines)
+                return base.CreateTextLayout(text);
+
+            var foreground = start == end ? null : SelectionForegroundBrush;
+            var hasTallFormula = !double.IsNaN(LineHeight) && HasTallFormula(inlines);
+            if (foreground is null && !hasTallFormula)
                 return base.CreateTextLayout(text);
 
             var selected = new List<ValueSpan<TextRunProperties>>();
@@ -127,7 +177,7 @@ public partial class StrataMarkdown
                 var from = Math.Max(start, offset);
                 offset += run.Length;
                 var length = Math.Min(end, offset) - from;
-                if (length > 0 && run.Properties is { } look)
+                if (foreground is not null && length > 0 && run.Properties is { } look)
                 {
                     selected.Add(new(from, length, new GenericTextRunProperties(
                         look.Typeface, look.FontRenderingEmSize, look.TextDecorations, foreground,
@@ -135,12 +185,22 @@ public partial class StrataMarkdown
                 }
             }
 
+            // Lines are no shorter than the paragraph's own font, even without a word in it: at the size whose lines
+            // are as tall as the block's, only the lines with a tall formula grow.
+            var typeface = new Typeface(FontFamily, FontStyle, FontWeight, FontStretch, FontVariations);
+            var fontSize = FontSize;
+            var lineHeight = LineHeight;
+            if (hasTallFormula)
+            {
+                fontSize *= Math.Max(1, lineHeight / new TextMetrics(typeface.GlyphTypeface, fontSize).LineHeight);
+                lineHeight = double.NaN;
+            }
+
             var paragraph = new GenericTextParagraphProperties(
                 FlowDirection, TextAlignment, firstLineInParagraph: true, alwaysCollapsible: false,
                 new GenericTextRunProperties(
-                    new Typeface(FontFamily, FontStyle, FontWeight, FontStretch, FontVariations),
-                    FontSize, TextDecorations, Foreground, fontFeatures: FontFeatures),
-                TextWrapping, LineHeight, 0, LetterSpacing);
+                    typeface, fontSize, TextDecorations, Foreground, fontFeatures: FontFeatures),
+                TextWrapping, lineHeight, 0, LetterSpacing);
             var max = GetMaxSizeFromConstraint();
             return new TextLayout(
                 new InlinesTextSource(_textRuns!, selected), paragraph, TextTrimming, max.Width, max.Height, MaxLines);
@@ -148,8 +208,14 @@ public partial class StrataMarkdown
 
         private sealed class TaskAwarePeer(MarkdownTextBlock owner) : TextBlockAutomationPeer(owner)
         {
-            protected override string? GetNameCore() =>
-                owner.Inlines is { } inlines && HasTaskMarker(inlines) ? GetSelectionText(inlines) : base.GetNameCore();
+            protected override string? GetNameCore()
+            {
+                if (owner.Inlines is not { } inlines)
+                    return base.GetNameCore();
+                if (HasInlineMath(inlines))
+                    return GetSelectedInlineText(inlines, 0, int.MaxValue);
+                return HasTaskMarker(inlines) ? GetSelectionText(inlines) : base.GetNameCore();
+            }
 
             private static bool HasTaskMarker(InlineCollection inlines)
             {

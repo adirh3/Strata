@@ -57,7 +57,7 @@ internal static partial class MarkdownClipboardFormatter
         {
             var text = block.Kind switch
             {
-                MdBlockKind.CodeBlock or MdBlockKind.Mermaid => block.Content,
+                MdBlockKind.CodeBlock or MdBlockKind.Mermaid or MdBlockKind.Math => block.Content,
                 MdBlockKind.HorizontalRule => "---",
                 MdBlockKind.Bullet => "- " + InlineToPlainText(block.Content),
                 MdBlockKind.NumberedItem => $"{block.Level}. " + InlineToPlainText(block.Content),
@@ -263,15 +263,46 @@ internal static partial class MarkdownClipboardFormatter
 
     private static string Link(string label, string? target) =>
         !string.IsNullOrEmpty(target) && TryGetSafeUri(target, out var uri)
-            ? $"[{Escape(label)}]({uri.AbsoluteUri.Replace("(", "%28").Replace(")", "%29")})"
+            ? $"[{Escape(label, isLabel: true)}]({uri.AbsoluteUri.Replace("(", "%28").Replace(")", "%29")})"
             : string.IsNullOrWhiteSpace(target) ? Escape(label) : $"{Escape(label)} ({Escape(target)})";
 
     private static string Heading(string text) => string.IsNullOrWhiteSpace(text) ? "" : "### " + Escape(text);
     private static string JoinSections(params string?[] sections) =>
         string.Join("\n\n", sections.Where(section => !string.IsNullOrWhiteSpace(section)).Select(section => section!.Trim()));
 
-    private static string Escape(string text) =>
-        Regex.Replace(text.Replace("\r", "").Replace("\n", " "), @"([`*_\[\]<>#])", @"\$1");
+    private static string Escape(string text, bool isLabel = false)
+    {
+        var line = text.Replace("\r", "").Replace("\n", " ");
+        var words = EscapeWords(line, isLabel);
+        return ReadsMath(words) ? EscapeWords(line, isLabel, escapeDollars: true) : words;
+    }
+
+    /// <summary>
+    /// Whether escaped words would be read back with a formula in them. An escaped backtick starts no code there,
+    /// so it can't protect the dollar signs after it.
+    /// </summary>
+    internal static bool ReadsMath(string markdown) => MathDelimiterParser.ContainsMath(markdown.Replace(@"\`", @"\'"));
+
+    /// <summary>
+    /// Keeps words from being read as markdown. Outside the label of a link, a backslash before an opening bracket
+    /// would start a formula, so only closing ones get one, which is enough to rule out a link.
+    /// </summary>
+    internal static string EscapeWords(string text, bool isLabel = false, bool escapeDollars = false)
+    {
+        var openingBracket = isLabel ? @"\[" : @"(?<=\\)\[";
+        var dollar = escapeDollars ? @"\$" : @"(?<=\\)\$";
+        return AddBackslashes(text, $@"{openingBracket}|{dollar}|[`*_\]<>#]");
+    }
+
+    /// <summary>
+    /// Puts a backslash before each character that matches, except in a formula between \( and \), which is copied
+    /// the way it's written.
+    /// </summary>
+    internal static string AddBackslashes(string text, string characters) =>
+        Regex.Replace(text, $@"\\\\|\\\((?:[^\\]|\\[^()])*\\\)|{characters}", match =>
+            match.Length == 1 ? @"\" + match.Value
+            : match.Value == @"\\" || MathDelimiterParser.TryFindInlineMath(match.Value, 0, out _, out _, out _) ? match.Value
+            : match.Value[..2] + AddBackslashes(match.Value[2..], characters));
 
     internal static void AppendRow(StringBuilder result, IEnumerable<string> cells) =>
         result.Append("| ").AppendJoin(" | ", cells.Select(EscapeTableCell)).Append(" |\n");
@@ -283,13 +314,36 @@ internal static partial class MarkdownClipboardFormatter
         var inCode = false;
         for (var index = 0; index < normalized.Length; index++)
         {
+            if (!inCode && MathDelimiterParser.TryFindInlineMath(normalized, index, out var formulaEnd, out _, out _))
+            {
+                result.Append(EscapeFormulaBars(normalized[index..formulaEnd]));
+                index = formulaEnd - 1;
+                continue;
+            }
+
             var character = normalized[index];
             if (character == '`' && (inCode || index == 0 || normalized[index - 1] != '\\'))
                 inCode = !inCode;
-            if (character == '|' || character == '\\' && !inCode)
+            // Any other backslash is read as it is, which \alpha needs.
+            if (character == '|' ||
+                character == '\\' && !inCode && index + 1 < normalized.Length && normalized[index + 1] is '\\' or '|')
+            {
                 result.Append('\\');
+            }
             result.Append(character);
         }
         return result.ToString();
     }
+
+    /// <summary>
+    /// Escapes the bars of a formula in a table cell. The double bar <c>\|</c> would read as a single one there,
+    /// so it's written with its other name.
+    /// </summary>
+    private static string EscapeFormulaBars(string formula) =>
+        Regex.Replace(formula, @"\\\\|\\\|(?<letter>[A-Za-z])?|\|", match => match.Value switch
+        {
+            @"\\" => match.Value,
+            "|" => @"\|",
+            _ => match.Groups["letter"] is { Success: true } letter ? @"\Vert " + letter.Value : @"\Vert"
+        });
 }

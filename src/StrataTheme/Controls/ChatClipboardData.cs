@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -202,6 +203,10 @@ internal static partial class MarkdownClipboardFormatter
                     AppendCodeBlockHtml(builder, block.Content, block.Language);
                     break;
 
+                case MdBlockKind.Math:
+                    AppendCodeBlockHtml(builder, block.Content, "math");
+                    break;
+
                 case MdBlockKind.Mermaid:
                     var diagram = renderedContent?.GetVisualDescendants().Prepend(renderedContent)
                         .OfType<StrataMermaid>().FirstOrDefault(control =>
@@ -334,6 +339,7 @@ internal static partial class MarkdownClipboardFormatter
 
     private static void AppendInlineHtml(StringBuilder builder, string text)
     {
+        Dictionary<int, int>? labels = null;
         var index = 0;
         while (index < text.Length)
         {
@@ -353,18 +359,30 @@ internal static partial class MarkdownClipboardFormatter
                 continue;
             }
 
-            if (text[index] == '\\' && index + 1 < text.Length && "`*_[]<>#~".Contains(text[index + 1]))
+            if (MarkdownParser.TryMatchCodeSpan(text, index, out var codeEnd, out var code))
+            {
+                builder.Append("<code>").Append(WebUtility.HtmlEncode(code.ToString())).Append("</code>");
+                index = codeEnd;
+                continue;
+            }
+
+            if (MathDelimiterParser.TryFindInlineMath(text, index, out var mathEnd, out _, out _))
+            {
+                builder.Append(WebUtility.HtmlEncode(text[index..mathEnd]));
+                index = mathEnd;
+                continue;
+            }
+
+            if (text[index] == '\\' && index + 1 < text.Length && MarkdownParser.IsEscapable(text[index + 1]))
             {
                 builder.Append(WebUtility.HtmlEncode(text[index + 1].ToString()));
                 index += 2;
                 continue;
             }
 
-            if (text[index] == '`' && TryAppendCode(builder, text, ref index))
+            if (text[index] == '!' && TryAppendLink(builder, text, ref index, isImage: true, ref labels))
                 continue;
-            if (text[index] == '!' && TryAppendLink(builder, text, ref index, isImage: true))
-                continue;
-            if (text[index] == '[' && TryAppendLink(builder, text, ref index, isImage: false))
+            if (text[index] == '[' && TryAppendLink(builder, text, ref index, isImage: false, ref labels))
                 continue;
             if (TryAppendDelimited(builder, text, ref index, "***", "<strong><em>", "</em></strong>"))
                 continue;
@@ -386,19 +404,6 @@ internal static partial class MarkdownClipboardFormatter
         }
     }
 
-    private static bool TryAppendCode(StringBuilder builder, string text, ref int index)
-    {
-        var closing = text.IndexOf('`', index + 1);
-        if (closing < 0)
-            return false;
-
-        builder.Append("<code>")
-            .Append(WebUtility.HtmlEncode(text[(index + 1)..closing]))
-            .Append("</code>");
-        index = closing + 1;
-        return true;
-    }
-
     private static bool TryAppendDelimited(
         StringBuilder builder,
         string text,
@@ -411,7 +416,7 @@ internal static partial class MarkdownClipboardFormatter
             return false;
 
         var contentStart = index + delimiter.Length;
-        var closing = text.IndexOf(delimiter, contentStart, StringComparison.Ordinal);
+        var closing = StrataMarkdown.FindClosingDelimiter(text, contentStart, delimiter[0], delimiter.Length);
         if (closing <= contentStart)
             return false;
 
@@ -422,14 +427,19 @@ internal static partial class MarkdownClipboardFormatter
         return true;
     }
 
-    private static bool TryAppendLink(StringBuilder builder, string text, ref int index, bool isImage)
+    private static bool TryAppendLink(
+        StringBuilder builder,
+        string text,
+        ref int index,
+        bool isImage,
+        ref Dictionary<int, int>? labels)
     {
         var labelStart = index + (isImage ? 2 : 1);
         if (isImage && (index + 1 >= text.Length || text[index + 1] != '['))
             return false;
 
-        var bracketClose = text.IndexOf("](", labelStart, StringComparison.Ordinal);
-        if (bracketClose < 0)
+        labels ??= FindLabels(text);
+        if (!labels.TryGetValue(labelStart, out var bracketClose))
             return false;
 
         var targetStart = bracketClose + 2;
@@ -462,12 +472,12 @@ internal static partial class MarkdownClipboardFormatter
             builder.Append("<a href=\"")
                 .Append(WebUtility.HtmlEncode(linkUri.AbsoluteUri))
                 .Append("\">");
-            AppendInlineHtml(builder, label);
+            AppendLabelHtml(builder, label);
             builder.Append("</a>");
         }
         else
         {
-            AppendInlineHtml(builder, label);
+            AppendLabelHtml(builder, label);
             if (!string.IsNullOrWhiteSpace(target))
             {
                 builder.Append(" (")
@@ -478,6 +488,38 @@ internal static partial class MarkdownClipboardFormatter
 
         index = parenClose + 1;
         return true;
+    }
+
+    /// <summary>Escaped brackets in a label are only brackets, even around what would be a formula elsewhere.</summary>
+    private static void AppendLabelHtml(StringBuilder builder, string label) =>
+        AppendInlineHtml(builder, Regex.Replace(label, @"(?<!\\)\\\[", "["));
+
+    /// <summary>
+    /// Where the labels of links and images start and end. Brackets are paired once for the whole text, which can
+    /// be a log that opens thousands of them. Those that are escaped or in code don't count, and a link holds images
+    /// but no other link.
+    /// </summary>
+    private static Dictionary<int, int> FindLabels(string text)
+    {
+        var labels = new Dictionary<int, int>();
+        var starts = new Stack<int>();
+        for (var index = 0; index < text.Length; index++)
+        {
+            if (MarkdownParser.TryMatchCodeSpan(text, index, out var codeEnd, out _))
+                index = codeEnd - 1;
+            else if (text[index] == '\\' && index + 1 < text.Length && MarkdownParser.IsEscapable(text[index + 1]))
+                index++;
+            else if (text[index] == '[')
+                starts.Push(index + 1);
+            else if (text[index] == ']' && starts.TryPop(out var start) && text.AsSpan(index + 1).StartsWith("("))
+            {
+                labels[start] = index;
+                if (start < 2 || text[start - 2] != '!')
+                    starts.Clear();
+            }
+        }
+
+        return labels;
     }
 
     private static int FindClosingParenthesis(string text, int targetStart)
@@ -519,7 +561,7 @@ internal static partial class MarkdownClipboardFormatter
     }
 
     private static bool IsInlineSpecial(char value)
-        => value is '\n' or '`' or '!' or '[' or '*' or '_' or '~' or '\\';
+        => value is '\n' or '`' or '$' or '!' or '[' or '*' or '_' or '~' or '\\';
 
     private enum HtmlListKind
     {

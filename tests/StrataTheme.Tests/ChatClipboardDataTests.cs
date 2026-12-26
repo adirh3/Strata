@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Avalonia.Input;
 using StrataTheme.Controls;
@@ -48,6 +49,28 @@ public class ChatClipboardDataTests
         Assert.Contains("unsafe (javascript:alert(1))", html);
     }
 
+    [Theory]
+    [InlineData("[note] and [link](https://a.example/)", "[note] and <a href=\"https://a.example/\">link</a>")]
+    [InlineData("[`]` in [code]](https://a.example/)", "<a href=\"https://a.example/\"><code>]</code> in [code]</a>")]
+    [InlineData("[![build](https://a.example/b.svg)](https://a.example/)", "<a href=\"https://a.example/\"><img src=\"https://a.example/b.svg\"")]
+    [InlineData(@"[\[a=b\] and \[c\]](https://a.example/)", "<a href=\"https://a.example/\">[a=b] and [c]</a>")]
+    [InlineData("[[a](https://a.example/) b](https://b.example/)", "[<a href=\"https://a.example/\">a</a> b](https://b.example/)")]
+    [InlineData(@"It costs \$5 or \$6", "It costs $5 or $6")]
+    public void ToHtmlFragment_ReadsBracketsAndEscapes(string markdown, string expected) =>
+        Assert.Contains(expected, MarkdownClipboardFormatter.ToHtmlFragment(markdown));
+
+    [Fact]
+    public void ToHtmlFragment_LongLogFullOfBrackets_StaysFast()
+    {
+        var log = string.Concat(Enumerable.Repeat("[2026-12-24 10:00:00\\] [INFO\\] [worker-1\\] done\n", 10_000));
+
+        var clock = Stopwatch.StartNew();
+        var html = MarkdownClipboardFormatter.ToHtmlFragment(log + "[report](https://a.example/)");
+
+        Assert.Contains("<br /><a href=\"https://a.example/\">report</a>", html);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"Copying took {clock.Elapsed}.");
+    }
+
     [Fact]
     public void ToHtmlFragment_ConvertsInteractiveFencesToOrdinaryContent()
     {
@@ -88,6 +111,28 @@ public class ChatClipboardDataTests
         var html = Assert.IsType<string>(item.TryGetRaw(DataFormat.CreateStringPlatformFormat("text/html")));
         foreach (var value in values)
             Assert.Contains(System.Net.WebUtility.HtmlEncode(value), html);
+    }
+
+    [Theory]
+    [InlineData(@"$\alpha$ in C:\Temp", @"$\alpha$ in C:\Temp")]
+    [InlineData(@"\\server or a\|b", @"\\\server or a\\\|b")]
+    [InlineData(@"\\srv1\c$\a to \\srv2\d$\b", @"\\\srv1\c$\a to \\\srv2\d$\b")]
+    [InlineData(@"\\[1\\] and \\[2\\]", @"\\\[1\\\] and \\\[2\\\]")]
+    [InlineData(@"$\binom{1 \\ 2}{3}$ in \\[1\\]", @"$\binom{1 \\ 2}{3}$ in \\\[1\\\]")]
+    [InlineData(@"$\begin{matrix} |x| \\ y \end{matrix}$ on \\server", @"$\begin{matrix} \|x\| \\ y \end{matrix}$ on \\\server")]
+    public void EscapeTableCell_DoublesOnlyABackslashThatWouldEscape(string cell, string escaped)
+    {
+        Assert.Equal(escaped, MarkdownClipboardFormatter.EscapeTableCell(cell));
+        Assert.Equal([cell], MarkdownParser.TrimCells(MarkdownParser.SplitTableCells($"| {escaped} |")));
+    }
+
+    [Fact]
+    public void EscapeTableCell_KeepsTheDoubleBarsOfANorm()
+    {
+        var escaped = MarkdownClipboardFormatter.EscapeTableCell(@"$\|x\|_2$");
+
+        Assert.Equal(@"$\Vert x\Vert_2$", escaped);
+        Assert.Equal([escaped], MarkdownParser.TrimCells(MarkdownParser.SplitTableCells($"| {escaped} |")));
     }
 
     [Fact]

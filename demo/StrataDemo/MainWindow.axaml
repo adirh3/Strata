@@ -1144,6 +1144,27 @@
             </StackPanel>
           </Border>
 
+          <!-- ── Math formulas via StrataMarkdown ── -->
+          <Border Classes="strata-card" Padding="24,20">
+            <StackPanel Spacing="14">
+              <StackPanel Spacing="3">
+                <TextBlock Classes="subtitle" Text="{Binding Strings[MathFormulas]}" />
+                <TextBlock Classes="caption tertiary" TextWrapping="Wrap"
+                           Text="{Binding Strings[MathFormulas.Subtitle]}" />
+              </StackPanel>
+
+              <sc:StrataMarkdown x:Name="MathSample" IsInline="True"
+                                 Markdown="{Binding Strings[MathFormulas.Content]}" />
+
+              <sc:StrataMarkdown x:Name="WideMathSample" IsInline="True"
+                                 Width="320" HorizontalAlignment="Left"
+                                 Markdown="{Binding Strings[MathFormulas.WideContent]}" />
+
+              <TextBlock Classes="caption tertiary" TextWrapping="Wrap"
+                         Text="{Binding Strings[MathFormulas.Footer]}" />
+            </StackPanel>
+          </Border>
+
           <!-- ── RTL chart regression samples ── -->
           <Border Classes="strata-card" Padding="24,20">
             <StackPanel Spacing="14">

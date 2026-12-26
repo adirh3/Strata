@@ -70,6 +70,26 @@ public sealed class StrataMarkdownTouchTableTests(AvaloniaFixture fixture)
     }
 
     [Fact]
+    public Task AFormulasColumnKeepsRoomForItsWidestPart() => fixture.Dispatch(() =>
+    {
+        var (window, markdown) = Show(
+            "| Score | Meaning |\n| --- | --- |\n"
+            + @"| $\frac{\text{right answers}}{\text{all questions}} + b$ | "
+            + "How often a model answers right, over every question the benchmark asks it, skipped ones included |\n",
+            width: 380);
+        try
+        {
+            // Any narrower and the formula would have to show its LaTeX
+            var formula = Assert.Single(markdown.GetVisualDescendants().OfType<StrataMath.InlineMathCanvas>());
+            Assert.DoesNotContain(StrataMathUiTests.Drawn(formula), part => part.Text.Contains('\\'));
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
     public Task TouchTableIsAsTallAsItsRows_AndScrollsSidewaysAsOne() => fixture.Dispatch(() =>
     {
         var (window, markdown) = Show(WideTable(rows: 24), width: 380);

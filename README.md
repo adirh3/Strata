@@ -444,6 +444,24 @@ Removing the image closes its viewer and releases its larger bitmap. If the larg
 image cannot be loaded, the viewer displays an error and keeps the inline preview
 if available. Without a preview, image actions are disabled, but navigation stays available.
 
+## Math in markdown
+
+`StrataMarkdown` draws LaTeX math natively, also while an answer is still being written. `$…$` and `\(…\)`
+are formulas within text, in paragraphs, lists, quotes, headings and table cells. `$$…$$`, `\[…\]` and a
+`math` fence are equations of their own: centered, with a copy button, and scrolling sideways when wide.
+Prices (`$5`, `$10 to $20`), escaped delimiters and code stay as they're written, and so does every other
+fence, `latex` included. Brackets escaped to show as such, like `\[1\]` or `\[TODO\]`, stay text too:
+`\[…\]` is a formula when it has a space inside its delimiters or some LaTeX syntax.
+
+A formula too wide for its line goes on over several lines, ending them after its operators, or shows its
+wrapped LaTeX when a part that can't be broken is still too wide. A command Strata doesn't draw shows as its
+LaTeX source, and so does a whole formula it can't read, so no term is left out silently. Selecting,
+copying and quoting give a formula back as LaTeX, which is also what assistive technology reads.
+
+`StrataMath` draws a single formula on its own: set `Latex`, and `DisplayMode` to false for one without the
+centering and the button. A host that loads a math font late, as a browser app does, passes the visuals
+already on screen to `StrataMath.TryInvalidateMathVisual` so their formulas are laid out again.
+
 ## App links in markdown
 
 An app can give links of its own a meaning, such as links to its conversations or documents
