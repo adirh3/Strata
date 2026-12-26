@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
@@ -33,9 +34,9 @@ public sealed class StrataTerminalPreviewOutputTests
             var window = new Window { Width = 400, Height = 800 };
             window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
             {
-                Source = new Uri("avares://StrataTheme/Controls/StrataTerminalPreview.axaml"),
+                Source = new Uri("avares://StrataTheme/StrataTheme.axaml"),
             });
-            window.Content = card;
+            window.Content = new ScrollViewer { Content = card };
             window.Show();
             try
             {
@@ -45,13 +46,19 @@ public sealed class StrataTerminalPreviewOutputTests
                 var shown = card.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "PART_OutputText");
                 Assert.Equal("one\ntwo\n", shown.Text);
 
-                card.Output = string.Concat(Enumerable.Range(1, 40).Select(line => $"line {line}\n"));
+                card.Output = string.Concat(Enumerable.Range(1, 60).Select(line => $"line {line}\n"));
                 Assert.Equal(
-                    "[Earlier output omitted]\n" + string.Join('\n', Enumerable.Range(29, 12).Select(line => $"line {line}")),
+                    "[Earlier output omitted]\n" + string.Join('\n', Enumerable.Range(49, 12).Select(line => $"line {line}")),
                     shown.Text);
 
                 card.Status = StrataAiToolCallStatus.Completed;
                 Assert.Equal(card.Output, shown.Text);
+                card.IsExpanded = true;
+                var body = card.GetVisualDescendants().OfType<Border>().Single(part => part.Name == "PART_TerminalBody");
+                body.Transitions = null;
+                window.UpdateLayout();
+                Assert.True(shown.Bounds.Height > 680);
+                Assert.True(shown.TranslatePoint(new Point(0, shown.Bounds.Height), body)!.Value.Y <= body.Bounds.Height);
             }
             finally
             {

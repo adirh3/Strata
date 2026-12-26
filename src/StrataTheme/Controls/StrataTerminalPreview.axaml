@@ -190,6 +190,11 @@
           <Setter Property="Opacity" Value="1" />
           <Setter Property="RenderTransform" Value="translateY(0) scaleY(1)" />
         </Style>
+        <!-- In page-scrolling mode the body cannot clip the output. Keep the same limit while closed
+             so opening it animates only its transform and opacity, never a height to infinity. -->
+        <Style Selector="^:unbounded /template/ Border#PART_TerminalBody">
+          <Setter Property="MaxHeight" Value="Infinity" />
+        </Style>
         <Style Selector="^:focus-visible /template/ Border#PART_Root">
           <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
         </Style>

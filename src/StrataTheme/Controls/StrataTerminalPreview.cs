@@ -18,7 +18,7 @@ namespace StrataTheme.Controls;
 /// <para><b>Template parts:</b> PART_Root, PART_Header, PART_Icon, PART_StatusText, PART_TerminalBody,
 /// PART_OutputScroll, PART_OutputText.</para>
 /// <para><b>Pseudo-classes:</b> :expanded, :inprogress, :completed, :failed, :stopped, :running-bg, :has-output,
-/// :has-command.</para>
+/// :has-command, :unbounded.</para>
 /// </remarks>
 public class StrataTerminalPreview : TemplatedControl
 {
@@ -324,6 +324,7 @@ public class StrataTerminalPreview : TemplatedControl
         PseudoClasses.Set(":running-bg", IsRunningInBackground && Status != StrataAiToolCallStatus.InProgress);
         PseudoClasses.Set(":expanded", IsExpanded);
         PseudoClasses.Set(":has-output", !string.IsNullOrEmpty(Output));
+        PseudoClasses.Set(":unbounded", double.IsPositiveInfinity(MaxOutputHeight));
 
         if (_outputText is not null)
             _outputText.Text = running && double.IsInfinity(MaxOutputHeight) ? LatestLines(Output) : BuildOutputPreview(Output);
