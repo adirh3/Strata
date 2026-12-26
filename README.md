@@ -16,7 +16,7 @@ Strata UI prioritizes readability, consistency, and accessible contrast across L
 Or, if published as a NuGet package:
 
 ```xml
-<PackageReference Include="StrataUI.Theme" Version="0.3.86" />
+<PackageReference Include="StrataUI.Theme" Version="0.3.87" />
 ```
 
 ### 2. Apply the theme in `App.axaml`
@@ -61,6 +61,8 @@ keep their URI escaping.
 layout. Completion, explicit stop, hiding, detaching and replaying restore the renderer's
 resting opacity and translation, including when cleanup interrupts an unfinished frame.
 The host must let the entrance own its opacity, transform and transitions.
+`LeaveComposited` plays the exit and calls `left` to hide or remove the host. If an ancestor
+is detached, the callback waits until detachment finishes. Stopping or replaying cancels it.
 
 ## Popup motion
 
@@ -358,7 +360,8 @@ branching (`CanFork`). Copy briefly shows a confirmation checkmark.
 For a fixed-role desktop transcript that edits in its composer, use the
 `StrataChatMessage.Prompt` (compact user metadata) and `StrataChatMessage.Answer` themes.
 They inherit the same bubble and action states, without creating the inline editor or
-both label and icon variants in every row. Use the default theme for changing roles,
+both label and icon variants in every row. Use `StrataChatMessage.ReadOnlyAnswer` when Edit
+and Retry belong only to the prompt. Use the default theme for changing roles,
 inline editing or status footers. `StrataChatMessage.Hosted` is for hosts that supply
 their own actions as well as their own editor.
 
@@ -786,8 +789,9 @@ message is sent is left out of it. The new-line key is the Enter that doesn't se
 Set it only for an unfocused, empty draft, then clear it on input focus or when draft content
 is present. The layout smoothly unfolds from one row into an editor above the secondary tools;
 it does not clip or replace the editor. `LeadingContent` supplies a persistent leading action
-such as attachment, alongside the always-available Send/Stop action. Existing `ToolbarContent`
-remains the secondary tools area. Selected context and attachments stay visible in either state.
+such as attachment, alongside the always-available Send/Stop action, which is the desktop's button
+in every state: a 38 px disc in a 48 px target. Existing `ToolbarContent` remains the secondary
+tools area. Selected context and attachments stay visible in either state.
 Mobile context chips use one horizontally scrollable row so extra skills do not crowd the editor.
 Keep multiline drafts expanded when focus leaves. Native hosts should release actual input
 focus on keyboard dismissal, not merely change this presentation property.

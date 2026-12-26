@@ -55,6 +55,29 @@ public sealed class StrataDiffViewTests(AvaloniaFixture fixture)
         Assert.Equal("++count;", lines[1].Text);
     }
 
+    /// <summary>What was compared in one app is drawn the same in another: names, line numbers and lines that look like a diff themselves.</summary>
+    [Fact]
+    public void ADiffIsTheSameOnceItWasWrittenAsText()
+    {
+        DiffDocument[] documents =
+        [
+            UnifiedDiffBuilder.BuildFromEdits([("a\nb\nc", "a\nx\nc"), (null, "@@ -1 +1 @@\n+new\ndiff --git a b"), ("gone", null)], isCreate: false),
+            UnifiedDiffBuilder.BuildFromEdits([("one", "two")], isCreate: false),
+            UnifiedDiffBuilder.BuildFromEdits([(null, "1\n\n3")], isCreate: true),
+            UnifiedDiffBuilder.BuildFromSnapshots("before\nkeep", "after\nkeep"),
+            UnifiedDiffBuilder.BuildFromSnapshots(string.Join('\n', Enumerable.Range(1, 40)), string.Join('\n', Enumerable.Range(1, 40).Where(line => line is not (9 or 30)))),
+            UnifiedDiffBuilder.BuildFromEdits([], isCreate: false),
+        ];
+
+        Assert.All(documents, document => Assert.Equal(Draw(document), Draw(UnifiedDiffBuilder.BuildFromUnifiedDiff(UnifiedDiffBuilder.ToUnifiedDiff(document)))));
+
+        static string Draw(DiffDocument document) => string.Join('\n',
+        [
+            $"+{document.AddedLineCount} -{document.RemovedLineCount} {document.EmptyStateText}",
+            .. document.Hunks.SelectMany(hunk => hunk.Lines.Select(line => line.ToString()).Prepend($"hunk {hunk.Header ?? "without a name"}"))
+        ]);
+    }
+
     [Fact]
     public async Task TouchViewerRendersNumbersColorsAndNavigatesHunks()
     {

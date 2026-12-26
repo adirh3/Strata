@@ -187,7 +187,6 @@ public class StrataNavigationDrawer : ContentControl
             _panel.RenderTransform = _panelTransform;
             _panel.LayoutUpdated += OnPanelLayoutUpdated;
         }
-        UpdateDirection();
 
         if (_scrim is not null)
             _scrimTap = new TapReleaseHandler(_scrim, () => SetCurrentValue(IsOpenProperty, false));
@@ -238,7 +237,6 @@ public class StrataNavigationDrawer : ContentControl
         }
         else if (change.Property == FlowDirectionProperty)
         {
-            UpdateDirection();
             ResetMotionForLayout();
         }
     }
@@ -357,9 +355,8 @@ public class StrataNavigationDrawer : ContentControl
             // screen, a virtualized list in it would see its viewport shrink to nothing, and lay all its
             // rows out again as the next open begins.
             var shown = progress > 0.001;
-            var width = Math.Max(1, PanelWidth);
-            var direction = FlowDirection == Avalonia.Media.FlowDirection.RightToLeft ? 1 : -1;
-            _panelTransform.X = shown ? direction * width * (1 - progress) : 0;
+            // Told from the start edge: right to left, the whole drawer is mirrored with everything in it.
+            _panelTransform.X = shown ? -Math.Max(1, PanelWidth) * (1 - progress) : 0;
             _panel.Opacity = shown || _panelBuilt ? 1 : 0;
             _panel.IsVisible = shown || !_panelBuilt;
             _panel.IsHitTestVisible = shown;
@@ -377,15 +374,5 @@ public class StrataNavigationDrawer : ContentControl
         }
 
         PseudoClasses.Set(":open", progress > 0.999);
-    }
-
-    private void UpdateDirection()
-    {
-        var isRightToLeft = FlowDirection == Avalonia.Media.FlowDirection.RightToLeft;
-        _drag.IsRightToLeft = isRightToLeft;
-        if (_panel is not null)
-            _panel.HorizontalAlignment = isRightToLeft
-                ? Avalonia.Layout.HorizontalAlignment.Right
-                : Avalonia.Layout.HorizontalAlignment.Left;
     }
 }

@@ -198,6 +198,69 @@ public class StrataChatMessageTests
         });
     }
 
+    [Fact]
+    public async Task AnAnswerBuildsOnlyTheActionsItsHostHas()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var window = new Window { Width = 400, Height = 300 };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
+            {
+                Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
+            });
+            try
+            {
+                window.Show();
+                var theme = Assert.IsType<Avalonia.Styling.ControlTheme>(window.FindResource("StrataChatMessage.ReadOnlyAnswer"));
+                StrataChatMessage Answer(bool hasMenu) => new()
+                {
+                    Theme = theme, HasContextMenu = hasMenu,
+                    Content = new TextBlock { Text = "An answer." }
+                };
+                var desktop = Answer(hasMenu: true);
+                var phone = Answer(hasMenu: false);
+                var layers = new VisualLayerManager { EnableOverlayLayer = true, Child = new StackPanel { Children = { desktop, phone } } };
+                SetEnablePopupOverlayLayer(layers, true);
+                window.Content = layers;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                string[] Actions(StrataChatMessage message) =>
+                    message.GetVisualDescendants().OfType<Button>().Select(button => button.Name!).ToArray();
+                Assert.Equal(["PART_CopyButton", "PART_ReplyButton", "PART_ShareButton", "PART_MoreButton"], Actions(desktop));
+                var more = FindButton(phone, "PART_MoreButton");
+                Assert.False(more.IsEffectivelyVisible);
+                Assert.Null(phone.ContextMenu);
+
+                phone.HasContextMenu = true;
+                window.UpdateLayout();
+                Assert.True(more.IsEffectivelyVisible);
+                Assert.Equal(phone.MoreActionsLabel, Avalonia.Automation.AutomationProperties.GetName(more));
+                Click(more);
+                Assert.True(phone.ContextMenu?.IsOpen);
+                phone.ContextMenu!.Close();
+
+                var edits = 0;
+                var retries = 0;
+                desktop.EditRequested += (_, _) => edits++;
+                desktop.RegenerateRequested += (_, _) => retries++;
+                desktop.Theme = Assert.IsType<Avalonia.Styling.ControlTheme>(window.FindResource("StrataChatMessage.Answer"));
+                window.UpdateLayout();
+                Click(FindButton(desktop, "PART_EditButton"));
+                Click(FindButton(desktop, "PART_RegenerateButton"));
+                Assert.Equal((1, 1), (edits, retries));
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public async Task ItsDefaultStatesAreKnownBeforeItsPartsAreStyled()
+    {
+        await _fixture.Dispatch(() =>
+            Assert.Superset(new HashSet<string> { ":assistant", ":editable" }, new StrataChatMessage().Classes.ToHashSet()));
+    }
+
     [Theory]
     [InlineData("הרץ dotnet run --project SomeVeryLongProjectName", FlowDirection.RightToLeft)]
     [InlineData("Run שלום עולם בדיקה ארוכה בעברית", FlowDirection.LeftToRight)]
@@ -864,6 +927,57 @@ public class StrataChatMessageTests
 
             Assert.Equal("brave", text.SelectedText);
             Assert.Null(SelectionReplyPopup(message));
+            window.Close();
+        });
+    }
+
+    /// <summary>A message wraps its words, and what is in it inherits that. A line cut there would end after a word or two.</summary>
+    [Fact]
+    public async Task InAMessage_ALineThatRunsOutOfRoomIsCutAtItsEnd()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var file = new StrataFileAttachment { FileName = "Budget for the trip in the last week of spring.xlsx" };
+            var sources = new StrataThink { Label = "3 sources", Meta = "docs.example.com, everythingaboutsprings.example.com" };
+            var window = new Window { Width = 340, Height = 400 };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/")) { Source = new Uri("avares://StrataTheme/StrataTheme.axaml") });
+            window.Show();
+            window.Content = new StrataChatMessage { Role = StrataChatRole.Assistant, Content = new StackPanel { Children = { file, sources } } };
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            AssertCutAtItsEnd(file, "PART_FileName");
+            AssertCutAtItsEnd(sources, "PART_MetaText");
+            window.Close();
+
+            static void AssertCutAtItsEnd(Control owner, string name)
+            {
+                var text = owner.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Name == name);
+                var line = Assert.Single(text.TextLayout.TextLines);
+                Assert.True(line.HasCollapsed);
+                Assert.True(line.Length >= text.Text!.Length, $"The line is only {line.Length} of its {text.Text.Length} characters.");
+            }
+        });
+    }
+
+    [Fact]
+    public async Task AHostThatAnswersMenusItself_TurnsTheMessagesOwnOff()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var (window, message, text) = ShowSelectableMessage("Hello", canReply: true);
+            Assert.Same(message.ContextMenu, text.ContextMenu);
+            Assert.True(FindButton(message, "PART_MoreButton").IsVisible);
+
+            message.HasContextMenu = false;
+            Assert.Null(message.ContextMenu);
+            Assert.Null(text.ContextMenu);
+            Assert.False(FindButton(message, "PART_MoreButton").IsVisible);
+
+            message.HasContextMenu = true;
+            Assert.NotNull(message.ContextMenu);
+            Assert.Same(message.ContextMenu, text.ContextMenu);
+            Assert.True(FindButton(message, "PART_MoreButton").IsVisible);
             window.Close();
         });
     }

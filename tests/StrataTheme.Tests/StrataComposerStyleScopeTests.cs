@@ -202,6 +202,54 @@ public sealed class StrataComposerStyleScopeTests(AvaloniaFixture fixture)
         finally { window.Close(); }
     });
 
+    /// <summary>But for Stop, whose quiet disc a touch composer's own fill would swallow (ATouchComposersStopDiscStandsOut).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ATouchComposersSendButtonHasTheDesktopsLook(bool dark) => fixture.Dispatch(() =>
+    {
+        var composer = new StrataChatComposer();
+        var window = Host(composer, dark);
+        try
+        {
+            var send = composer.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "PART_SendButton");
+            var disc = send.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_Surface");
+            var ring = composer.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_SendHalo");
+            Same("nothing to send");
+            composer.PromptText = "Fix the parser";
+            Same("something to send");
+            composer.IsBusy = true;
+            Same("stop, then send");
+            composer.SteerWhileBusy = true;
+            Same("steer");
+            composer.PromptText = "";
+            composer.IsBusy = false;
+            composer.IsEditing = true;
+            Same("update");
+
+            void Same(string state)
+            {
+                composer.Classes.Remove("mobile");
+                var desktop = Look();
+                composer.Classes.Add("mobile");
+                Assert.Equal((state, desktop), (state, Look()));
+            }
+
+            string Look()
+            {
+                Pump(window);
+                var glyphs = send.GetVisualDescendants().OfType<Control>()
+                    .Where(control => control.Name is { } name && name.StartsWith("PART_Orb", StringComparison.Ordinal) && control.IsEffectivelyVisible)
+                    .Select(control => control.Name);
+                return $"{string.Join(", ", glyphs)}; disc {Key(disc.Background)}, ink {Key(send.Foreground)}, ring {ring.IsVisible}, opacity {send.Opacity}, visible {send.IsVisible}";
+            }
+
+            string Key(IBrush? brush) => brush is ISolidColorBrush solid ? solid.Color.ToString()
+                : string.Join(",", Assert.IsAssignableFrom<IGradientBrush>(brush).GradientStops.Select(stop => stop.Color));
+        }
+        finally { window.Close(); }
+    });
+
     private static Window Host(StrataChatComposer composer, bool dark, Control? unrelated = null)
     {
         var window = new Window

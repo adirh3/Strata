@@ -240,8 +240,12 @@ public sealed class MobileSurfaceMotionTests(AvaloniaFixture fixture)
                 Assert.Equal(initialMeasures, payload.Measures);
                 Assert.Same(transform, panel.RenderTransform);
                 Assert.Equal(32d / 320, drawer.Progress, precision: 6);
-                Assert.Equal((direction == FlowDirection.RightToLeft ? 1 : -1) * 288,
-                    Assert.IsType<TranslateTransform>(panel.RenderTransform).X, precision: 3);
+                Assert.Equal(-288, Assert.IsType<TranslateTransform>(panel.RenderTransform).X, precision: 3);
+                // On screen it comes in at the start edge: the left, or the right in a right-to-left layout.
+                var start = panel.TransformToVisual(window)!.Value;
+                var edges = new[] { start.Transform(default).X, start.Transform(new Point(320, 0)).X };
+                Assert.Equal(direction == FlowDirection.RightToLeft ? window.Width - 32 : 32,
+                    direction == FlowDirection.RightToLeft ? edges.Min() : edges.Max(), precision: 3);
                 drawer.RaiseEvent(new EdgeDragEndedEventArgs(EdgeDragGestureRecognizer.EdgeDragEndedEvent, 0));
                 Assert.True(drawer.IsOpen);
                 await Task.Delay(300);

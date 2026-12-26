@@ -49,6 +49,7 @@ public class StrataToolDetails : Decorator
         AvaloniaProperty.Register<StrataToolDetails, bool>(nameof(IsFailed));
 
     private bool _isStale = true;
+    private double _markdownSize = 12.5;
 
     static StrataToolDetails()
     {
@@ -57,6 +58,13 @@ public class StrataToolDetails : Decorator
         ProgressProperty.Changed.AddClassHandler<StrataToolDetails>((control, _) => control.MarkStale());
         IsFailedProperty.Changed.AddClassHandler<StrataToolDetails>((control, _) => control.MarkStale());
     }
+
+    /// <summary>Creates the details of a step.</summary>
+    public StrataToolDetails() => ResourcesChanged += (_, _) =>
+    {
+        if (ReadMarkdownSize() && Child is not null)
+            MarkStale();
+    };
 
     public string? Parameters
     {
@@ -94,33 +102,30 @@ public class StrataToolDetails : Decorator
         if (_isStale)
         {
             _isStale = false;
+            ReadMarkdownSize();
             Child = Build(Parameters, Progress, Result, IsFailed);
         }
 
         return base.MeasureOverride(availableSize);
     }
 
-    private static Control? Build(string? parameters, string? progress, string? result, bool isFailed)
+    private Control? Build(string? parameters, string? progress, string? result, bool isFailed)
     {
         var root = new StackPanel { Spacing = 9 };
 
         if (ParseFields(parameters) is { } fields)
             root.Children.Add(BuildFields(fields));
         else if (!string.IsNullOrWhiteSpace(parameters))
-            root.Children.Add(new StrataMarkdown { Markdown = parameters, IsInline = true, FontSize = 12.5 });
+            root.Children.Add(CreateMarkdown(parameters));
 
         if (!string.IsNullOrWhiteSpace(progress))
         {
             if (root.Children.Count > 0)
                 root.Children.Add(new Border { Classes = { "tool-detail-divider" } });
 
-            root.Children.Add(new StrataMarkdown
-            {
-                Markdown = progress,
-                IsInline = true,
-                FontSize = 12.5,
-                Classes = { "tool-detail-progress" },
-            });
+            var update = CreateMarkdown(progress);
+            update.Classes.Add("tool-detail-progress");
+            root.Children.Add(update);
         }
 
         if (!string.IsNullOrWhiteSpace(result))
@@ -145,6 +150,22 @@ public class StrataToolDetails : Decorator
         }
 
         return root.Children.Count > 0 ? root : null;
+    }
+
+    // Sized before it gets its text, so the text is laid out once.
+    private StrataMarkdown CreateMarkdown(string text) => new() { IsInline = true, FontSize = _markdownSize, Markdown = text };
+
+    /// <summary>
+    /// Reads the size its markdown takes; true when that is another than before. A binding to this control's resources
+    /// would keep every progress update that a later one replaced.
+    /// </summary>
+    private bool ReadMarkdownSize()
+    {
+        if (!this.TryFindResource("Font.SizeWorkLabel", ActualThemeVariant, out var value) || value is not double size || size == _markdownSize)
+            return false;
+
+        _markdownSize = size;
+        return true;
     }
 
     private static Grid BuildFields(IReadOnlyList<KeyValuePair<string, string>> fields)

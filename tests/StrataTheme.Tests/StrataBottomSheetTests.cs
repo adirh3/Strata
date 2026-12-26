@@ -117,6 +117,33 @@ public sealed class StrataBottomSheetTests
     }
 
     [Fact]
+    public async Task ASheetIsBuiltWhenItFirstOpensAndStaysBuilt()
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var content = new TextBlock { Text = "Sheet content" };
+            var bottomSheet = new StrataBottomSheet { Template = BuildTemplate(), Content = content };
+            var window = new Window { Width = 320, Height = 480, Content = bottomSheet };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(bottomSheet.GetVisualDescendants());
+
+            bottomSheet.IsOpen = true;
+            Assert.True(bottomSheet.IsPresented);
+            Dispatcher.UIThread.RunJobs();
+            var (sheetPart, _) = FindParts(bottomSheet);
+            Assert.True(content.IsEffectivelyVisible);
+
+            bottomSheet.IsOpen = false;
+            Dispatcher.UIThread.RunJobs();
+            bottomSheet.IsOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(sheetPart, FindParts(bottomSheet).SheetPart);
+            window.Close();
+        });
+    }
+
+    [Fact]
     public void IsOpenDefaultsToTwoWayBinding()
     {
         Assert.Equal(BindingMode.TwoWay, StrataBottomSheet.IsOpenProperty.GetMetadata<StrataBottomSheet>().DefaultBindingMode);

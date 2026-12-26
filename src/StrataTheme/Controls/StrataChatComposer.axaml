@@ -57,6 +57,8 @@
           <SolidColorBrush x:Key="Brush.ComposerOrbWorking" Color="{DynamicResource Color.Surface2}" />
           <SolidColorBrush x:Key="Brush.ComposerOrbWorkingHover" Color="{DynamicResource Color.ControlPressed}" />
           <SolidColorBrush x:Key="Brush.ComposerOrbWorkingForeground" Color="{DynamicResource Color.TextPrimary}" />
+          <!-- A touch composer is filled itself, so its disc is a shade over that. -->
+          <SolidColorBrush x:Key="Brush.ComposerTouchOrbWorking" Color="#1A18181C" />
           <LinearGradientBrush x:Key="Brush.ComposerOrbListening" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Offset="0" Color="#8B5CF6" />
             <GradientStop Offset="1" Color="#EC4899" />
@@ -112,6 +114,7 @@
           <SolidColorBrush x:Key="Brush.ComposerOrbWorking" Color="#1C1C24" />
           <SolidColorBrush x:Key="Brush.ComposerOrbWorkingHover" Color="#2A2A34" />
           <SolidColorBrush x:Key="Brush.ComposerOrbWorkingForeground" Color="{DynamicResource Color.TextOnAccent}" />
+          <SolidColorBrush x:Key="Brush.ComposerTouchOrbWorking" Color="#29FFFFFF" />
           <LinearGradientBrush x:Key="Brush.ComposerOrbListening" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Offset="0" Color="#A78BFA" />
             <GradientStop Offset="1" Color="#F472B6" />
@@ -131,6 +134,13 @@
             <GradientStop Offset="0.6" Color="#A78BFA" />
             <GradientStop Offset="1" Color="#F472B6" />
           </LinearGradientBrush>
+        </ResourceDictionary>
+        <!-- High contrast: solid, as its accent is. An arrow is hard to make out on a gradient, and so is a quiet disc.
+             The rest is Dark's. -->
+        <ResourceDictionary x:Key="{x:Static strata:StrataThemeVariants.HighContrast}">
+          <SolidColorBrush x:Key="Brush.ComposerOrbReady" Color="{DynamicResource Color.AccentDefault}" />
+          <SolidColorBrush x:Key="Brush.ComposerOrbReadyHover" Color="{DynamicResource Color.AccentHover}" />
+          <SolidColorBrush x:Key="Brush.ComposerTouchOrbWorking" Color="{DynamicResource Color.DangerDefault}" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
       <StreamGeometry x:Key="Composer.Icon.Remove">M6.4 6.4a1 1 0 0 1 1.4 0L12 10.6l4.2-4.2a1 1 0 1 1 1.4 1.4L13.4 12l4.2 4.2a1 1 0 1 1-1.4 1.4L12 13.4l-4.2 4.2a1 1 0 0 1-1.4-1.4L10.6 12 6.4 7.8a1 1 0 0 1 0-1.4z</StreamGeometry>
@@ -801,6 +811,7 @@
                               sa:LifecycleOpacityPulse.PlaybackDirection="Alternate"
                               sa:LifecycleOpacityPulse.Easing="SineEaseInOut" />
                       <Button Name="PART_SendButton"
+                              Classes="composer-orb"
                               Width="34" Height="34"
                               Padding="0" MinHeight="0" MinWidth="0"
                               CornerRadius="999"
@@ -818,44 +829,8 @@
                           </Transitions>
                         </Button.Transitions>
                         <Panel>
-                          <!-- Touch glyphs: filled shapes sized for a thumb. -->
-                          <Viewbox Name="PART_SendGlyphs" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <Grid Width="{DynamicResource Size.IconButtonXS}" Height="{DynamicResource Size.IconButtonXS}">
-                              <Path Name="PART_SendIcon"
-                                    Stretch="Uniform"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center"
-                                    RenderTransform="rotate(0deg)"
-                                    Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                    Data="M8,1.5 L13,6.5 H10.2 V14.5 H5.8 V6.5 H3 Z">
-                                <Path.Transitions>
-                                  <Transitions>
-                                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut" />
-                                  </Transitions>
-                                </Path.Transitions>
-                              </Path>
-                              <Path Name="PART_StopIcon"
-                                    IsVisible="False"
-                                    Stretch="Uniform"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center"
-                                    Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                    Data="M4.5,4.5 H11.5 V11.5 H4.5 Z" />
-                              <Canvas Name="PART_StopSendIcon"
-                                      IsVisible="False"
-                                      Width="{DynamicResource Size.IconButtonXS}" Height="{DynamicResource Size.IconButtonXS}">
-                                <Path Stretch="Uniform"
-                                      Canvas.Left="2.5" Canvas.Top="0"
-                                      Width="11" Height="10"
-                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                      Data="M5.5,0 L11,5 H8.2 V10 H2.8 V5 H0 Z" />
-                                <Path Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                      Data="M3.5,12 H12.5 V14.5 H3.5 Z" />
-                              </Canvas>
-                            </Grid>
-                          </Viewbox>
-                          <!-- Desktop glyphs: the composer's line family. -->
-                          <Panel Name="PART_OrbGlyphs" Width="18" Height="18" IsVisible="False"
+                          <!-- The composer's line glyphs, one at a time. -->
+                          <Panel Name="PART_OrbGlyphs" Width="18" Height="18"
                                  HorizontalAlignment="Center" VerticalAlignment="Center">
                             <controls:StrataLineIcon Name="PART_OrbSendIcon" StrokeThickness="2.2"
                                                      RenderTransform="rotate(0deg)"
@@ -1168,53 +1143,22 @@
         </Style>
 
         <!-- ── Send ──
-             One round button for the next step: dictate while the message is empty, send once there is
-             something to send, stop while Lumi works. Touch hosts keep their filled glyphs and colours. -->
+             One round button for the next step: send once there is something to send, stop while Lumi works. -->
         <Style Selector="^ /template/ Button#PART_SendButton:pointerover">
           <Setter Property="RenderTransform" Value="translateY(0px) scale(1.06)" />
         </Style>
         <Style Selector="^ /template/ Button#PART_SendButton:pressed">
           <Setter Property="RenderTransform" Value="translateY(0px) scale(0.92)" />
         </Style>
-        <Style Selector="^.mobile /template/ Button#PART_SendButton:pointerover">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientHover}" />
-        </Style>
-        <Style Selector="^.mobile /template/ Button#PART_SendButton:pressed">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientPressed}" />
-        </Style>
 
         <!-- Busy: stop mode -->
         <Style Selector="^:busy /template/ Button#PART_SendButton">
           <Setter Property="ToolTip.Tip" Value="{controls:InteractiveLabel stopGeneration}" />
         </Style>
-        <Style Selector="^.mobile:busy /template/ Button#PART_SendButton">
-          <Setter Property="Background" Value="{DynamicResource Brush.ComposerStop}" />
-        </Style>
-        <Style Selector="^.mobile:busy /template/ Button#PART_SendButton:pointerover">
-          <Setter Property="Background" Value="{DynamicResource Brush.ComposerStopHover}" />
-        </Style>
-        <Style Selector="^:busy /template/ Path#PART_SendIcon">
-          <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="^:busy /template/ Path#PART_StopIcon">
-          <Setter Property="IsVisible" Value="True" />
-        </Style>
 
         <!-- Busy + has text: queue the draft, stop the current turn, then send after cleanup. -->
         <Style Selector="^:stop-send /template/ Button#PART_SendButton">
           <Setter Property="ToolTip.Tip" Value="{controls:InteractiveLabel stopAndSendShortcut}" />
-        </Style>
-        <Style Selector="^.mobile:stop-send /template/ Button#PART_SendButton">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
-        </Style>
-        <Style Selector="^.mobile:stop-send /template/ Button#PART_SendButton:pointerover">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientHover}" />
-        </Style>
-        <Style Selector="^:stop-send /template/ Path#PART_StopIcon">
-          <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="^:stop-send /template/ Canvas#PART_StopSendIcon">
-          <Setter Property="IsVisible" Value="True" />
         </Style>
 
         <!-- Busy + has text + steering: inject the draft into the running turn without stopping it. -->
@@ -1225,51 +1169,29 @@
         <Style Selector="^:steer:can-queue /template/ Button#PART_SendButton">
           <Setter Property="ToolTip.Tip" Value="{controls:InteractiveLabel steerOrQueueHint}" />
         </Style>
-        <Style Selector="^.mobile:steer /template/ Button#PART_SendButton">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
-        </Style>
-        <Style Selector="^.mobile:steer /template/ Button#PART_SendButton:pointerover">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientHover}" />
-        </Style>
-        <Style Selector="^:steer /template/ Path#PART_StopIcon">
-          <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="^:steer /template/ Canvas#PART_StopSendIcon">
-          <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="^:steer /template/ Path#PART_SendIcon">
-          <Setter Property="IsVisible" Value="True" />
-        </Style>
 
-        <!-- Desktop: the composer's line glyphs, chosen by the moment. -->
-        <Style Selector="^:not(.mobile) /template/ Viewbox#PART_SendGlyphs">
-          <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="^:not(.mobile) /template/ Panel#PART_OrbGlyphs">
-          <Setter Property="IsVisible" Value="True" />
-        </Style>
         <!-- Nothing to send: a quiet, inactive arrow. -->
-        <Style Selector="^:not(.mobile):empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton">
+        <Style Selector="^:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton">
           <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
           <Setter Property="Cursor" Value="Arrow" />
         </Style>
-        <Style Selector="^:not(.mobile):empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton:pointerover">
+        <Style Selector="^:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton:pointerover">
           <Setter Property="RenderTransform" Value="translateY(0px)" />
         </Style>
         <!-- Working: stop, with light breathing around the button. -->
-        <Style Selector="^:not(.mobile):busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton">
+        <Style Selector="^:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton">
           <Setter Property="Foreground" Value="{DynamicResource Brush.ComposerOrbWorkingForeground}" />
         </Style>
-        <Style Selector="^:not(.mobile):busy:not(:steer) /template/ controls|StrataLineIcon#PART_OrbSendIcon">
+        <Style Selector="^:busy:not(:steer) /template/ controls|StrataLineIcon#PART_OrbSendIcon">
           <Setter Property="IsVisible" Value="False" />
         </Style>
-        <Style Selector="^:not(.mobile):busy:not(:steer):not(:stop-send) /template/ Border#PART_OrbStopIcon">
+        <Style Selector="^:busy:not(:steer):not(:stop-send) /template/ Border#PART_OrbStopIcon">
           <Setter Property="IsVisible" Value="True" />
         </Style>
-        <Style Selector="^:not(.mobile):stop-send /template/ controls|StrataLineIcon#PART_OrbStopSendIcon">
+        <Style Selector="^:stop-send /template/ controls|StrataLineIcon#PART_OrbStopSendIcon">
           <Setter Property="IsVisible" Value="True" />
         </Style>
-        <Style Selector="^:not(.mobile):busy:not(:steer):not(:stop-send):not(:recording) /template/ Border#PART_SendHalo">
+        <Style Selector="^:busy:not(:steer):not(:stop-send):not(:recording) /template/ Border#PART_SendHalo">
           <Setter Property="IsVisible" Value="True" />
           <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
         </Style>
@@ -1373,8 +1295,8 @@
         </Style>
 
         <!-- Host-owned edit mode: the host shows what editing does around the composer, and editing semantics
-             take precedence over busy/steering. On desktop the send button becomes a check that updates the
-             message (Enter); touch hosts provide their own Update action. Escape leaves the edit. -->
+             take precedence over busy/steering. The send button becomes a check that updates the message (Enter).
+             Escape leaves the edit. -->
         <Style Selector="^:editing /template/ Border#PART_Root">
           <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
           <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ComposerFocus}" />
@@ -1383,28 +1305,14 @@
           <Setter Property="BorderBrush" Value="{DynamicResource Brush.ComposerFocusBorder}" />
           <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ComposerGlassFocus}" />
         </Style>
-        <Style Selector="^.mobile:editing /template/ Button#PART_SendButton">
+        <Style Selector="^:editing /template/ controls|StrataLineIcon#PART_OrbSendIcon">
           <Setter Property="IsVisible" Value="False" />
         </Style>
-        <Style Selector="^:not(.mobile):editing /template/ controls|StrataLineIcon#PART_OrbSendIcon">
-          <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="^:not(.mobile):editing /template/ controls|StrataLineIcon#PART_OrbEditIcon">
+        <Style Selector="^:editing /template/ controls|StrataLineIcon#PART_OrbEditIcon">
           <Setter Property="IsVisible" Value="True" />
         </Style>
 
-        <!-- Empty: dim send (touch) -->
-        <Style Selector="^.mobile:empty:not(:busy) /template/ Button#PART_SendButton">
-          <Setter Property="Opacity" Value="0.35" />
-        </Style>
-        <Style Selector="^.mobile:can-send-without-prompt:not(:busy) /template/ Button#PART_SendButton">
-          <Setter Property="Opacity" Value="1" />
-        </Style>
-
         <!-- A fill-in prompt with a blank still ahead (AdvancesFillInOnSend): the arrow turns toward it. -->
-        <Style Selector="^:fill-in-next /template/ Path#PART_SendIcon">
-          <Setter Property="RenderTransform" Value="rotate(90deg)" />
-        </Style>
         <Style Selector="^:fill-in-next /template/ controls|StrataLineIcon#PART_OrbSendIcon">
           <Setter Property="RenderTransform" Value="rotate(90deg)" />
         </Style>
@@ -1418,12 +1326,6 @@
         </Style>
         <Style Selector="^:recording:hold-to-dictate /template/ Border#PART_SendHalo">
           <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="^:recording:hold-to-dictate /template/ Viewbox#PART_SendGlyphs">
-          <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="^:recording:hold-to-dictate /template/ Panel#PART_OrbGlyphs">
-          <Setter Property="IsVisible" Value="True" />
         </Style>
         <Style Selector="^:recording:hold-to-dictate /template/ controls|StrataLineIcon#PART_OrbSendIcon">
           <Setter Property="IsVisible" Value="False" />
@@ -1546,25 +1448,25 @@
     <Setter Property="IsVisible" Value="False" />
   </Style>
 
-  <!-- Desktop: Lumi's gradient when there is something to send, a quiet disc when there isn't, and a neutral
-       disc to stop while Lumi works. -->
-  <Style Selector="controls|StrataChatComposer:not(.mobile) /template/ Button#PART_SendButton /template/ Border#PART_Surface">
+  <!-- Lumi's gradient when there is something to send, a quiet disc when there isn't, and a neutral
+       disc to stop while Lumi works. (The class activates the first, so it outranks the button's own values.) -->
+  <Style Selector="controls|StrataChatComposer /template/ Button#PART_SendButton.composer-orb /template/ Border#PART_Surface">
     <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReady}" />
     <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ComposerOrbReady}" />
   </Style>
-  <Style Selector="controls|StrataChatComposer:not(.mobile) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
+  <Style Selector="controls|StrataChatComposer /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
     <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReadyHover}" />
   </Style>
-  <Style Selector="controls|StrataChatComposer:not(.mobile):empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton /template/ Border#PART_Surface,
-                   controls|StrataChatComposer:not(.mobile):empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
+  <Style Selector="controls|StrataChatComposer:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton /template/ Border#PART_Surface,
+                   controls|StrataChatComposer:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
     <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbIdle}" />
     <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
   </Style>
-  <Style Selector="controls|StrataChatComposer:not(.mobile):busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton /template/ Border#PART_Surface">
+  <Style Selector="controls|StrataChatComposer:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton /template/ Border#PART_Surface">
     <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbWorking}" />
     <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
   </Style>
-  <Style Selector="controls|StrataChatComposer:not(.mobile):busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
+  <Style Selector="controls|StrataChatComposer:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
     <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbWorkingHover}" />
   </Style>
 
@@ -1578,31 +1480,6 @@
     <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ComposerOrbListening}" />
   </Style>
 
-  <!-- Touch: the accent disc, red while stopping. -->
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientHover}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_SendButton:pressed /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientPressed}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile:busy /template/ Button#PART_SendButton /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerStop}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile:busy /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerStopHover}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile:stop-send /template/ Button#PART_SendButton /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile:stop-send /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientHover}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile:steer /template/ Button#PART_SendButton /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile:steer /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientHover}" />
-  </Style>
   <!-- Touch dictation (HoldToDictate): send is the check that finishes, on the ready orb, while recording. -->
   <Style Selector="controls|StrataChatComposer:recording:hold-to-dictate /template/ Button#PART_SendButton /template/ Border#PART_Surface,
                    controls|StrataChatComposer:recording:hold-to-dictate /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface,
@@ -2030,23 +1907,26 @@
   <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_SendButton">
     <Setter Property="Width" Value="48" />
     <Setter Property="Height" Value="48" />
-    <Setter Property="RenderTransform" Value="translateY(0px)" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_SendButton:pointerover">
-    <Setter Property="RenderTransform" Value="translateY(0px) scale(1.05)" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_SendButton:pressed">
-    <Setter Property="RenderTransform" Value="translateY(0px) scale(0.92)" />
   </Style>
   <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_SendButton /template/ Panel">
     <Setter Property="Background" Value="Transparent" />
   </Style>
   <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_SendButton /template/ Border#PART_Surface">
     <Setter Property="Margin" Value="5" />
-    <Setter Property="BoxShadow" Value="none" />
   </Style>
   <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_SendButton /template/ Border#PART_FocusRing">
     <Setter Property="Margin" Value="3" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton /template/ Border#PART_Surface,
+                   controls|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.ComposerTouchOrbWorking}" />
+  </Style>
+  <!-- The breath hugs the 38dp disc, not the whole 48dp target. -->
+  <Style Selector="controls|StrataChatComposer.mobile /template/ Border#PART_SendHalo">
+    <Setter Property="Margin" Value="2" />
   </Style>
 
   <!--

@@ -18,14 +18,17 @@ namespace StrataTheme.Controls;
 /// <para><b>Template parts:</b> PART_Root, PART_Header, PART_Icon, PART_StatusText, PART_TerminalBody,
 /// PART_OutputScroll, PART_OutputText.</para>
 /// <para><b>Pseudo-classes:</b> :expanded, :inprogress, :completed, :failed, :stopped, :running-bg, :has-output,
-/// :has-command.</para>
+/// :has-command, :unbounded.</para>
 /// </remarks>
 public class StrataTerminalPreview : TemplatedControl
 {
     internal const int MaxRenderedOutputLength = 8_192;
+    internal const int LiveLineCount = 12;
     internal static string TruncatedOutputPrefix => InteractiveLabels.Current["earlierOutputOmitted"];
 
     private Border? _header;
+    private TapReleaseHandler? _headerTap;
+    private TouchOpening? _touchOpening;
     private Border? _root;
     private TextBlock? _outputText;
     private ScrollViewer? _outputScroll;
@@ -58,6 +61,13 @@ public class StrataTerminalPreview : TemplatedControl
 
     public static readonly StyledProperty<double> DurationMsProperty =
         AvaloniaProperty.Register<StrataTerminalPreview, double>(nameof(DurationMs), 0);
+
+    /// <summary>
+    /// How tall the output grows before it scrolls by itself. Unbounded, it scrolls with the page: a running command
+    /// then shows only its latest lines, and all of its output once it ends.
+    /// </summary>
+    public static readonly StyledProperty<double> MaxOutputHeightProperty =
+        AvaloniaProperty.Register<StrataTerminalPreview, double>(nameof(MaxOutputHeight), 260);
 
     /// <summary>
     /// The instant the background process actually started (its authoritative start time). When set,
@@ -95,7 +105,12 @@ public class StrataTerminalPreview : TemplatedControl
     {
         StatusProperty.Changed.AddClassHandler<StrataTerminalPreview>((c, _) => c.UpdateState());
         IsRunningInBackgroundProperty.Changed.AddClassHandler<StrataTerminalPreview>((c, _) => c.UpdateState());
-        IsExpandedProperty.Changed.AddClassHandler<StrataTerminalPreview>((c, _) => c.UpdateState());
+        IsExpandedProperty.Changed.AddClassHandler<StrataTerminalPreview>((c, _) =>
+        {
+            TouchOpening.End(ref c._touchOpening);
+            c.UpdateState();
+        });
+        MaxOutputHeightProperty.Changed.AddClassHandler<StrataTerminalPreview>((c, _) => c.UpdateState());
         OutputProperty.Changed.AddClassHandler<StrataTerminalPreview>((c, _) => c.UpdateState());
         DurationMsProperty.Changed.AddClassHandler<StrataTerminalPreview>((c, _) => c.UpdateState());
         CommandProperty.Changed.AddClassHandler<StrataTerminalPreview>((c, _) =>
@@ -124,6 +139,12 @@ public class StrataTerminalPreview : TemplatedControl
     {
         get => GetValue(StatusProperty);
         set => SetValue(StatusProperty, value);
+    }
+
+    public double MaxOutputHeight
+    {
+        get => GetValue(MaxOutputHeightProperty);
+        set => SetValue(MaxOutputHeightProperty, value);
     }
 
     public bool IsRunningInBackground
@@ -226,6 +247,7 @@ public class StrataTerminalPreview : TemplatedControl
     {
         if (_header is not null)
             _header.PointerPressed -= OnHeaderPointerPressed;
+        _headerTap?.Dispose();
 
         base.OnApplyTemplate(e);
 
@@ -236,6 +258,7 @@ public class StrataTerminalPreview : TemplatedControl
 
         if (_header is not null)
             _header.PointerPressed += OnHeaderPointerPressed;
+        _headerTap = _header is null ? null : new TapReleaseHandler(_header, ToggleByFinger, fingersOnly: true);
 
         PseudoClasses.Set(":has-command", !string.IsNullOrWhiteSpace(Command));
         UpdateState();
@@ -247,9 +270,15 @@ public class StrataTerminalPreview : TemplatedControl
         }, DispatcherPriority.Loaded);
     }
 
+    private void ToggleByFinger()
+    {
+        IsExpanded = !IsExpanded;
+        TouchOpening.Begin(ref _touchOpening, this, IsExpanded);
+    }
+
     private void OnHeaderPointerPressed(object? sender, PointerPressedEventArgs pe)
     {
-        if (pe.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (pe.Pointer.Type == PointerType.Mouse && pe.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             IsExpanded = !IsExpanded;
             pe.Handled = true;
@@ -295,9 +324,10 @@ public class StrataTerminalPreview : TemplatedControl
         PseudoClasses.Set(":running-bg", IsRunningInBackground && Status != StrataAiToolCallStatus.InProgress);
         PseudoClasses.Set(":expanded", IsExpanded);
         PseudoClasses.Set(":has-output", !string.IsNullOrEmpty(Output));
+        PseudoClasses.Set(":unbounded", double.IsPositiveInfinity(MaxOutputHeight));
 
         if (_outputText is not null)
-            _outputText.Text = BuildOutputPreview(Output);
+            _outputText.Text = running && double.IsInfinity(MaxOutputHeight) ? LatestLines(Output) : BuildOutputPreview(Output);
 
         if (running)
             StartRunningActivity();
@@ -312,6 +342,21 @@ public class StrataTerminalPreview : TemplatedControl
                 _outputScroll.ScrollToEnd();
             }, DispatcherPriority.Loaded);
         }
+    }
+
+    /// <summary>The last lines of what a command printed so far.</summary>
+    internal static string LatestLines(string? output)
+    {
+        var text = output.AsSpan().TrimEnd("\r\n");
+        var start = text.Length;
+        for (var line = 0; line < LiveLineCount; line++)
+        {
+            start = text[..start].LastIndexOf('\n');
+            if (start < 0)
+                return BuildOutputPreview(output);
+        }
+
+        return BuildOutputPreview(string.Concat(TruncatedOutputPrefix, text[(start + 1)..]));
     }
 
     internal static string BuildOutputPreview(string? output)

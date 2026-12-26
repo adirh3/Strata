@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using StrataTheme.Controls;
@@ -339,6 +340,50 @@ public sealed class EdgeDragGestureRecognizerTests
 
             RaiseRelease(scrollContent, target, pointer, end, 1_032);
             window.Close();
+        });
+    }
+
+    /// <summary>
+    /// Right to left a drawer comes in from the right edge, under a finger that moves left, and still leaves that
+    /// stroke to a scroller that can take it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARightToLeftDrawerFollowsTheFingerInFromTheRight(bool overAScroller)
+    {
+        await _fixture.Dispatch(() =>
+        {
+            var code = new Border { MinWidth = 900, Height = 200 };
+            Control content = overAScroller
+                ? new ScrollContentPresenter
+                {
+                    Width = 300, Height = 200, CanHorizontallyScroll = true, Content = code, FlowDirection = FlowDirection.LeftToRight
+                }
+                : code;
+            var drawer = new StrataNavigationDrawer
+            {
+                PanelWidth = 160, Panel = new Border(), Content = content, CanOpenFromAnywhere = true,
+                FlowDirection = FlowDirection.RightToLeft
+            };
+            var window = new Window { Width = 360, Height = 700 };
+            window.Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(new Uri("avares://StrataTheme/"))
+            {
+                Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
+            });
+            window.Content = drawer;
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var pointer = CreatePointer(PointerType.Touch, isPrimary: true);
+                RaisePress(code, window, pointer, new Point(200, 200), 1_000);
+                RaiseMove(code, window, pointer, new Point(160, 200), 1_016);
+
+                Assert.Equal(overAScroller ? 0 : 40d / 160, drawer.Progress, precision: 4);
+                pointer.Capture(null);
+            }
+            finally { window.Close(); }
         });
     }
 

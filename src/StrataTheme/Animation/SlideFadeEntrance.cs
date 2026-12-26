@@ -11,12 +11,12 @@ using Avalonia.VisualTree;
 
 namespace StrataTheme.Animation;
 
-/// <summary>Reveals an attached entrance host without changing its measured layout.</summary>
+/// <summary>Reveals an attached entrance host, or takes it away again, without changing its measured layout.</summary>
 public static class SlideFadeEntrance
 {
     private static readonly TransformOperations RestingTransform =
         TransformOperations.Parse("translateY(0px)");
-    private static readonly ConditionalWeakTable<Control, CompositedEntrance> CompositedEntrances = new();
+    private static readonly ConditionalWeakTable<Control, CompositedMotion> CompositedMotions = new();
 
     /// <summary>
     /// Plays a short rise and fade on a host whose opacity, transform and transitions are owned
@@ -67,32 +67,67 @@ public static class SlideFadeEntrance
     /// </summary>
     public static void PlayComposited(
         Control host, double offsetY = 12, TimeSpan? duration = null, TimeSpan? delay = null,
+        double fromScale = 1, Point? scaleOrigin = null) =>
+        PlayCompositedFrom(host, offsetY, duration, offsetX: 0, delay, fromScale, scaleOrigin);
+
+    /// <summary>A page following another can also enter from the side.</summary>
+    internal static void PlayCompositedFrom(
+        Control host, double offsetY, TimeSpan? duration, double offsetX, TimeSpan? delay = null,
         double fromScale = 1, Point? scaleOrigin = null)
     {
         StopComposited(host);
         if (!host.IsAttachedToVisualTree() || !host.IsEffectivelyVisible)
             return;
 
-        var entrance = new CompositedEntrance(
+        var entrance = new CompositedMotion(
             host, offsetY, duration ?? TimeSpan.FromMilliseconds(260), delay ?? TimeSpan.Zero,
-            fromScale, scaleOrigin ?? new Point(0.5, 1));
-        CompositedEntrances.Add(host, entrance);
+            fromScale, scaleOrigin ?? new Point(0.5, 1))
+        {
+            OffsetX = offsetX
+        };
+        CompositedMotions.Add(host, entrance);
         entrance.Queue();
     }
 
-    /// <summary>Whether a render-thread entrance is queued or playing for this host.</summary>
-    internal static bool IsCompositedRunning(Control host) => CompositedEntrances.TryGetValue(host, out _);
-
-    /// <summary>Stops a render-thread entrance and leaves the host in its resting state.</summary>
-    public static void StopComposited(Control host)
+    /// <summary>
+    /// Takes a resting host away as <see cref="PlayComposited"/> brings one in: on the render thread it slides by
+    /// <paramref name="offsetY"/> and fades out, unless what holds it fades for it (<paramref name="fades"/> false).
+    /// Then <paramref name="left"/> runs, which hides or removes it. Something else hiding or detaching the host first
+    /// ends the motion the same way. Stopping it, or playing another, calls it off: the host is back at rest, and
+    /// <paramref name="left"/> never runs.
+    /// </summary>
+    public static void LeaveComposited(
+        Control host, double offsetY = 12, TimeSpan? duration = null, Action? left = null, bool fades = true)
     {
-        if (!CompositedEntrances.TryGetValue(host, out var entrance))
+        StopComposited(host);
+        if (!host.IsAttachedToVisualTree() || !host.IsEffectivelyVisible)
+        {
+            left?.Invoke();
             return;
-        CompositedEntrances.Remove(host);
-        entrance.Dispose();
+        }
+
+        var exit = new CompositedMotion(
+            host, offsetY, duration ?? TimeSpan.FromMilliseconds(260), TimeSpan.Zero, fromScale: 1, default)
+        {
+            Leaves = true, Fades = fades, Left = left
+        };
+        CompositedMotions.Add(host, exit);
+        exit.Queue();
     }
 
-    private sealed class CompositedEntrance : IDisposable
+    /// <summary>Whether a render-thread motion is queued or playing for this host.</summary>
+    internal static bool IsCompositedRunning(Control host) => CompositedMotions.TryGetValue(host, out _);
+
+    /// <summary>Stops a render-thread motion and leaves the host in its resting state.</summary>
+    public static void StopComposited(Control host)
+    {
+        if (!CompositedMotions.TryGetValue(host, out var motion))
+            return;
+        CompositedMotions.Remove(host);
+        motion.Dispose();
+    }
+
+    private sealed class CompositedMotion : IDisposable
     {
         private readonly Control _host;
         private readonly double _offsetY;
@@ -105,7 +140,7 @@ public static class SlideFadeEntrance
         private IDisposable? _completion;
         private bool _disposed;
 
-        public CompositedEntrance(
+        public CompositedMotion(
             Control host, double offsetY, TimeSpan duration, TimeSpan delay, double fromScale, Point scaleOrigin)
         {
             _host = host;
@@ -117,11 +152,18 @@ public static class SlideFadeEntrance
             _visibility = new EffectiveVisibilityObserver(host, () =>
             {
                 if (!host.IsEffectivelyVisible)
-                    StopComposited(host);
+                    Finish();
             });
             _visibility.Subscribe();
             host.DetachedFromVisualTree += OnDetached;
         }
+
+        public double OffsetX { get; init; }
+
+        /// <summary>The host goes away instead of coming in.</summary>
+        public bool Leaves { get; init; }
+        public bool Fades { get; init; } = true;
+        public Action? Left { get; init; }
 
         public void Queue()
         {
@@ -137,7 +179,7 @@ public static class SlideFadeEntrance
                 return;
             if (!_host.IsAttachedToVisualTree() || !_host.IsEffectivelyVisible)
             {
-                StopComposited(_host);
+                Finish();
                 return;
             }
 
@@ -147,8 +189,9 @@ public static class SlideFadeEntrance
             _visual = ElementComposition.GetElementVisual(_host);
             if (_visual is null)
             {
-                StopComposited(_host);
-                Play(_host, _offsetY, _duration, _delay);
+                Finish();
+                if (!Leaves)
+                    Play(_host, _offsetY, _duration, _delay);
                 return;
             }
 
@@ -158,20 +201,22 @@ public static class SlideFadeEntrance
             fade.DelayTime = _delay;
             fade.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
             fade.StopBehavior = AnimationStopBehavior.SetToFinalValue;
-            fade.InsertKeyFrame(0f, 0f, easing);
-            fade.InsertKeyFrame(1f, 1f, easing);
+            fade.InsertKeyFrame(0f, Leaves ? 1f : 0f, easing);
+            fade.InsertKeyFrame(1f, Leaves ? 0f : 1f, easing);
 
             var rise = _visual.Compositor.CreateStableVector3DKeyFrameAnimation();
             rise.Duration = _duration;
             rise.DelayTime = _delay;
             rise.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
             rise.StopBehavior = AnimationStopBehavior.SetToFinalValue;
-            rise.InsertKeyFrame(0f, new Vector3D(0, _offsetY, 0), easing);
-            rise.InsertKeyFrame(1f, default, easing);
+            var away = new Vector3D(OffsetX, _offsetY, 0);
+            rise.InsertKeyFrame(0f, Leaves ? default : away, easing);
+            rise.InsertKeyFrame(1f, Leaves ? away : default, easing);
 
             _visual.Opacity = 1f;
             _visual.Translation = default;
-            _visual.StartAnimation(nameof(CompositionVisual.Opacity), fade);
+            if (Fades)
+                _visual.StartAnimation(nameof(CompositionVisual.Opacity), fade);
             _visual.StartAnimation(nameof(CompositionVisual.Translation), rise);
             if (_fromScale != 1)
             {
@@ -187,15 +232,27 @@ public static class SlideFadeEntrance
                 _visual.Scale = new Vector3D(1, 1, 1);
                 _visual.StartAnimation(nameof(CompositionVisual.Scale), grow);
             }
-            _completion = DispatcherTimer.RunOnce(
-                () =>
-                {
-                    if (!_disposed)
-                        StopComposited(_host);
-                }, _duration + _delay, DispatcherPriority.Background);
+            _completion = DispatcherTimer.RunOnce(Finish, _duration + _delay, DispatcherPriority.Background);
         }
 
-        private void OnDetached(object? sender, VisualTreeAttachmentEventArgs e) => StopComposited(_host);
+        private void OnDetached(object? sender, VisualTreeAttachmentEventArgs e)
+        {
+            // Removing a child while Avalonia is detaching its ancestor would detach the child twice.
+            if (Left is not null)
+                Dispatcher.UIThread.Post(Finish);
+            else
+                StopComposited(_host);
+        }
+
+        /// <summary>Ends the motion where it was going: at rest, or away.</summary>
+        private void Finish()
+        {
+            if (_disposed)
+                return;
+            // Back at rest and gone in one commit, so a host that left never shows again.
+            StopComposited(_host);
+            Left?.Invoke();
+        }
 
         public void Dispose()
         {

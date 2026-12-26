@@ -18,8 +18,8 @@
                       Background="Transparent"
                       BorderBrush="Transparent"
                       BorderThickness="1"
-                      CornerRadius="14"
-                      Padding="8,5,10,5">
+                      CornerRadius="{DynamicResource Radius.WorkSummary}"
+                      Padding="{DynamicResource Padding.WorkSummary}">
                 <!-- Premultiplied: from Transparent (white at zero alpha) a plain brush transition
                      fades through light grey, a flash over the dark transcript. -->
                 <Border.Transitions>
@@ -32,18 +32,18 @@
                 <DockPanel>
                   <Panel DockPanel.Dock="Left" Margin="0,0,7,0" VerticalAlignment="Center">
                     <controls:StrataLineIcon Name="PART_Glyph"
-                                             Width="14" Height="14"
+                                             Width="{DynamicResource Size.WorkRowIcon}" Height="{DynamicResource Size.WorkRowIcon}"
                                              Data="{x:Static controls:StrataIcons.CheckCircle}"
                                              Foreground="{DynamicResource Brush.TextTertiary}" />
                     <controls:StrataLineIcon Name="PART_FailureGlyph"
-                                             Width="14" Height="14"
+                                             Width="{DynamicResource Size.WorkRowIcon}" Height="{DynamicResource Size.WorkRowIcon}"
                                              IsVisible="False"
                                              Data="{x:Static controls:StrataIcons.Alert}"
                                              Foreground="{DynamicResource Brush.DangerDefault}" />
                   </Panel>
                   <controls:StrataLineIcon Name="PART_ExpandIcon"
                                            DockPanel.Dock="Right"
-                                           Width="11" Height="11"
+                                           Width="{DynamicResource Size.WorkRowChevron}" Height="{DynamicResource Size.WorkRowChevron}"
                                            Margin="7,0,0,0"
                                            VerticalAlignment="Center"
                                            StrokeThickness="2"
@@ -59,7 +59,7 @@
                   </controls:StrataLineIcon>
                   <TextBlock Name="PART_Label"
                              Text="{TemplateBinding Label}"
-                             FontSize="12.5"
+                             FontSize="{DynamicResource Font.SizeWorkLabel}"
                              Foreground="{DynamicResource Brush.TextTertiary}"
                              VerticalAlignment="Center"
                              TextTrimming="CharacterEllipsis"
@@ -73,10 +73,10 @@
                                               IsVisible="False"
                                               Reveal="0"
                                               Opacity="0">
-                <Border Padding="16,4,0,4"
+                <Border Padding="{DynamicResource Padding.WorkSummaryContent}"
                         BorderThickness="1,0,0,0"
                         BorderBrush="{DynamicResource Brush.GlassDivider}"
-                        Margin="15,2,0,0"
+                        Margin="{DynamicResource Padding.WorkSummaryLine}"
                         controls:StrataTurnSummary.IsWithinSummary="True">
                   <ContentPresenter Content="{TemplateBinding DisplayedContent}" />
                 </Border>

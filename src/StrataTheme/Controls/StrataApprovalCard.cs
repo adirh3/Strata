@@ -37,7 +37,7 @@ public enum StrataApprovalStatus
 /// </code>
 /// <para><b>Template parts:</b> PART_Card (Border), PART_Receipt (Border), PART_DetailsToggle (ToggleButton).</para>
 /// <para><b>Pseudo-classes:</b> :pending, :approved, :denied, :skipped, :expired, :decided,
-/// :has-note, :has-warning, :has-details, :details-open, :code, :escalation.</para>
+/// :has-note, :has-warning, :has-details, :details-open, :code, :escalation, :touch.</para>
 /// </remarks>
 public class StrataApprovalCard : TemplatedControl
 {
@@ -95,6 +95,9 @@ public class StrataApprovalCard : TemplatedControl
     public static readonly StyledProperty<string?> ReceiptProperty =
         AvaloniaProperty.Register<StrataApprovalCard, string?>(nameof(Receipt));
 
+    public static readonly StyledProperty<bool> TouchModeProperty =
+        AvaloniaProperty.Register<StrataApprovalCard, bool>(nameof(TouchMode));
+
     static StrataApprovalCard()
     {
         StatusProperty.Changed.AddClassHandler<StrataApprovalCard>((card, _) => card.UpdatePseudoClasses());
@@ -108,6 +111,7 @@ public class StrataApprovalCard : TemplatedControl
         SubjectProperty.Changed.AddClassHandler<StrataApprovalCard>((card, _) => card.UpdatePseudoClasses());
         IntentionProperty.Changed.AddClassHandler<StrataApprovalCard>((card, _) => card.UpdatePseudoClasses());
         ErrorProperty.Changed.AddClassHandler<StrataApprovalCard>((card, _) => card.UpdatePseudoClasses());
+        TouchModeProperty.Changed.AddClassHandler<StrataApprovalCard>((card, _) => card.UpdatePseudoClasses());
     }
 
     public StrataApprovalCard() => UpdatePseudoClasses();
@@ -163,6 +167,12 @@ public class StrataApprovalCard : TemplatedControl
     /// <summary>The decision, once made ("Allowed by you").</summary>
     public string? Receipt { get => GetValue(ReceiptProperty); set => SetValue(ReceiptProperty, value); }
 
+    /// <summary>
+    /// Sizes the card for a finger rather than a pointer: its words take the body and secondary rungs, and Details is a
+    /// full target. The host sizes the choices it supplies.
+    /// </summary>
+    public bool TouchMode { get => GetValue(TouchModeProperty); set => SetValue(TouchModeProperty, value); }
+
     private void UpdatePseudoClasses()
     {
         var status = Status;
@@ -181,5 +191,6 @@ public class StrataApprovalCard : TemplatedControl
         PseudoClasses.Set(":has-error", !string.IsNullOrWhiteSpace(Error));
         PseudoClasses.Set(":code", IsSubjectCode);
         PseudoClasses.Set(":escalation", IsEscalation);
+        PseudoClasses.Set(":touch", TouchMode);
     }
 }

@@ -6,6 +6,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
@@ -66,6 +67,43 @@ public sealed class StrataTextSelectionTouchTests(AvaloniaFixture fixture)
                 Assert.True(layer.IsBarShown);
                 Assert.Equal(["Copy", "Select All"], layer.BarButtons.Select(Label));
                 Assert.Equal("method", StrataTextSelection.GetTouchSelectionText());
+            }
+            finally
+            {
+                StrataTextSelection.ClearTouchSelection();
+                window.Close();
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InAMessage_ATouchSelectionShowsItsBarAndNotTheMousesPill(bool doubleTap)
+    {
+        await fixture.Dispatch(async () =>
+        {
+            StrataTextSelection.LongPressDelayOverride = TimeSpan.FromMilliseconds(20);
+            var block = new SelectableTextBlock { Text = First, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+            var message = new StrataChatMessage { Role = StrataChatRole.Assistant, Content = block, CanReply = true };
+            StrataTextSelection.SetIsLongPressSelectionEnabled(message, true);
+            var window = ShowWindow(new StackPanel { Margin = new Thickness(16, 80), Children = { message } });
+            try
+            {
+                if (!doubleTap)
+                    await SelectWordAsync(window, block, "method");
+                var finger = NewTouch();
+                for (var tap = 1; doubleTap && tap <= 2; tap++)
+                {
+                    Press(block, finger, At(block, "method"), tap);
+                    Release(window, finger, block, At(block, "method"));
+                }
+                for (var i = 0; i < 5; i++)
+                    Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal("method", StrataTextSelection.GetTouchSelectionText());
+                Assert.True(StrataTextSelection.GetTouchSelectionLayer()!.IsBarShown);
+                Assert.DoesNotContain(message.GetLogicalChildren(), static child => child is Popup);
             }
             finally
             {

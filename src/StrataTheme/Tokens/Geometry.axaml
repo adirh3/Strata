@@ -44,6 +44,70 @@
   <x:Double x:Key="Size.IconM">18</x:Double>
   <x:Double x:Key="Size.IconL">24</x:Double>
 
+  <!-- ── An AI's work in a conversation ──
+       The chip a step or its reasoning starts as, the card it grows into, the rows inside, and the line
+       that folds finished work. Typography.axaml has their text; an app for touch restates both. -->
+  <CornerRadius x:Key="Radius.WorkChip">16</CornerRadius>
+  <Thickness x:Key="Padding.WorkChip">10,6,12,6</Thickness>
+  <Thickness x:Key="Padding.WorkCardHeader">13,11,12,11</Thickness>
+  <Thickness x:Key="Padding.WorkLiveHeader">13,11,12,10</Thickness>
+  <x:Double x:Key="Size.WorkIcon">15</x:Double>
+  <x:Double x:Key="Size.WorkChevron">12</x:Double>
+  <!-- A chip or row that opens shows its chevron under the pointer. Touch has none, so it rests visible there. -->
+  <x:Double x:Key="Opacity.WorkChevron">0</x:Double>
+  <Thickness x:Key="Padding.WorkRow">7,6,8,6</Thickness>
+  <Thickness x:Key="Padding.WorkRowCompact">7,4,8,4</Thickness>
+  <x:Double x:Key="Size.WorkRowIcon">14</x:Double>
+  <x:Double x:Key="Size.WorkRowChevron">11</x:Double>
+  <!-- Around a row's opened details: from the left, the row's padding, its icon and the gap after it. -->
+  <Thickness x:Key="Padding.WorkRowDetail">29,0,8,8</Thickness>
+  <Thickness x:Key="Padding.WorkRowNote">29,2,0,2</Thickness>
+  <!-- Rows of a card that aren't steps: one at work now, one of a plan, a changed file. -->
+  <x:Double x:Key="Size.WorkPreviewRow">30</x:Double>
+  <x:Double x:Key="Size.WorkPlanStep">31</x:Double>
+  <x:Double x:Key="Size.WorkPlanRing">12</x:Double>
+  <x:Double x:Key="Size.WorkFileRow">30</x:Double>
+  <!-- How tall a card's steps, folded work and an opened thought grow before they scroll by themselves. An app
+       for touch leaves them unbounded, so they scroll with the page. -->
+  <x:Double x:Key="Size.WorkListHeight">420</x:Double>
+  <x:Double x:Key="Size.WorkThoughtHeight">240</x:Double>
+  <x:Double x:Key="Size.WorkConsoleHeight">260</x:Double>
+  <!-- How far a step's details, and a command with its console, open. They grow into it, so it is always a number. -->
+  <x:Double x:Key="Size.WorkStepHeight">600</x:Double>
+  <x:Double x:Key="Size.WorkCommandHeight">680</x:Double>
+  <CornerRadius x:Key="Radius.WorkSummary">14</CornerRadius>
+  <Thickness x:Key="Padding.WorkSummary">8,5,10,5</Thickness>
+  <!-- The hairline under the summary's icon, and the folded work hanging from it. -->
+  <Thickness x:Key="Padding.WorkSummaryLine">15,2,0,0</Thickness>
+  <Thickness x:Key="Padding.WorkSummaryContent">16,4,0,4</Thickness>
+  <!-- A text action beside a step ("Show diff"). Its negative margin keeps a row with one as tall as a row without. -->
+  <x:Double x:Key="Size.WorkAction">22</x:Double>
+  <Thickness x:Key="Margin.WorkAction">0,-3</Thickness>
+  <!-- An agent's chip, its mark, and the smaller marks stacked in the card of several. -->
+  <Thickness x:Key="Padding.WorkAgent">6,6,11,6</Thickness>
+  <x:Double x:Key="Size.WorkAgentMark">17</x:Double>
+  <!-- The card of a job that woke the conversation: its header, its tile, and the details under its title. -->
+  <Thickness x:Key="Padding.WorkJobHeader">12,11,14,11</Thickness>
+  <x:Double x:Key="Size.WorkJobTile">34</x:Double>
+  <Thickness x:Key="Padding.WorkJobDetails">58,0,16,12</Thickness>
+
+  <!-- ── A message and what surrounds its words ──
+       The room around a message, its chips and files, and its actions. -->
+  <Thickness x:Key="Padding.Message">0</Thickness>
+  <x:Double x:Key="Size.MessageChip">31</x:Double>
+  <Thickness x:Key="Padding.MessageChip">10,0,11,0</Thickness>
+  <Thickness x:Key="Padding.MessageNote">12,6,12,6</Thickness>
+  <Thickness x:Key="Margin.MessageNoteIcon">0,1,9,0</Thickness>
+  <Thickness x:Key="Margin.MessageRetry">10,-3,-5,-3</Thickness>
+  <x:Double x:Key="Size.MessageMark">16</x:Double>
+  <Thickness x:Key="Padding.MessageFile">10,7,6,7</Thickness>
+  <x:Double x:Key="Size.MessageFileTile">28</x:Double>
+  <x:Double x:Key="Size.MessageFileIcon">20</x:Double>
+  <x:Double x:Key="Size.MessageFileName">180</x:Double>
+  <!-- A text action under a message ("Send now"). -->
+  <x:Double x:Key="Size.MessageAction">0</x:Double>
+  <Thickness x:Key="Padding.MessageAction">6,2</Thickness>
+
   <!-- ── Focus ring ── -->
   <x:Double x:Key="Size.FocusRingOffset">2</x:Double>
   <Thickness x:Key="Stroke.FocusRing">2</Thickness>

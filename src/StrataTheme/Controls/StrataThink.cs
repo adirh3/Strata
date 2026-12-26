@@ -9,6 +9,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace StrataTheme.Controls;
 
@@ -40,13 +41,18 @@ public class StrataThink : TemplatedControl
     private Border? _pill;
     private Border? _header;
     private Border? _contentHost;
+    private TapReleaseHandler? _headerTap;
+    private TapReleaseHandler? _pillTap;
+    private TouchOpening? _touchOpening;
     private Control? _headerRow;
+    private TextBlock? _labelText;
     private Control? _sizeParent;
     private Transitions? _savedPillTransitions;
     private CancellationTokenSource? _expandedRevealCts;
     private bool _initialWidthTransitionSuppressed;
     private bool _isUserInteractionExpand;
     private bool _isCollapsedWidthClamped;
+    private bool _isMeasuredAway;
     private object? _displayedContent;
     private object? _displayedPreviewContent;
     // Whether the live activity card is shown: follows IsActive after ActivityRevealDelay/ActivitySettleDelay.
@@ -208,16 +214,21 @@ public class StrataThink : TemplatedControl
             _header.PointerPressed -= OnHeaderPointerPressed;
         if (_pill is not null)
             _pill.PointerPressed -= OnPillPointerPressed;
+        _headerTap?.Dispose();
+        _pillTap?.Dispose();
 
         _pill = e.NameScope.Find<Border>("PART_Pill");
         _header = e.NameScope.Find<Border>("PART_Header");
         _contentHost = e.NameScope.Find<Border>("PART_ContentHost");
         _headerRow = e.NameScope.Find<Control>("PART_HeaderRow");
+        _labelText = e.NameScope.Find<TextBlock>("PART_LabelText");
 
         if (_header is not null)
             _header.PointerPressed += OnHeaderPointerPressed;
         if (_pill is not null)
             _pill.PointerPressed += OnPillPointerPressed;
+        _headerTap = _header is null ? null : new TapReleaseHandler(_header, ActivateByFinger, fingersOnly: true);
+        _pillTap = _pill is null ? null : new TapReleaseHandler(_pill, OpenFromPill, fingersOnly: true);
 
         if (_pill is not null && !UsesCardWidth)
         {
@@ -257,6 +268,14 @@ public class StrataThink : TemplatedControl
         }
     }
 
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        // Its parts have their sizes by now, which don't resolve outside the tree.
+        if (_isMeasuredAway && this.IsAttachedToVisualTree())
+            ApplyWidthForState();
+        return base.MeasureOverride(availableSize);
+    }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         // The PART_Header / PART_Pill pointer handlers are intentionally NOT detached here.
@@ -293,7 +312,7 @@ public class StrataThink : TemplatedControl
 
     private void OnHeaderPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (e.Pointer.Type == PointerType.Mouse && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             ActivateHeader();
             e.Handled = true;
@@ -305,11 +324,26 @@ public class StrataThink : TemplatedControl
         // When collapsed, clicking anywhere on the pill should expand.
         // When expanded, only the PART_Header area handles toggling — this
         // prevents clicks on child content from collapsing the parent.
-        if (!IsExpanded && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (!IsExpanded && e.Pointer.Type == PointerType.Mouse && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             ActivateHeader();
             e.Handled = true;
         }
+    }
+
+    private void OpenFromPill()
+    {
+        if (!IsExpanded)
+            ActivateByFinger();
+    }
+
+    private void ActivateByFinger()
+    {
+        var wasExpanded = IsExpanded;
+        ActivateHeader();
+        // In a chat the card opens where it is; revealing it whole could carry its header away.
+        if (IsExpanded != wasExpanded && TouchOpening.Begin(ref _touchOpening, this, IsExpanded))
+            CancelExpandedReveal();
     }
 
     private void ActivateHeader()
@@ -413,6 +447,7 @@ public class StrataThink : TemplatedControl
     private void OnIsExpandedChanged()
     {
         CancelExpandedReveal();
+        TouchOpening.End(ref _touchOpening);
 
         if (!IsExpanded)
         {
@@ -464,21 +499,52 @@ public class StrataThink : TemplatedControl
         // Measure the row's natural width, without the label stretch a narrowed pill uses.
         if (_isCollapsedWidthClamped)
             SetCollapsedWidthClamped(false);
+        FitLabel(double.PositiveInfinity);
 
         _headerRow.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var horizontalChrome = _pill.Padding.Left + _pill.Padding.Right
-            + _pill.BorderThickness.Left + _pill.BorderThickness.Right
-            + (_header?.Padding.Left ?? 0) + (_header?.Padding.Right ?? 0);
-        var width = Math.Max(56, _headerRow.DesiredSize.Width + horizontalChrome);
+        // Outside the tree it measures too narrow, and is measured again once it is back.
+        _isMeasuredAway = !this.IsAttachedToVisualTree();
+        var width = Math.Max(56, _headerRow.DesiredSize.Width + HorizontalChrome);
 
         if (Parent is Control parent && parent.Bounds.Width > 1 && width > parent.Bounds.Width)
         {
             // Keep the collapsed pill inside the available transcript width; the label then trims.
             width = parent.Bounds.Width;
             SetCollapsedWidthClamped(true);
+            FitLabel(width);
         }
 
         _pill.Width = width;
+    }
+
+    private double HorizontalChrome => _pill is null ? 0
+        : _pill.Padding.Left + _pill.Padding.Right
+          + _pill.BorderThickness.Left + _pill.BorderThickness.Right
+          + (_header?.Padding.Left ?? 0) + (_header?.Padding.Right ?? 0);
+
+    /// <summary>
+    /// The detail beside a label gives way first (see <see cref="UpdatePseudoClasses"/>). A label that doesn't fit a pill
+    /// this wide even without it trims as well, rather than push the chevron out. Any other label's column trims it.
+    /// </summary>
+    private void FitLabel(double pillWidth)
+    {
+        if (_labelText is null || _headerRow is not Grid { ColumnDefinitions.Count: > 4 } row)
+            return;
+
+        var room = double.PositiveInfinity;
+        if (row.ColumnDefinitions[4].Width.IsStar)
+        {
+            room = pillWidth - HorizontalChrome;
+            foreach (var column in row.ColumnDefinitions)
+                room -= column.Width.IsAbsolute ? column.Width.Value : 0;
+            foreach (var child in row.Children)
+                room -= child is TextBlock ? 0 : child.DesiredSize.Width;
+            room = room < _labelText.DesiredSize.Width ? Math.Max(0, room) : double.PositiveInfinity;
+        }
+
+        var label = row.ColumnDefinitions[2];
+        if (Math.Abs(label.MaxWidth - room) > 0.5)
+            label.MaxWidth = room;
     }
 
     private void SetCollapsedWidthClamped(bool clamped)
@@ -494,6 +560,7 @@ public class StrataThink : TemplatedControl
 
         var width = GetAvailableWidth();
         width = Math.Min(width, GetExpandedMaxWidth());
+        FitLabel(width);
 
         if (width > 1 && (double.IsNaN(_pill.Width) || Math.Abs(_pill.Width - width) > 0.5))
             _pill.Width = width;

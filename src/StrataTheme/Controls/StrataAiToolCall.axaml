@@ -28,7 +28,7 @@
               <StackPanel Spacing="0">
                 <Border Name="PART_Header"
                         Cursor="Hand"
-                        Padding="7,6,8,6"
+                        Padding="{DynamicResource Padding.WorkRow}"
                         CornerRadius="8"
                         Background="Transparent">
                   <Border.Transitions>
@@ -48,7 +48,7 @@
                             Background="{DynamicResource Brush.TextTertiary}" />
                     <controls:StrataLineIcon Name="PART_Icon"
                                              DockPanel.Dock="Left"
-                                             Width="14" Height="14"
+                                             Width="{DynamicResource Size.WorkRowIcon}" Height="{DynamicResource Size.WorkRowIcon}"
                                              Margin="0,0,8,0"
                                              VerticalAlignment="Center"
                                              IsVisible="False"
@@ -56,7 +56,7 @@
                                              Foreground="{DynamicResource Brush.TextTertiary}" />
                     <controls:StrataLineIcon Name="PART_ExpandIcon"
                                              DockPanel.Dock="Right"
-                                             Width="11" Height="11"
+                                             Width="{DynamicResource Size.WorkRowChevron}" Height="{DynamicResource Size.WorkRowChevron}"
                                              Margin="8,0,0,0"
                                              VerticalAlignment="Center"
                                              Opacity="0"
@@ -77,7 +77,7 @@
                                Margin="12,0,0,0"
                                Text="{Binding GlanceText, RelativeSource={RelativeSource TemplatedParent}}"
                                IsVisible="{Binding GlanceText, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                               FontSize="11.5"
+                               FontSize="{DynamicResource Font.SizeWorkSmall}"
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource Brush.TextTertiary}" />
                     <ContentPresenter Name="PART_HeaderAction"
@@ -90,7 +90,7 @@
                                DockPanel.Dock="Left"
                                Margin="0,0,7,0"
                                Text="{TemplateBinding ToolName}"
-                               FontSize="12.5"
+                               FontSize="{DynamicResource Font.SizeWorkLabel}"
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource Brush.TextSecondary}"
                                TextTrimming="CharacterEllipsis"
@@ -98,7 +98,7 @@
                     <TextBlock Name="PART_DetailText"
                                Text="{TemplateBinding Detail}"
                                IsVisible="False"
-                               FontSize="12"
+                               FontSize="{DynamicResource Font.SizeWorkMeta}"
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource Brush.TextTertiary}"
                                TextTrimming="CharacterEllipsis"
@@ -112,7 +112,7 @@
                         IsVisible="False"
                         MaxHeight="0"
                         Opacity="0"
-                        Margin="29,0,8,8"
+                        Margin="{DynamicResource Padding.WorkRowDetail}"
                         CornerRadius="10"
                         BorderThickness="1"
                         Background="{DynamicResource Brush.GlassWell}"
@@ -147,6 +147,9 @@
         <Style Selector="^:has-detail /template/ TextBlock#PART_DetailText">
           <Setter Property="IsVisible" Value="True" />
         </Style>
+        <Style Selector="^:has-params /template/ controls|StrataLineIcon#PART_ExpandIcon, ^:has-info /template/ controls|StrataLineIcon#PART_ExpandIcon">
+          <Setter Property="Opacity" Value="{DynamicResource Opacity.WorkChevron}" />
+        </Style>
         <Style Selector="^:has-header-command /template/ controls|StrataLineIcon#PART_ExpandIcon">
           <Setter Property="Data" Value="{x:Static controls:StrataIcons.ChevronRight}" />
           <Setter Property="Opacity" Value="1" />
@@ -169,7 +172,7 @@
         </Style>
         <Style Selector="^:expanded:has-params /template/ Border#PART_Detail, ^:expanded:has-info /template/ Border#PART_Detail">
           <Setter Property="IsVisible" Value="True" />
-          <Setter Property="MaxHeight" Value="600" />
+          <Setter Property="MaxHeight" Value="{DynamicResource Size.WorkStepHeight}" />
           <Setter Property="Opacity" Value="1" />
           <Setter Property="RenderTransform" Value="translateY(0) scaleY(1)" />
         </Style>
@@ -211,30 +214,30 @@
   </Styles.Resources>
 
   <!-- A step's opened details (StrataToolDetails): its fields in a key column, then what it reported.
-       Keys and values share an 18px line, so their first lines align. -->
+       Keys and values share one line height, so their first lines align. -->
   <Style Selector="controls|StrataToolDetails TextBlock.tool-detail-key">
-    <Setter Property="FontSize" Value="12" />
-    <Setter Property="LineHeight" Value="18" />
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
+    <Setter Property="LineHeight" Value="{DynamicResource Font.LineHeightWork}" />
     <Setter Property="MaxWidth" Value="140" />
     <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
   </Style>
   <Style Selector="controls|StrataToolDetails SelectableTextBlock.tool-detail-value">
-    <Setter Property="FontSize" Value="12.5" />
-    <Setter Property="LineHeight" Value="18" />
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkLabel}" />
+    <Setter Property="LineHeight" Value="{DynamicResource Font.LineHeightWork}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
   <Style Selector="controls|StrataToolDetails SelectableTextBlock.tool-detail-result">
-    <Setter Property="FontSize" Value="12.5" />
-    <Setter Property="LineHeight" Value="18" />
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkLabel}" />
+    <Setter Property="LineHeight" Value="{DynamicResource Font.LineHeightWork}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
   </Style>
   <Style Selector="controls|StrataToolDetails DockPanel.tool-detail-error SelectableTextBlock.tool-detail-result">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
   <Style Selector="controls|StrataToolDetails controls|StrataLineIcon.tool-detail-error-icon">
-    <Setter Property="Width" Value="14" />
-    <Setter Property="Height" Value="14" />
+    <Setter Property="Width" Value="{DynamicResource Size.WorkRowIcon}" />
+    <Setter Property="Height" Value="{DynamicResource Size.WorkRowIcon}" />
     <Setter Property="Margin" Value="0,2,8,0" />
     <Setter Property="VerticalAlignment" Value="Top" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />

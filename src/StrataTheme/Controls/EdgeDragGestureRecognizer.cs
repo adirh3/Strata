@@ -76,11 +76,17 @@ public sealed class EdgeDragGestureRecognizer : GestureRecognizer
     /// close it by swiping the panel itself); when closed it must start inside the edge gutter.
     /// </summary>
     public bool IsOpen { get; set; }
+
+    /// <summary>
+    /// The panel opens from the target's right edge. A target that is mirrored itself (its FlowDirection is right to
+    /// left) already sees that edge as its start, and needs nothing here.
+    /// </summary>
     public bool IsRightToLeft { get; set; }
     public bool IsEnabled { get; set; } = true;
 
     private IPointer? _pointer;
     private Point _origin;
+    private double _screenOriginX;
     private Point _last;
     private bool _dragging;
     private bool _abandoned;
@@ -132,6 +138,7 @@ public sealed class EdgeDragGestureRecognizer : GestureRecognizer
 
         _pointer = e.Pointer;
         _origin = point;
+        _screenOriginX = e.GetPosition(null).X;
         _last = point;
         _lastTimestamp = e.Timestamp;
     }
@@ -165,7 +172,9 @@ public sealed class EdgeDragGestureRecognizer : GestureRecognizer
             }
 
             var openingDistance = dx * (IsRightToLeft ? -1 : 1);
-            if (Math.Abs(dx) > 0 && CanHorizontalScrollOwnerConsumeGesture(dx))
+            // The scroller moves by where the finger goes on screen, which a mirrored target sees reversed.
+            var screenDx = e.GetPosition(null).X - _screenOriginX;
+            if (Math.Abs(dx) > 0 && CanHorizontalScrollOwnerConsumeGesture(screenDx))
             {
                 Abandon();
                 return;

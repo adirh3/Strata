@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -50,6 +51,9 @@ public enum StrataAiToolCallStatus
 public class StrataAiToolCall : TemplatedControl
 {
     private Border? _header;
+    private TapReleaseHandler? _headerTap;
+    private TouchOpening? _touchOpening;
+    private long? _emptyTapGeneration;
     private Border? _root;
     private StrataToolDetails? _details;
     private ContextMenu? _contextMenu;
@@ -141,7 +145,12 @@ public class StrataAiToolCall : TemplatedControl
     static StrataAiToolCall()
     {
         StatusProperty.Changed.AddClassHandler<StrataAiToolCall>((control, _) => control.UpdateState());
-        IsExpandedProperty.Changed.AddClassHandler<StrataAiToolCall>((control, _) => control.UpdateState());
+        IsExpandedProperty.Changed.AddClassHandler<StrataAiToolCall>((control, _) =>
+        {
+            control._emptyTapGeneration = null;
+            TouchOpening.End(ref control._touchOpening);
+            control.UpdateState();
+        });
         InputParametersProperty.Changed.AddClassHandler<StrataAiToolCall>((control, _) => control.UpdateState());
         MoreInfoProperty.Changed.AddClassHandler<StrataAiToolCall>((control, _) => control.UpdateState());
         ProgressProperty.Changed.AddClassHandler<StrataAiToolCall>((control, _) => control.UpdateState());
@@ -286,6 +295,7 @@ public class StrataAiToolCall : TemplatedControl
     {
         if (_header is not null)
             _header.PointerPressed -= OnHeaderPointerPressed;
+        _headerTap?.Dispose();
 
         base.OnApplyTemplate(e);
 
@@ -295,6 +305,7 @@ public class StrataAiToolCall : TemplatedControl
 
         if (_header is not null)
             _header.PointerPressed += OnHeaderPointerPressed;
+        _headerTap = _header is null ? null : new TapReleaseHandler(_header, ActivateByFinger, fingersOnly: true);
 
         AttachContextMenu();
 
@@ -309,7 +320,7 @@ public class StrataAiToolCall : TemplatedControl
 
     private void OnHeaderPointerPressed(object? sender, PointerPressedEventArgs pointerEvent)
     {
-        if (pointerEvent.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (pointerEvent.Pointer.Type == PointerType.Mouse && pointerEvent.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             ActivateHeader();
             pointerEvent.Handled = true;
@@ -329,6 +340,7 @@ public class StrataAiToolCall : TemplatedControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _isAttached = false;
+        _emptyTapGeneration = null;
         StopRunningActivity();
 
         if (_contextMenu is not null)
@@ -354,6 +366,18 @@ public class StrataAiToolCall : TemplatedControl
             IsExpanded = false;
             e.Handled = true;
         }
+    }
+
+    private void ActivateByFinger()
+    {
+        var wasExpanded = IsExpanded;
+        ActivateHeader();
+        if (IsExpanded == wasExpanded)
+            return;
+        if (PseudoClasses.Contains(":has-params") || PseudoClasses.Contains(":has-info"))
+            TouchOpening.Begin(ref _touchOpening, this, IsExpanded);
+        else if (IsExpanded)
+            _emptyTapGeneration = this.FindAncestorOfType<StrataChatShell>()?.ScrollGeneration;
     }
 
     private void ActivateHeader()
@@ -384,6 +408,13 @@ public class StrataAiToolCall : TemplatedControl
         PseudoClasses.Set(":has-params", !string.IsNullOrWhiteSpace(InputParameters));
         var progress = Status == StrataAiToolCallStatus.InProgress ? Progress : null;
         PseudoClasses.Set(":has-info", !string.IsNullOrWhiteSpace(MoreInfo) || !string.IsNullOrWhiteSpace(progress));
+        // An empty step must not interrupt follow. If it fills in later, honour the tap unless the reader moved on.
+        if (_emptyTapGeneration is { } generation && (PseudoClasses.Contains(":has-params") || PseudoClasses.Contains(":has-info")))
+        {
+            _emptyTapGeneration = null;
+            if (this.FindAncestorOfType<StrataChatShell>()?.ScrollGeneration == generation)
+                TouchOpening.Begin(ref _touchOpening, this, isOpen: true);
+        }
         PseudoClasses.Set(":has-duration", DurationMs > 0);
         PseudoClasses.Set(":has-icon", Icon is not null);
         PseudoClasses.Set(":has-detail", !string.IsNullOrWhiteSpace(Detail));
