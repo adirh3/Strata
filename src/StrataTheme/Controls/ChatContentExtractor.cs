@@ -29,7 +29,7 @@ public static class ChatContentExtractor
 
     private static string ExtractTextCore(object? content, bool forCopy)
     {
-        if (content is null)
+        if (content is null || content is Control controlPart && controlPart.Classes.Contains("strata-message-metadata"))
             return string.Empty;
 
         if (content is string text)

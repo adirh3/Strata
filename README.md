@@ -415,6 +415,7 @@ the host remains responsible for those actions. The default theme is unchanged.
 
 Give a message on the user's side that they didn't write (another chat or an agent sent it) the
 `relayed` class: it wears the transcript's neutral glass and text colours instead of the user's bubble.
+Mark a sender header inside the bubble `strata-message-metadata` to exclude it from the message's text and copies.
 
 `StrataReadMore` folds long content in place. Content much taller than `CollapsedHeight` shows its
 beginning, fading out, over a Read more button; anything shorter shows whole and builds no button. The
