@@ -275,7 +275,9 @@ public sealed partial class StrataTextSelection
             var movement = position - _pressPosition;
             _edgeDrag |= movement.X * movement.X + movement.Y * movement.Y >= DragThreshold * DragThreshold;
             if (_edgeDrag) QueueScrollFrame();
-            if (!_dragging && ReferenceEquals(target, _anchor))
+            if (!_dragging && ReferenceEquals(target, _anchor)
+                && (_anchor.FindAncestorOfType<StrataReadMore>() is not { IsFoldable: true, IsExpanded: false } fold
+                    || e.GetPosition(fold).Y < fold.CollapsedHeight))
                 return;
             _dragging = true;
             e.Pointer.Capture(_root);
@@ -433,13 +435,35 @@ public sealed partial class StrataTextSelection
             for (var index = first; index <= last; index++)
             {
                 var block = blocks[index];
-                var start = index == anchorIndex ? _anchorIndex : forward ? 0 : TextLength(block);
-                var end = index == targetIndex ? caret : forward ? TextLength(block) : 0;
-                block.SelectionStart = Math.Clamp(start, 0, TextLength(block));
-                block.SelectionEnd = Math.Clamp(end, 0, TextLength(block));
+                var length = DragTextLength(block);
+                var start = index == anchorIndex ? _anchorIndex : forward ? 0 : length;
+                var end = index == targetIndex ? caret : forward ? length : 0;
+                block.SelectionStart = Math.Clamp(start, 0, length);
+                block.SelectionEnd = Math.Clamp(end, 0, length);
                 if (HasSelection(block))
                     _selection.Add(new TextRange(block, block.SelectionStart, block.SelectionEnd));
             }
+        }
+
+        // A fold lays out the entire message. A drag can cross it in either direction, including
+        // through a paragraph split by the fold, without selecting lines the reader cannot see.
+        private static int DragTextLength(SelectableTextBlock block)
+        {
+            if (block.FindAncestorOfType<StrataReadMore>() is not { IsFoldable: true, IsExpanded: false } fold
+                || block.TranslatePoint(default, fold) is not { } top
+                || top.Y + block.Bounds.Height <= fold.CollapsedHeight)
+                return TextLength(block);
+
+            var y = top.Y + block.Padding.Top;
+            var end = 0;
+            foreach (var line in block.TextLayout.TextLines)
+            {
+                if (y + line.Height / 2 >= fold.CollapsedHeight)
+                    break;
+                end = line.FirstTextSourceIndex + line.Length - line.NewLineLength;
+                y += line.Height;
+            }
+            return end;
         }
 
         private SelectableTextBlock? ClosestBlock(List<SelectableTextBlock> blocks, Point position)
@@ -470,11 +494,14 @@ public sealed partial class StrataTextSelection
             var bounds = new Rect(block.Bounds.Size).TransformToAABB(transform);
             foreach (var ancestor in block.GetVisualAncestors().TakeWhile(ancestor => !ReferenceEquals(ancestor, _root)))
             {
-                if (!ancestor.ClipToBounds)
+                var clip = new Rect(ancestor.Bounds.Size);
+                if (ancestor is StrataReadMore { IsFoldable: true, IsExpanded: false } fold)
+                    clip = clip.WithHeight(fold.CollapsedHeight);
+                else if (!ancestor.ClipToBounds)
                     continue;
                 if (ancestor.TransformToVisual(_root) is not { } clipTransform)
                     return null;
-                bounds = bounds.Intersect(new Rect(ancestor.Bounds.Size).TransformToAABB(clipTransform));
+                bounds = bounds.Intersect(clip.TransformToAABB(clipTransform));
                 if (bounds.Width <= 0 || bounds.Height <= 0)
                     return null;
             }

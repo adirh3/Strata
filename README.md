@@ -413,6 +413,15 @@ author and timestamp parts and their role styling without constructing a hidden
 desktop action strip or inline editor. Edit and Retry are disabled in this theme;
 the host remains responsible for those actions. The default theme is unchanged.
 
+Give a message on the user's side that they didn't write (another chat or an agent sent it) the
+`relayed` class: it wears the transcript's neutral glass and text colours instead of the user's bubble.
+
+`StrataReadMore` folds long content in place. Content much taller than `CollapsedHeight` shows its
+beginning, fading out, over a Read more button; anything shorter shows whole and builds no button. The
+button's words come from `InteractiveLabels`. Folding a chat message whose beginning has scrolled away
+brings it back to the shell's reading line, and setting `IsExpanded` from code applies at once.
+Dragging a selection across a fold skips hidden text; copying the whole message still includes it.
+
 Set `IsProgressUpdate="True"` on an assistant message that is narration written while the
 assistant works (`:progress-update`). An update never carries the answer's footer. Folded into a
 `StrataTurnSummary` with the work it narrates, it reads quieter than the answer, in secondary text;

@@ -332,6 +332,41 @@ public sealed class StrataTextSelectionScopeTests(AvaloniaFixture fixture)
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Drag_AcrossAFold_SelectsOnlyVisibleLinesInEitherDirection(bool reverse)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var first = new SelectableTextBlock { Text = "Alpha bravo\nvisible\nhidden\nhidden", LineHeight = 24 };
+            var hidden = new SelectableTextBlock { Text = "Hidden paragraph", Height = 100 };
+            var fold = new StrataReadMore
+            {
+                CollapsedHeight = 48, Child = new StackPanel { Children = { first, hidden } }
+            };
+            var answer = new SelectableTextBlock { Text = "Charlie delta" };
+            var root = new StackPanel { Children = { fold, answer } };
+            StrataTextSelection.SetIsSelectionScope(root, true);
+            var window = Show(root);
+            try
+            {
+                if (reverse)
+                    Drag(window, answer, 7, first, 6);
+                else
+                    Drag(window, first, 6, answer, 7);
+                Assert.Equal("bravo\nvisible\n\nCharlie", StrataTextSelection.GetSelectedText(root));
+                Assert.False(fold.IsExpanded);
+
+                fold.IsExpanded = true;
+                window.UpdateLayout();
+                Drag(window, first, 6, answer, 7);
+                Assert.Contains("Hidden paragraph", StrataTextSelection.GetSelectedText(root));
+            }
+            finally { window.Close(); }
+        });
+    }
+
     [Fact]
     public async Task Drag_CrossesMessageBoundaries_AndSelectAllStaysWithinTheFocusedMessage()
     {

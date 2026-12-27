@@ -97,6 +97,7 @@
   <StyleInclude Source="avares://StrataTheme/Controls/StrataSettingGroup.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataSettingPage.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataTurnSummary.axaml" />
+  <StyleInclude Source="avares://StrataTheme/Controls/StrataReadMore.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataChart.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataMermaid.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataDialog.axaml" />

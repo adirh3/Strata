@@ -178,7 +178,8 @@ public sealed class StrataMessageMenuEventArgs(RoutedEvent routedEvent, IList<ob
 /// PART_HeaderRow (WrapPanel), PART_BubbleRow (Grid), PART_Timestamp (TextBlock),
 /// PART_ActionTimestamp (TextBlock, optional: a user message's time beside its actions).</para>
 /// <para>Use the <c>compact-user-meta</c> class to move user timestamps next to the actions,
-/// or below the bubble on reveal with the Hosted theme. A supplied author stays above the bubble.</para>
+/// or below the bubble on reveal with the Hosted theme. A supplied author stays above the bubble. The <c>relayed</c>
+/// class marks a user-side message the user didn't write: neutral glass instead of the user's bubble.</para>
 /// <para><b>Pseudo-classes:</b> :assistant, :user, :system, :tool, :streaming, :editing, :editable, :host-scrolling,
 /// :has-meta, :has-author, :has-timestamp, :has-status, :can-reply, :can-share, :reply-source, :menu-open, :copied,
 /// :progress-update.</para>

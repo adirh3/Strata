@@ -474,6 +474,20 @@
         <Style Selector="^:user:not(.motion-disabled):not(:host-scrolling) /template/ Border#PART_Bubble:pointerover">
           <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ChatUserBubbleHover}" />
         </Style>
+        <!-- Not the user's own words (another chat sent them): the transcript's neutral glass and text colours. -->
+        <Style Selector="^:user.relayed">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+        </Style>
+        <Style Selector="^:user.relayed /template/ Border#PART_Bubble">
+          <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+          <Setter Property="BorderThickness" Value="1" />
+          <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
+        </Style>
+        <Style Selector="^:user.relayed:not(:host-scrolling) /template/ Border#PART_Bubble:pointerover">
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRimHover}" />
+          <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
+        </Style>
         <Style Selector="^:user /template/ WrapPanel#PART_HeaderRow">
           <Setter Property="HorizontalAlignment" Value="Right" />
         </Style>
@@ -785,7 +799,7 @@
   <!-- Embedded edit TextBox chrome removal (regular styles, outside ControlTheme) -->
 
   <!-- User bubble: override markdown text color so it contrasts with the indigo background -->
-  <Style Selector="controls|StrataChatMessage:user controls|StrataMarkdown">
+  <Style Selector="controls|StrataChatMessage:user:not(.relayed) controls|StrataMarkdown">
     <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleText}" />
   </Style>
   <!-- Quiet progress update: markdown sets its own text colour, so it takes the quieter voice here too. It
@@ -794,11 +808,11 @@
   <Style Selector="controls|StrataMarkdown[(controls|StrataChatMessage.IsWithinQuietUpdate)=True]">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
   </Style>
-  <Style Selector="controls|StrataChatMessage:user :is(Border)#MarkdownPlaceholderDot.strata-md-bullet-dot">
+  <Style Selector="controls|StrataChatMessage:user:not(.relayed) :is(Border)#MarkdownPlaceholderDot.strata-md-bullet-dot">
     <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleText}" />
   </Style>
   <!-- User bubble: override text selection color for contrast on indigo background -->
-  <Style Selector="controls|StrataChatMessage:user SelectableTextBlock">
+  <Style Selector="controls|StrataChatMessage:user:not(.relayed) SelectableTextBlock">
     <Setter Property="SelectionBrush" Value="{DynamicResource Brush.ChatUserBubbleSelection}" />
     <Setter Property="SelectionForegroundBrush" Value="{DynamicResource Brush.ChatUserBubbleText}" />
   </Style>

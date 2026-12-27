@@ -1328,6 +1328,15 @@
                   </sc:StrataChatMessage.Content>
                 </sc:StrataChatMessage>
 
+                <!-- Sent by another chat, and long enough to fold -->
+                <sc:StrataChatMessage Role="User" Classes="relayed" Author="Release manager" Timestamp="09:42">
+                  <sc:StrataChatMessage.Content>
+                    <sc:StrataReadMore CollapsedHeight="96">
+                      <sc:StrataMarkdown IsInline="True" Markdown="{Binding Strings[Chat.SelectionSample]}" />
+                    </sc:StrataReadMore>
+                  </sc:StrataChatMessage.Content>
+                </sc:StrataChatMessage>
+
                 <!-- Assistant -->
                 <sc:StrataChatMessage Name="ChatActionStripDemo" Role="Assistant" IsEditable="True"
                                       Author="Strata" Timestamp="09:42" StatusText="grounded"
