@@ -589,10 +589,16 @@
           <Setter Property="MaxLines" Value="3" />
         </Style>
         <Style Selector="^.hero /template/ TextBlock#PART_Byline">
-          <Setter Property="FontSize" Value="11.5" />
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
           <Setter Property="Margin" Value="0,4,0,0" />
           <!-- The status sits beside the headline only, so the byline can run the full width. -->
           <Setter Property="Grid.ColumnSpan" Value="3" />
+        </Style>
+        <Style Selector="^.hero /template/ TextBlock#PART_ActivityText">
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkAgentMeta}" />
+        </Style>
+        <Style Selector="^.hero /template/ TextBlock#PART_StatusText, ^.hero /template/ TextBlock#PART_TimingText">
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkAgentTime}" />
         </Style>
         <Style Selector="^.hero /template/ DockPanel#PART_StatusArea">
           <Setter Property="VerticalAlignment" Value="Top" />
