@@ -1,4 +1,6 @@
+using System.Runtime.CompilerServices;
 using Avalonia;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 
 namespace StrataTheme.Tests;
@@ -16,6 +18,10 @@ public sealed class AvaloniaFixture : IDisposable
             typeof(StrataTestApp),
             AvaloniaTestIsolationLevel.PerTest);
     }
+
+    // The headless platform has no native popup windows for context menus.
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_EnablePopupOverlayLayer")]
+    internal static extern void SetEnablePopupOverlayLayer(VisualLayerManager layers, bool value);
 
     public Task Dispatch(Action action, CancellationToken cancellationToken = default)
     {

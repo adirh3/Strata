@@ -16,7 +16,7 @@ Strata UI prioritizes readability, consistency, and accessible contrast across L
 Or, if published as a NuGet package:
 
 ```xml
-<PackageReference Include="StrataUI.Theme" Version="0.3.88" />
+<PackageReference Include="StrataUI.Theme" Version="0.3.89" />
 ```
 
 ### 2. Apply the theme in `App.axaml`
@@ -112,9 +112,10 @@ Editable fields, buttons and touch scrolling keep their own interactions.
 
 `StrataChatMessage.PreparingContextMenu` bubbles before the message menu opens, whether
 from a right-click or the overflow button. A host can add to `Items` using `SelectedText`,
-the same selection that Copy uses, or `null` for an unselected message. Right-clicking an
-unselected table also raises it, with that table's copy formats. The copy button keeps
-its own format menu.
+the same selection that Copy uses, or `null` for an unselected message. Table cells and
+headers use the same message, link and selection actions as paragraphs. **Copy table**
+copies just that table as plain text, Markdown or rich text. The table's copy button
+keeps its own format menu, and standalone tables offer link actions above their formats.
 
 ### Touch selection
 

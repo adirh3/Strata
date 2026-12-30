@@ -151,6 +151,31 @@ public partial class StrataMarkdown
     /// <summary>Opens a link this markdown shows, as a click on it does.</summary>
     internal void OpenLinkTarget(string target) => OpenLink(target);
 
+    internal void AddLinkMenuItems(List<object> items, string link)
+    {
+        var labels = IsSet(InteractionLanguageProperty) ? UiLabels : InteractiveLabels.Current;
+        if (CanOpenLink(link))
+        {
+            var openLink = new MenuItem
+            {
+                Name = "OpenLinkMenuItem",
+                Header = labels["linkOpen"],
+                Icon = new StrataLineIcon { Data = StrataIcons.OpenExternal, Width = 16, Height = 16 }
+            };
+            openLink.Click += (_, _) => OpenLinkTarget(link);
+            items.Add(openLink);
+        }
+        var copyLink = new MenuItem
+        {
+            Name = "CopyLinkMenuItem",
+            Header = labels["linkCopy"],
+            Icon = new StrataLineIcon { Data = StrataIcons.Copy, Width = 16, Height = 16 }
+        };
+        copyLink.Click += async (_, _) => await CopyLinkAsync(link);
+        items.Add(copyLink);
+        items.Add(new Separator());
+    }
+
     /// <summary>Whether a click on the link opens something: web and mail links, and local files where the host allows them.</summary>
     internal bool CanOpenLink(string target)
     {

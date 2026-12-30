@@ -3,9 +3,11 @@ using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -137,6 +139,42 @@ public sealed class StrataMarkdownTaskAndTableTests(AvaloniaFixture fixture)
     });
 
     [Fact]
+    public Task StandaloneTable_LinkActionsApplyOnlyToTheLinkAtThePointer() => fixture.Dispatch(async () =>
+    {
+        var (window, markdown) = Show("| Name | Time |\n|---|---|\n| [Express](https://example.com/express) | 17:20 |",
+            withMenus: true);
+        try
+        {
+            ContextMenu RightClick(string label)
+            {
+                var cell = markdown.GetVisualDescendants().OfType<SelectableTextBlock>()
+                    .Single(block => StrataTextSelection.GetSelectableText(block).Contains(label, StringComparison.Ordinal));
+                var point = cell.TranslatePoint(cell.TextLayout.HitTestTextPosition(2).Center, window)!.Value;
+                window.MouseDown(point, MouseButton.Right);
+                window.MouseUp(point, MouseButton.Right);
+                Pump(window);
+                return Assert.Single(window.GetVisualDescendants().OfType<ContextMenu>(), menu => menu.IsOpen);
+            }
+
+            var linkMenu = RightClick("Express");
+            var items = linkMenu.Items.OfType<MenuItem>().ToArray();
+            Assert.Contains(items, item => item.Name == "OpenLinkMenuItem");
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            linkMenu.Closed += (_, _) => closed.TrySetResult();
+            Assert.Single(items, item => item.Name == "CopyLinkMenuItem")
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            linkMenu.Close();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal("https://example.com/express", await window.Clipboard!.TryGetTextAsync());
+
+            var cellMenu = RightClick("17:20");
+            Assert.Equal(["Plain text", "Markdown", "Rich text"], cellMenu.Items.OfType<MenuItem>().Select(item => item.Header));
+            cellMenu.Close();
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public Task TableCopyButton_KeepsClearOfTheLastHeader() => fixture.Dispatch(() =>
     {
         var (window, markdown) = Show(
@@ -228,7 +266,7 @@ public sealed class StrataMarkdownTaskAndTableTests(AvaloniaFixture fixture)
         }
     });
 
-    private static (Window Window, StrataMarkdown Markdown) Show(string source, double width = 640)
+    private static (Window Window, StrataMarkdown Markdown) Show(string source, double width = 640, bool withMenus = false)
     {
         var markdown = new StrataMarkdown
         {
@@ -236,7 +274,15 @@ public sealed class StrataMarkdownTaskAndTableTests(AvaloniaFixture fixture)
             IsInline = true,
             StreamingRebuildThrottleMs = 0,
         };
-        var window = new Window { Width = width, Height = 420, Content = markdown };
+        var window = new Window { Width = width, Height = 420 };
+        if (withMenus)
+        {
+            var layers = new VisualLayerManager { EnableOverlayLayer = true, Child = markdown };
+            AvaloniaFixture.SetEnablePopupOverlayLayer(layers, true);
+            window.Content = layers;
+        }
+        else
+            window.Content = markdown;
         window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
         {
             Source = new Uri("avares://StrataTheme/StrataTheme.axaml")

@@ -252,18 +252,23 @@ public partial class StrataMarkdown
         // selection, so the press is seen even when handled and the release is caught by the markdown.
         frame.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            if (image.Source is null
-                || IsInsideButton(e.Source as Visual, frame)
-                || !e.GetCurrentPoint(frame).Properties.IsLeftButtonPressed)
+            if (image.Source is null)
+                return;
+            var buttons = e.GetCurrentPoint(frame).Properties;
+            if (buttons.IsRightButtonPressed && !IsTouchFirstPlatform)
             {
+                // Otherwise the surrounding selectable text captures the release and gets the menu.
+                e.Handled = true;
                 return;
             }
+            if (!buttons.IsLeftButtonPressed || IsInsideButton(e.Source as Visual, frame))
+                return;
             _pressedImage = (frame, e.Pointer, e.GetPosition(frame));
             EnsureImageReleaseHandler();
         }, handledEventsToo: true);
         frame.ContextRequested += (_, e) =>
         {
-            if (image.Source is null || IsTouchFirstPlatform)
+            if (!HasImageMenu(frame))
                 return;
             e.Handled = true;
             ShowMarkdownImageMenu(frame);
@@ -280,6 +285,9 @@ public partial class StrataMarkdown
             label);
         return frame;
     }
+
+    internal static bool HasImageMenu(Control control) =>
+        control is Border frame && !IsTouchFirstPlatform && frame.GetValue(ImageFrameInfoProperty) is { Image.Source: not null };
 
     private (Border Frame, IPointer Pointer, Point At)? _pressedImage;
     private bool _hasImageReleaseHandler;

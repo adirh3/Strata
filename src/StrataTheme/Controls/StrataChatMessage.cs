@@ -950,7 +950,7 @@ public partial class StrataChatMessage : TemplatedControl
             return;
 
         CaptureContextMenuSelection();
-        RebuildContextMenuItems();
+        BuildMenuFor(anchor);
         _contextMenu.Placement = PlacementMode.BottomEdgeAlignedLeft;
         _contextMenu.Open(anchor);
     }
@@ -1050,10 +1050,12 @@ public partial class StrataChatMessage : TemplatedControl
         if (!e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
             return;
 
+        if (TargetHasOwnContextMenu(e.Source))
+            return;
+
+        e.Handled = true;
         CaptureContextMenuLink(e);
         CaptureContextMenuSelection();
-        if (!TargetHasOwnContextMenu(e.Source))
-            e.Handled = true;
     }
 
     /// <summary>Remembers the link a right-click landed on, so the menu can offer to open or copy it.</summary>
@@ -1084,7 +1086,7 @@ public partial class StrataChatMessage : TemplatedControl
 
         e.Handled = true;
         RestoreContextMenuSelection();
-        RebuildContextMenuItems();
+        BuildMenuFor(e.Source as Visual);
         _contextMenu.Open(_bubble);
     }
 
@@ -1102,12 +1104,8 @@ public partial class StrataChatMessage : TemplatedControl
         {
             if (current is Control control && current is not TextBlock && current is not TextBox)
             {
-                if (control.Classes.Contains("strata-md-table") && MenuSelection() is not null)
-                {
-                    current = current.GetVisualParent();
-                    continue;
-                }
-                if (control.ContextFlyout is not null)
+                // A loaded markdown picture builds its own menu on ContextRequested.
+                if (control.ContextFlyout is not null || StrataMarkdown.HasImageMenu(control))
                     return true;
 
                 if (control.ContextMenu is not null && !ReferenceEquals(control.ContextMenu, _contextMenu))
@@ -1241,6 +1239,13 @@ public partial class StrataChatMessage : TemplatedControl
 
     private void RebuildContextMenuItems()
     {
+        // Keyboard requests have no pointer target. Keep the focused table's copy formats.
+        var focused = IsKeyboardFocusWithin ? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() : null;
+        BuildMenuFor(focused as Visual);
+    }
+
+    private void BuildMenuFor(Visual? target)
+    {
         if (_contextMenu is null)
             return;
 
@@ -1248,7 +1253,7 @@ public partial class StrataChatMessage : TemplatedControl
         var hasSelection = selection is not null;
 
         // Skip rebuild if state hasn't changed since last build.
-        if (_contextMenuBuilt &&
+        if (target is null && _contextMenuBuilt &&
             _lastMenuRole == Role &&
             _lastMenuIsEditing == IsEditing &&
             _lastMenuIsEditable == IsEditable &&
@@ -1272,28 +1277,10 @@ public partial class StrataChatMessage : TemplatedControl
         var items = new List<object>();
 
         if (_contextMenuLinkOwner is { } linkOwner && _contextMenuLink is { } link)
-        {
-            if (linkOwner.CanOpenLink(link))
-            {
-                var openLink = new MenuItem
-                {
-                    Name = "OpenLinkMenuItem",
-                    Header = InteractiveLabels.Current["linkOpen"],
-                    Icon = new StrataLineIcon { Data = StrataIcons.OpenExternal, Width = 16, Height = 16 }
-                };
-                openLink.Click += (_, _) => linkOwner.OpenLinkTarget(link);
-                items.Add(openLink);
-            }
-            var copyLink = new MenuItem
-            {
-                Name = "CopyLinkMenuItem",
-                Header = InteractiveLabels.Current["linkCopy"],
-                Icon = new StrataLineIcon { Data = StrataIcons.Copy, Width = 16, Height = 16 }
-            };
-            copyLink.Click += async (_, _) => await linkOwner.CopyLinkAsync(link);
-            items.Add(copyLink);
-            items.Add(new Separator());
-        }
+            linkOwner.AddLinkMenuItems(items, link);
+
+        if (StrataMarkdown.CreateTableCopyItem(target, this) is { } copyTable)
+            items.Add(copyTable);
 
         var copyAs = new MenuItem { Name = "CopyAsMenuItem", Header = CopyAsLabel };
         foreach (var (label, format) in new[]

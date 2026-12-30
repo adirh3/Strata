@@ -1004,6 +1004,46 @@ public sealed class StrataMarkdownImageTests
         }
     }
 
+    [Fact]
+    public async Task RightClickingAnImageInATable_OpensOnlyItsImageActions()
+    {
+        var path = CreateTempPng();
+        try
+        {
+            await _fixture.Dispatch(async () =>
+            {
+                var markdown = new StrataMarkdown
+                {
+                    IsInline = true,
+                    Markdown = $"| Image | Name |\n|---|---|\n| ![Icon]({path}) | Icon |"
+                };
+                var message = new StrataChatMessage { Content = markdown };
+                var window = CreateImageViewerWindow(message);
+                try
+                {
+                    var layers = window.GetVisualDescendants().OfType<VisualLayerManager>().Single();
+                    AvaloniaFixture.SetEnablePopupOverlayLayer(layers, true);
+                    message.Theme = Assert.IsType<Avalonia.Styling.ControlTheme>(window.FindResource("StrataChatMessage.ReadOnlyAnswer"));
+                    message.ApplyTemplate();
+                    InvokeMarkdownRebuild(markdown);
+                    await WaitForImageViewerAsync(window, () => markdown.GetVisualDescendants().OfType<Image>()
+                        .Any(image => image.Classes.Contains("strata-md-image-content") && image.Source is not null));
+                    var frame = markdown.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "MarkdownImage");
+                    var point = frame.TranslatePoint(new Rect(frame.Bounds.Size).Center, window)!.Value;
+                    window.MouseDown(point, MouseButton.Right);
+                    window.MouseUp(point, MouseButton.Right);
+                    PumpImageViewer(window);
+                    var opened = Assert.Single(window.GetVisualDescendants().OfType<ContextMenu>());
+                    Assert.Equal("MarkdownImageMenu", opened.Name);
+                    Assert.Contains(opened.Items.OfType<MenuItem>(), item => item.Name == "MarkdownImageMenuCopyLocation");
+                    opened.Close();
+                }
+                finally { window.Close(); }
+            });
+        }
+        finally { File.Delete(path); }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

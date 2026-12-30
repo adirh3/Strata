@@ -3968,6 +3968,9 @@ public partial class StrataMarkdown : ContentControl
     internal static (Control Table, int Row, int Column, IReadOnlyList<string> Headers)? GetSelectionTableCell(
         SelectableTextBlock block) => block.FindAncestorOfType<MarkdownTableView>()?.GetSelectionCell(block);
 
+    internal static MenuItem? CreateTableCopyItem(Visual? target, StrataChatMessage message) =>
+        target?.FindAncestorOfType<MarkdownTableView>(includeSelf: true)?.CreateCopyItem(message);
+
     private static void TrackTableDiagnostics(int columnCount, int rowCount, bool reused)
     {
         System.Threading.Interlocked.Increment(ref _diagnosticTableRenderCount);
@@ -4177,7 +4180,8 @@ public partial class StrataMarkdown : ContentControl
                 layout.Children.Add(_copyScrim);
                 layout.Children.Add(copyButton);
 
-                ContextMenu = CreateCopyFormatMenu();
+                // In a chat the message owns the menu, with Copy table alongside its usual actions.
+                ContextRequested += OnTableContextRequested;
                 SizeChanged += OnTableSizeChanged;
                 Child = layout;
                 MaxHeight = 400;
@@ -4640,34 +4644,45 @@ public partial class StrataMarkdown : ContentControl
             await CopyTableAsync(TableCopyFormat.Html);
         }
 
+        public MenuItem CreateCopyItem(StrataChatMessage message) => new()
+        {
+            Name = "CopyTableMenuItem",
+            Header = _labels["copyTable"],
+            ItemsSource = CreateCopyFormats(message),
+        };
+
+        private void OnTableContextRequested(object? sender, ContextRequestedEventArgs e)
+        {
+            var message = this.FindAncestorOfType<StrataChatMessage>();
+            if (message is { HasContextMenu: true })
+                return;
+
+            var items = new List<object>();
+            if (_owner is { } owner && e.Source is SelectableTextBlock block
+                && e.TryGetPosition(block, out var point) && owner.GetLinkAtPoint(block, point) is { } link)
+                owner.AddLinkMenuItems(items, link);
+            items.AddRange(CreateCopyFormats(message));
+            e.Handled = true;
+            new ContextMenu { ItemsSource = items }.Open(this);
+        }
+
         private ContextMenu CreateCopyFormatMenu()
         {
-            var plainItem = new MenuItem { Header = _labels["plainText"] };
+            var menu = new ContextMenu { ItemsSource = CreateCopyFormats(null) };
+            menu.Opening += (_, _) => menu.ItemsSource = CreateCopyFormats(this.FindAncestorOfType<StrataChatMessage>());
+            return menu;
+        }
+
+        private MenuItem[] CreateCopyFormats(StrataChatMessage? message)
+        {
+            var plainItem = new MenuItem { Header = message?.CopyPlainTextLabel ?? _labels["plainText"] };
             plainItem.Click += async (_, _) => await CopyTableAsync(TableCopyFormat.Text);
-            var markdownItem = new MenuItem { Header = _labels["markdown"] };
+            var markdownItem = new MenuItem { Header = message?.CopyMarkdownLabel ?? _labels["markdown"] };
             markdownItem.Click += async (_, _) => await CopyTableAsync(TableCopyFormat.Markdown);
 
-            var htmlItem = new MenuItem { Header = _labels["richText"] };
+            var htmlItem = new MenuItem { Header = message?.CopyRichTextLabel ?? _labels["richText"] };
             htmlItem.Click += async (_, _) => await CopyTableAsync(TableCopyFormat.Html);
-
-            var formats = new[] { plainItem, markdownItem, htmlItem };
-            var menu = new ContextMenu { ItemsSource = formats };
-            menu.Opening += (_, _) =>
-            {
-                var message = this.FindAncestorOfType<StrataChatMessage>();
-                plainItem.Header = message?.CopyPlainTextLabel ?? _labels["plainText"];
-                markdownItem.Header = message?.CopyMarkdownLabel ?? _labels["markdown"];
-                htmlItem.Header = message?.CopyRichTextLabel ?? _labels["richText"];
-
-                // Right-clicking the table body is also a message action. Its copy button stays copy-only.
-                if (message is not null && ReferenceEquals(menu, ContextMenu))
-                {
-                    var items = new List<object>(formats);
-                    message.RaiseEvent(new StrataMessageMenuEventArgs(StrataChatMessage.PreparingContextMenuEvent, items, null));
-                    menu.ItemsSource = items;
-                }
-            };
-            return menu;
+            return [plainItem, markdownItem, htmlItem];
         }
 
         private async Task CopyTableAsync(TableCopyFormat format)
