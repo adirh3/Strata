@@ -686,7 +686,7 @@ public partial class StrataInteractiveBlock
             return words[0];
         var first = StringInfo.GetNextTextElement(words[0]);
         var second = words.Length > 1 && char.IsLetterOrDigit(words[1][0]) ? StringInfo.GetNextTextElement(words[1]) : "";
-        return (first + second).ToUpper(CultureInfo.CurrentCulture);
+        return TextCasing.ToUpper(first + second);
     }
 
     internal static int Tone(string id)

@@ -49,7 +49,7 @@ When starting from zero context, do this in order:
 For a new custom control, complete all steps:
 
 1. Add behavior file: `src/StrataTheme/Controls/<ControlName>.cs`.
-2. Add template/style file: `src/StrataTheme/Controls/<ControlName>.axaml`.
+2. Add template/style file: `src/StrataTheme/Controls/<ControlName>.axaml`, with the whole look in the control's `ControlTheme` (see "Where a style goes" below).
 3. Register style include in `src/StrataTheme/StrataTheme.axaml`.
 4. Add demo usage block in `demo/StrataDemo/MainWindow.axaml`.
 5. Add XML docs for public class/properties/events (including template parts and pseudo-classes in remarks).
@@ -61,6 +61,43 @@ Expected behavior standards:
 - Set pseudo-classes in code-behind (`PseudoClasses.Set(...)`).
 - Add focus-visible treatment in AXAML.
 - Use subtle transitions; avoid heavy keyframe usage when transitions suffice.
+
+### Where a style goes
+
+Avalonia tries every rule of the app, of the window and of each element above a control on every control it creates, and keeps nothing from one control to the next. That is about 0.1 µs per rule and control on a fast PC, and several times as much in a browser or on a phone. So what counts is how many rules stand above how many controls. A control's own `ControlTheme` is tried on that control alone.
+
+| What it styles | Where it goes |
+|---|---|
+| A control: its look, states (`^:pointerover`), variants (`^.accent`) and parts (`^ /template/ Border#PART_Surface`) | Its `ControlTheme` |
+| Plain controls that share a look in a few places | A `ControlTheme` with a key, set with `Theme="{StaticResource …}"`, or with `PieceTheme("…")` on what a control builds in code. Base a button's on `StrataPlainButton` |
+| Words and icons inside a button | No rule: they take the button's font and color, a `TextBlock` once it has `Theme="{StaticResource StrataPlainText}"` |
+| Other content, which no theme reaches | The `Styles` of the element around it. For a look many elements have, a small type with a theme of its own (`MarkdownBorder`) |
+| A size or color that a host may want otherwise | A token (`Stroke.Button`), which a host can set for the whole app or for one part of a page |
+| Text, windows and popups | App-wide. `AppWideStyleTests` lists these few and fails when one is added |
+
+In the rules that remain:
+
+- Ask for the parent, `Border.row > TextBlock`, rather than any ancestor. With a blank, every `TextBlock` listens to each `Border` above it for as long as it lives, and the rule also reaches the tooltips and flyouts opened from in there.
+- A class on a common type (`Border.row`) makes an object for every `Border` below the rule, with the class or without it.
+
+Moving a rule changes what it wins over. From strongest to weakest:
+
+1. A value set where the control is used.
+2. Rules with a class, a pseudo-class or a property in the selector: those of the app, the window and the elements above, then those of the outer control's theme (`/template/`), then those of the control's own theme.
+3. What a template sets on its own parts.
+4. Rules with only types and names, in the same order, and last a theme's plain setters.
+
+Between equals the element nearest the control wins, then the later rule. Two apps that include the same files in a different order can therefore look different. And a value that a theme's states or a derived theme should change belongs in a rule of the theme, not in its template.
+
+Five more traps:
+
+- A value written in a template with `{DynamicResource}` counts as set by the template (3), not where the control is used (1), and that includes the `DataTemplate` of a list. A class rule beat it. Once the rule becomes a theme, such a value shows for the first time; once a part moves into a template, such a value stops showing. Look for both after a move.
+- In a comma list, an alternative without a class or a state makes the whole rule as weak as it is: `Button#Save, Button#Save:pointerover` never beats a theme's hover. Write the states as rules of their own.
+- A brush written inside a theme's nested rule with a dynamic color comes out without that color. Give the brush a key and use it with `DynamicResource`.
+- A control with its own template clips its shadow unless its theme sets `ClipToBounds` to `False`.
+- `Flyout.Hide()` takes the card off its page while it still fades out. The next time it opens it has its themes but none of the page's rules, so keep a card's looks in themes.
+
+Check a moved rule in every theme variant: at rest, under the pointer, pressed, focused and disabled.
 
 ## 6) Localization + RTL Playbook (demo)
 
@@ -75,7 +112,7 @@ Expected behavior standards:
 - Do not rely on unsupported keyframe animation targets (e.g., some `RenderTransform` keyframe scenarios can fail at runtime).
 - If build fails with locked `StrataDemo.exe`, stop running demo process and rebuild.
 - Forgetting to register new control AXAML in `StrataTheme.axaml`.
-- Scope component-only helper styles to a static owning control/template or the popup's own root, so unrelated controls do not retain inactive setter/binding graphs. Keep class and pseudo-class conditions when adding static gates to preserve trigger priority. Shared utility classes and host-supplied slot content may intentionally have no owning-control ancestor; preserve those contracts.
+- Rules for one control among the app-wide styles, which every control of every app then pays for: see "Where a style goes". Classes that a host puts on its own content, such as a sheet's `sheet-item`, have no control of ours around them and stay app-wide.
 - Adding user-facing demo text without localization keys.
 
 ## 8) Strata Design Principles

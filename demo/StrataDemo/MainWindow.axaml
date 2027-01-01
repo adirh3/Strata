@@ -696,7 +696,7 @@
               <StackPanel Spacing="10">
                 <TextBlock Classes="subtitle" Text="{Binding Strings[OverlayPanel]}" />
                 <TextBlock Classes="caption tertiary" Text="{Binding Strings[OverlayPanel.Subtitle]}" Margin="0,0,0,2" />
-                <Border Classes="strata-dialog" HorizontalAlignment="Stretch">
+                <Border Theme="{StaticResource StrataDialogSurface}" HorizontalAlignment="Stretch">
                   <StackPanel Spacing="12">
                     <TextBlock Classes="subtitle" Text="{Binding Strings[ConfirmAction]}" />
                     <TextBlock Classes="secondary" TextWrapping="Wrap"

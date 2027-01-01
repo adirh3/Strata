@@ -364,8 +364,7 @@ internal sealed class MarkdownImageViewer
         };
         footer.Classes.Add("strata-md-image-viewer-pill");
 
-        _progress = new ProgressBar { IsIndeterminate = true };
-        _progress.Classes.Add("strata-md-image-progress");
+        _progress = StrataMarkdown.CreateImageProgress();
         _status = new TextBlock
         {
             Text = labels["imageLoadingFull"],
@@ -384,7 +383,7 @@ internal sealed class MarkdownImageViewer
         _loading.Children.Add(_progress);
         _loading.Children.Add(_status);
 
-        _root = new Grid { Name = "MarkdownImageViewer", FlowDirection = owner.FlowDirection };
+        _root = new Grid { Name = "MarkdownImageViewer", FlowDirection = owner.FlowDirection, Styles = { new ImageViewerStyles() } };
         _root.Children.Add(_viewport);
         var chrome = new List<Control> { header, footer };
         if (hasGallery && !touchFirst)
@@ -917,17 +916,23 @@ internal static class MarkdownImageFiles
         foreach (var existing in host.Children.OfType<Border>().Where(child => child.Name == name).ToArray())
             host.Children.Remove(existing);
 
-        var text = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        var text = new TextBlock
+        {
+            Text = message,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+            Foreground = Brushes.WhiteSmoke,
+        };
         var toast = new Border
         {
             Name = name,
+            Theme = host.PieceTheme("StrataMarkdownImageToast"),
             Child = text,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(12, 0, 12, bottomMargin),
             IsHitTestVisible = false,
         };
-        toast.Classes.Add("strata-md-image-toast");
         AutomationProperties.SetName(toast, message);
         host.Children.Add(toast);
         DispatcherTimer.RunOnce(() => toast.Opacity = 0, TimeSpan.FromSeconds(1.8));

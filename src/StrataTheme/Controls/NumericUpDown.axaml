@@ -1,77 +1,158 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
   <!-- Keep the base spinner's editing, validation, keyboard and repeat-button behavior. -->
-  <Style Selector="NumericUpDown">
-    <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
-    <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Thin}" />
-    <Setter Property="CornerRadius" Value="{DynamicResource Radius.Base}" />
-    <Setter Property="Padding" Value="0" />
-    <Setter Property="MinHeight" Value="{DynamicResource Size.ControlHeightM}" />
-    <Setter Property="FontFamily" Value="{DynamicResource Font.Family}" />
-    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
-  </Style>
+  <Styles.Resources>
+    <ResourceDictionary>
 
-  <Style Selector="NumericUpDown /template/ ButtonSpinner#PART_Spinner /template/ Border#border">
-    <Setter Property="CornerRadius" Value="{DynamicResource Radius.Base}" />
-    <Setter Property="ClipToBounds" Value="True" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="NumericUpDown:pointerover /template/ ButtonSpinner#PART_Spinner /template/ Border#border">
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
-  </Style>
-  <Style Selector="NumericUpDown:focus-within /template/ ButtonSpinner#PART_Spinner /template/ Border#border">
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderFocus}" />
-  </Style>
-  <Style Selector="NumericUpDown:error /template/ ButtonSpinner#PART_Spinner /template/ Border#border">
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderError}" />
-  </Style>
-  <Style Selector="NumericUpDown:disabled">
-    <Setter Property="Opacity" Value="0.5" />
-  </Style>
+      <ControlTheme x:Key="StrataSpinnerButton" TargetType="RepeatButton">
+        <Setter Property="Width" Value="{DynamicResource Size.ControlHeightS}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Background="{TemplateBinding Background}"
+                              Content="{TemplateBinding Content}"
+                              HorizontalContentAlignment="Center"
+                              VerticalContentAlignment="Center" />
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{DynamicResource Brush.ControlHover}" />
+        </Style>
+        <Style Selector="^:pressed">
+          <Setter Property="Background" Value="{DynamicResource Brush.ControlPressed}" />
+        </Style>
+        <Style Selector="^:disabled">
+          <Setter Property="Opacity" Value="0.5" />
+        </Style>
+      </ControlTheme>
 
-  <!-- The outer spinner owns the outline; the embedded TextBox is a seamless editor. -->
-  <Style Selector="NumericUpDown /template/ TextBox#PART_TextBox">
-    <Setter Property="Margin" Value="0" />
-    <Setter Property="Padding" Value="{DynamicResource Padding.ControlH}" />
-    <Setter Property="MinHeight" Value="0" />
-  </Style>
-  <Style Selector="NumericUpDown /template/ TextBox#PART_TextBox /template/ Border#PART_Border">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="BoxShadow" Value="none" />
-  </Style>
-  <Style Selector="NumericUpDown /template/ TextBox#PART_TextBox /template/ Border#FocusAccentBar">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
+      <ControlTheme x:Key="StrataNumberSpinner" TargetType="ButtonSpinner">
+        <Setter Property="Focusable" Value="True" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Name="border"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{TemplateBinding CornerRadius}"
+                    ClipToBounds="True">
+              <Border.Transitions>
+                <Transitions>
+                  <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+                </Transitions>
+              </Border.Transitions>
+              <DockPanel>
+                <UniformGrid Name="PART_SpinnerPanel"
+                             TabIndex="2"
+                             DockPanel.Dock="Right"
+                             IsVisible="{TemplateBinding ShowButtonSpinner}"
+                             Rows="2">
+                  <RepeatButton Name="PART_IncreaseButton"
+                                Theme="{StaticResource StrataSpinnerButton}"
+                                IsTabStop="{TemplateBinding IsTabStop}">
+                    <Path Width="8"
+                          Height="4"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Center"
+                          Data="M0,5 L4.5,.5 9,5 6,5 4.5,3.5 3,5 z"
+                          Fill="{DynamicResource Brush.TextPrimary}"
+                          Stretch="Uniform" />
+                  </RepeatButton>
+                  <RepeatButton Name="PART_DecreaseButton"
+                                Theme="{StaticResource StrataSpinnerButton}"
+                                IsTabStop="{TemplateBinding IsTabStop}">
+                    <Path Width="8"
+                          Height="4"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Center"
+                          Data="M0,0 L3,0 4.5,1.5 6,0 9,0 4.5,4.5 z"
+                          Fill="{DynamicResource Brush.TextPrimary}"
+                          Stretch="Uniform" />
+                  </RepeatButton>
+                </UniformGrid>
+                <ContentPresenter Name="PART_ContentPresenter"
+                                  TabIndex="1"
+                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                  Content="{TemplateBinding Content}"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}" />
+              </DockPanel>
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^:left /template/ UniformGrid#PART_SpinnerPanel">
+          <Setter Property="DockPanel.Dock" Value="Left" />
+        </Style>
+      </ControlTheme>
 
-  <Style Selector="NumericUpDown /template/ ButtonSpinner#PART_Spinner /template/ RepeatButton">
-    <Setter Property="Width" Value="{DynamicResource Size.ControlHeightS}" />
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="0" />
-    <Setter Property="Cursor" Value="Hand" />
-  </Style>
-  <Style Selector="NumericUpDown /template/ ButtonSpinner#PART_Spinner /template/ RepeatButton /template/ ContentPresenter">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-  </Style>
-  <Style Selector="NumericUpDown /template/ ButtonSpinner#PART_Spinner /template/ RepeatButton:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource Brush.ControlHover}" />
-  </Style>
-  <Style Selector="NumericUpDown /template/ ButtonSpinner#PART_Spinner /template/ RepeatButton:pressed /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource Brush.ControlPressed}" />
-  </Style>
-  <Style Selector="NumericUpDown /template/ ButtonSpinner#PART_Spinner /template/ RepeatButton Path">
-    <Setter Property="Fill" Value="{DynamicResource Brush.TextSecondary}" />
-  </Style>
-  <Style Selector="NumericUpDown /template/ ButtonSpinner#PART_Spinner /template/ RepeatButton:disabled">
-    <Setter Property="Opacity" Value="0.5" />
-  </Style>
+      <ControlTheme x:Key="{x:Type NumericUpDown}" TargetType="NumericUpDown">
+        <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Thin}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource Radius.Base}" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="MinHeight" Value="{DynamicResource Size.ControlHeightM}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Family}" />
+        <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <DataValidationErrors>
+              <!-- The spinner owns the outline; the text box in it is a seamless editor. -->
+              <ButtonSpinner Name="PART_Spinner"
+                             Theme="{StaticResource StrataNumberSpinner}"
+                             HorizontalContentAlignment="Stretch"
+                             VerticalContentAlignment="Stretch"
+                             IsTabStop="False"
+                             MinWidth="0"
+                             AllowSpin="{TemplateBinding AllowSpin}"
+                             Background="{TemplateBinding Background}"
+                             BorderBrush="{TemplateBinding BorderBrush}"
+                             BorderThickness="{TemplateBinding BorderThickness}"
+                             ButtonSpinnerLocation="{TemplateBinding ButtonSpinnerLocation}"
+                             CornerRadius="{TemplateBinding CornerRadius}"
+                             ShowButtonSpinner="{TemplateBinding ShowButtonSpinner}">
+                <TextBox Name="PART_TextBox"
+                         Theme="{StaticResource StrataEmbeddedTextBox}"
+                         MinWidth="20"
+                         MinHeight="0"
+                         Margin="4"
+                         Padding="{TemplateBinding Padding}"
+                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                         HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                         VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                         AcceptsReturn="False"
+                         IsReadOnly="{TemplateBinding IsReadOnly}"
+                         Text="{TemplateBinding Text}"
+                         TextAlignment="{TemplateBinding TextAlignment}"
+                         TextWrapping="NoWrap"
+                         PlaceholderText="{TemplateBinding PlaceholderText}"
+                         PlaceholderForeground="{TemplateBinding PlaceholderForeground}"
+                         InnerLeftContent="{Binding InnerLeftContent, RelativeSource={RelativeSource TemplatedParent}}"
+                         InnerRightContent="{Binding InnerRightContent, RelativeSource={RelativeSource TemplatedParent}}" />
+              </ButtonSpinner>
+            </DataValidationErrors>
+          </ControlTemplate>
+        </Setter>
+
+        <Style Selector="^:pointerover /template/ ButtonSpinner#PART_Spinner">
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+        </Style>
+        <Style Selector="^:focus-within /template/ ButtonSpinner#PART_Spinner">
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderFocus}" />
+        </Style>
+        <Style Selector="^:error /template/ ButtonSpinner#PART_Spinner">
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderError}" />
+        </Style>
+        <Style Selector="^:disabled">
+          <Setter Property="Opacity" Value="0.5" />
+        </Style>
+      </ControlTheme>
+
+    </ResourceDictionary>
+  </Styles.Resources>
+
 </Styles>

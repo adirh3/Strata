@@ -112,6 +112,7 @@ public partial class StrataMarkdown
             MinHeight = 56,
             MaxWidth = MaxMarkdownImageWidth,
             HorizontalAlignment = HorizontalAlignment.Left,
+            Styles = { new ImageFrameStyles() },
         };
         fallback.Classes.Add("strata-md-image");
         return fallback;
@@ -174,12 +175,7 @@ public partial class StrataMarkdown
         };
         placeholder.Classes.Add("strata-md-image-placeholder");
 
-        var progress = new ProgressBar
-        {
-            IsIndeterminate = true,
-        };
-        progress.Classes.Add("strata-md-image-progress");
-
+        var progress = CreateImageProgress();
         var loadingContent = new StackPanel
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -237,6 +233,7 @@ public partial class StrataMarkdown
             MaxHeight = maxHeight,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
+            Styles = { new ImageFrameStyles() },
         };
         frame.Classes.Add("strata-md-image");
         AutomationProperties.SetName(frame, label);
@@ -312,11 +309,23 @@ public partial class StrataMarkdown
         }, handledEventsToo: true);
     }
 
-    private static Button CreateImageFrameAction(string name, Geometry icon, string label)
+    /// <summary>The slim bar under a picture's name, or over its viewer's words, while the picture loads.</summary>
+    internal static ProgressBar CreateImageProgress() => new()
+    {
+        IsIndeterminate = true,
+        Width = 88,
+        Height = 3,
+        MinHeight = 3,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        Margin = new Thickness(12, 0, 12, 10),
+    };
+
+    private Button CreateImageFrameAction(string name, Geometry icon, string label)
     {
         var button = new Button
         {
             Name = name,
+            Theme = this.PieceTheme("StrataMarkdownImageAction"),
             Content = new StrataLineIcon { Data = icon, Width = 16, Height = 16 },
         };
         button.Classes.Add("strata-md-image-expand");

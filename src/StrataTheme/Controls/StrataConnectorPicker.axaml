@@ -200,11 +200,8 @@
           <ControlTemplate>
             <Panel>
               <Button Name="PART_Button"
-                      Classes="composer-tool"
+                      Theme="{StaticResource StrataComposerTool}"
                       Height="32"
-                      MinHeight="0"
-                      MinWidth="32"
-                      Padding="0"
                       CornerRadius="16"
                       VerticalAlignment="Center"
                       ToolTip.Tip="{TemplateBinding ButtonToolTip}"
@@ -633,6 +630,10 @@
         </Setter>
 
         <!-- Pill: a toolbar tool like the others; only a connector that needs attention adds colour. -->
+        <Style Selector="^:open /template/ Button#PART_Button">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+          <Setter Property="Background" Value="{DynamicResource Brush.ComposerToolCatchPressed}" />
+        </Style>
         <Style Selector="^:has-label /template/ TextBlock#PART_ButtonText">
           <Setter Property="IsVisible" Value="True" />
         </Style>
@@ -705,12 +706,4 @@
       </ControlTheme>
     </ResourceDictionary>
   </Styles.Resources>
-
-  <!-- App-wide styles are limited to the collapsed button; row styles are scoped to the list above. -->
-  <Style Selector="controls|StrataConnectorPicker:open /template/ Button#PART_Button">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-  </Style>
-  <Style Selector="controls|StrataConnectorPicker:open /template/ Button#PART_Button /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerToolCatchPressed}" />
-  </Style>
 </Styles>

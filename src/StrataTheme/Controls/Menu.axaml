@@ -146,7 +146,16 @@
                                     Margin="0,0,6,0"
                                     HorizontalContentAlignment="Center"
                                     VerticalContentAlignment="Center"
-                                    IsVisible="{TemplateBinding Icon, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                    IsVisible="{TemplateBinding Icon, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <!-- An icon given as text, such as a glyph or an emoji. -->
+                    <ContentPresenter.DataTemplates>
+                      <DataTemplate DataType="x:String">
+                        <TextBlock Text="{Binding}"
+                                   TextAlignment="Center"
+                                   VerticalAlignment="Center" />
+                      </DataTemplate>
+                    </ContentPresenter.DataTemplates>
+                  </ContentPresenter>
 
                   <!-- Header text -->
                   <ContentPresenter Name="PART_HeaderPresenter"
@@ -260,39 +269,5 @@
 
     </ResourceDictionary>
   </Styles.Resources>
-
-  <!-- ── ContextMenu Separator ── -->
-  <Style Selector="ContextMenu Separator">
-    <Setter Property="Height" Value="1" />
-    <Setter Property="Background" Value="{DynamicResource Brush.BorderSubtle}" />
-    <Setter Property="Margin" Value="6,3" />
-  </Style>
-
-  <!-- ── MenuFlyoutPresenter Separator ── -->
-  <Style Selector="MenuFlyoutPresenter Separator">
-    <Setter Property="Height" Value="1" />
-    <Setter Property="Background" Value="{DynamicResource Brush.BorderSubtle}" />
-    <Setter Property="Margin" Value="6,3" />
-  </Style>
-
-  <!-- ── Context-menu icon styling ── -->
-  <Style Selector="ContextMenu MenuItem ContentPresenter#PART_IconPresenter TextBlock">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    <Setter Property="TextAlignment" Value="Center" />
-    <Setter Property="VerticalAlignment" Value="Center" />
-  </Style>
-
-  <!-- ── MenuFlyout icon styling ── -->
-  <Style Selector="MenuFlyoutPresenter MenuItem ContentPresenter#PART_IconPresenter TextBlock">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    <Setter Property="TextAlignment" Value="Center" />
-    <Setter Property="VerticalAlignment" Value="Center" />
-  </Style>
-
-  <!-- ── No icon: collapse icon column so text starts flush ── -->
-  <Style Selector="ContextMenu MenuItem ContentPresenter#PART_IconPresenter:empty">
-    <Setter Property="Width" Value="0" />
-    <Setter Property="Margin" Value="0" />
-  </Style>
 
 </Styles>

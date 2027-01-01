@@ -80,37 +80,31 @@
         </Setter>
 
         <Style Selector="^:s0 /template/ Button#PART_Step0">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
           <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
         <Style Selector="^:s1 /template/ Button#PART_Step1">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
           <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
         <Style Selector="^:s2 /template/ Button#PART_Step2">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
           <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
         <Style Selector="^:s3 /template/ Button#PART_Step3">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
           <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
         <Style Selector="^:s4 /template/ Button#PART_Step4">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
           <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
         <Style Selector="^:s5 /template/ Button#PART_Step5">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
           <Setter Property="FontWeight" Value="SemiBold" />
         </Style>

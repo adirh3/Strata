@@ -32,10 +32,10 @@
                 <!-- Header section -->
                 <StackPanel Name="PART_HeaderSection" Spacing="2" Margin="0,0,0,12">
                   <TextBlock Text="{TemplateBinding Header}"
-                             Classes="subtitle"
+                             FontSize="{DynamicResource Font.SizeSubtitle}" FontWeight="SemiBold" LineHeight="22"
                              IsVisible="{TemplateBinding Header, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                   <TextBlock Text="{TemplateBinding Description}"
-                             Classes="caption tertiary"
+                             Classes="caption"
                              IsVisible="{TemplateBinding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
 

@@ -144,7 +144,7 @@ public sealed class StrataChartTests(AvaloniaFixture fixture)
         {
             var chart = Assert.Single(markdown.GetVisualDescendants().OfType<StrataChart>());
             var glass = chart.GetVisualDescendants().OfType<Border>().Where(border => border.Classes.Contains("chart-glass")).ToList();
-            var capsule = Find<Border>(Find<Button>(chart, "PART_ChartView"), "PART_Capsule");
+            var capsule = Find<Border>(chart, "PART_ChartCapsule");
             Assert.Equal(2, glass.Count);
             Assert.All(glass, pane => Assert.Equal(0, pane.Opacity));
             Assert.Equal(0, capsule.Opacity);

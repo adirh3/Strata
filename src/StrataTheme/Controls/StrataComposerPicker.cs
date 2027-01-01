@@ -671,7 +671,7 @@ public class StrataComposerPicker : TemplatedControl
 
         var header = new TextBlock
         {
-            Text = label.ToUpper(CultureInfo.CurrentCulture),
+            Text = TextCasing.ToUpper(label),
             Margin = new Thickness(10, _list.Children.Count == 0 ? 6 : 12, 10, 5),
         };
         header.Classes.Add("picker-group-header");

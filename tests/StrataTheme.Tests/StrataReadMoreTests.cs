@@ -48,7 +48,7 @@ public sealed class StrataReadMoreTests(AvaloniaFixture fixture)
             Assert.InRange(folded, 110, 140);
             Assert.NotNull(body.OpacityMask);
             var toggle = Toggle(fold)!;
-            Assert.Equal(InteractiveLabels.Current["cardReadMore"], ((TextBlock)toggle.Content!).Text);
+            Assert.Equal(InteractiveLabels.Current["cardReadMore"], toggle.Content);
 
             // Beside the button lies the hidden content, which must not take the pointer.
             var beside = toggle.TranslatePoint(new Point(toggle.Bounds.Width + 40, 6), window)!.Value;
@@ -60,7 +60,7 @@ public sealed class StrataReadMoreTests(AvaloniaFixture fixture)
             Assert.InRange(fold.Bounds.Height, 610, 640);
             Assert.Null(body.OpacityMask);
             Assert.Null(body.Clip);
-            Assert.Equal(InteractiveLabels.Current["cardShowLess"], ((TextBlock)toggle.Content!).Text);
+            Assert.Equal(InteractiveLabels.Current["cardShowLess"], toggle.Content);
 
             Click(window, toggle);
             Assert.Equal(folded, fold.Bounds.Height);

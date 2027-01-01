@@ -41,11 +41,12 @@ public sealed class ScrollBarStyleTests
                 HorizontalAlignment = vertical ? HorizontalAlignment.Right : HorizontalAlignment.Stretch,
                 VerticalAlignment = vertical ? VerticalAlignment.Stretch : VerticalAlignment.Bottom,
             };
-            var window = new Window { Width = 400, Height = 400, Content = new Panel { Children = { bar } } };
+            var window = new Window { Width = 400, Height = 400 };
             window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
             {
                 Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
             });
+            window.Content = new Panel { Children = { bar } };
             window.Show();
             try
             {
@@ -121,11 +122,11 @@ public sealed class ScrollBarStyleTests
                 CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
                 var vertical = new ScrollBar { Orientation = Orientation.Vertical, Maximum = 100, ViewportSize = 50, HorizontalAlignment = HorizontalAlignment.Right };
                 var horizontal = new ScrollBar { Orientation = Orientation.Horizontal, Maximum = 100, ViewportSize = 50, VerticalAlignment = VerticalAlignment.Bottom };
-                window.Content = new Panel { Children = { vertical, horizontal } };
                 window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme/"))
                 {
                     Source = new Uri("avares://StrataTheme/StrataTheme.axaml")
                 });
+                window.Content = new Panel { Children = { vertical, horizontal } };
                 window.Show();
                 Pump(window);
 

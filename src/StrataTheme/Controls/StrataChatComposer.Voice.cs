@@ -297,6 +297,7 @@ public partial class StrataChatComposer
         var pointer = _voicePointer;
         _voicePointer = null;
         PseudoClasses.Set(":voice-holding", false);
+        SyncVoiceButton();
         ShowVoiceSlide(0);
         if (pointer?.Captured is { } captured && ReferenceEquals(captured, _voiceButton))
             pointer.Capture(null);
@@ -334,6 +335,8 @@ public partial class StrataChatComposer
         var label = IsRecording ? StopDictatingLabel : DictateLabel;
         AutomationProperties.SetName(_voiceButton, label);
         ToolTip.SetTip(_voiceButton, label);
+        // The button's theme draws a held microphone's swell, and a theme sees the button, not the composer around it.
+        _voiceButton.Classes.Set("held", IsRecording && PseudoClasses.Contains(":voice-holding"));
     }
 
     private void OnRecordingChanged()

@@ -403,6 +403,17 @@ public partial class StrataChatMessage : TemplatedControl
 
     public static void SetIsWithinQuietUpdate(Control control, bool value) => control.SetValue(IsWithinQuietUpdateProperty, value);
 
+    /// <summary>
+    /// True for everything inside the user's own bubble, whose fill needs text colours of its own. Inherited for the
+    /// reason <see cref="IsWithinQuietUpdateProperty"/> is, and read the same way.
+    /// </summary>
+    public static readonly AttachedProperty<bool> IsWithinUserBubbleProperty =
+        AvaloniaProperty.RegisterAttached<StrataChatMessage, Control, bool>("IsWithinUserBubble", inherits: true);
+
+    public static bool GetIsWithinUserBubble(Control control) => control.GetValue(IsWithinUserBubbleProperty);
+
+    public static void SetIsWithinUserBubble(Control control, bool value) => control.SetValue(IsWithinUserBubbleProperty, value);
+
     /// <summary>Label of the whole-message Reply action and the selection pill, so hosts can localize it.</summary>
     public static readonly StyledProperty<string> ReplyLabelProperty =
         AvaloniaProperty.Register<StrataChatMessage, string>(nameof(ReplyLabel), "Reply");
@@ -1699,6 +1710,7 @@ public partial class StrataChatMessage : TemplatedControl
         var actions = new Border
         {
             Name = "PART_SelectionActions",
+            Styles = { new SelectionActionStyles() },
             Child = new StackPanel
             {
                 Orientation = Avalonia.Layout.Orientation.Horizontal,

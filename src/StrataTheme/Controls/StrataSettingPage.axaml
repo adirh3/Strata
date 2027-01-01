@@ -28,7 +28,7 @@
                                     TextElement.FontWeight="SemiBold" />
                   <TextBlock Name="PART_DescriptionText"
                              Text="{TemplateBinding Description}"
-                             Classes="secondary"
+                             Foreground="{DynamicResource Brush.TextSecondary}"
                              IsVisible="{TemplateBinding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
               </Border>

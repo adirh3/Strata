@@ -583,6 +583,9 @@ public sealed class StrataMarkdownImageTests
                         Assert.True(image.Bounds.Height > 500);
                         Assert.NotNull(image.Source);
                         Assert.Same(close, window.FocusManager!.GetFocusedElement());
+                        Assert.Equal((40, 40), (close.Height, close.MinWidth));
+                        Assert.True(close.TryFindResource("Brush.TextPrimary", close.ActualThemeVariant, out var text));
+                        Assert.Equal(((ISolidColorBrush)text!).Color, Assert.IsAssignableFrom<ISolidColorBrush>(close.Foreground).Color);
 
                         window.Width = 1040;
                         window.Height = 780;

@@ -1,0 +1,173 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:StrataTheme.Controls"
+        x:Class="StrataTheme.Controls.ComposerChipStyles">
+
+  <!-- ── Context chips (template agent/project chips and the skill/chat chips built in code) ──
+       28px pills: a hued tile, the name, and a remove button that brightens on hover. Sizes live
+       here rather than on the controls so a touch host can grow them. A host's chip can have a different
+       logical parent, so these go by the chip's type. -->
+  <Style Selector="controls|ComposerChip">
+    <Setter Property="Background" Value="{DynamicResource Brush.ComposerChipFill}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.ComposerChipBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="3,3,4,3" />
+    <Setter Property="Margin" Value="0,0,6,6" />
+  </Style>
+  <Style Selector="controls|ComposerChip Border.chip-tile">
+    <Setter Property="Width" Value="20" />
+    <Setter Property="Height" Value="20" />
+    <Setter Property="CornerRadius" Value="10" />
+  </Style>
+  <!-- Desktop: a softer radius sitting within the card's corner, and the × waits until the pointer or the
+       keyboard reaches its chip, so a row of chips reads as content, not controls. Until then its slot is shut
+       and the chip ends just after its name; then the slot opens to the button's 18 px and the chip widens to
+       uncover it. The chip clips what lies past its edge, and the chips row keeps 18 px free at the end of each
+       row, so a chip widens in place. -->
+  <Style Selector="controls|StrataChatComposer:not(.mobile) controls|ComposerChip">
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="ClipToBounds" Value="True" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer:not(.mobile) controls|ComposerChip Border.chip-tile">
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer:not(.mobile) controls|ComposerChipsPanel">
+    <Setter Property="RevealWidth" Value="18" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer:not(.mobile) controls|ComposerChip Panel.chip-remove-slot">
+    <Setter Property="Width" Value="0" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Width" Duration="0:0:0.18" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="controls|StrataChatComposer.motion-disabled controls|ComposerChip Panel.chip-remove-slot">
+    <Setter Property="Transitions" Value="{x:Null}" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer:not(.mobile) controls|ComposerChip Button.chip-remove">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="controls|StrataChatComposer:not(.mobile) controls|ComposerChip:pointerover Panel.chip-remove-slot,
+                   controls|StrataChatComposer:not(.mobile) controls|ComposerChip:focus-within Panel.chip-remove-slot,
+                   controls|StrataChatComposer:not(.mobile) controls|ComposerChip.composer-draft-option Panel.chip-remove-slot">
+    <Setter Property="Width" Value="18" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer:not(.mobile) controls|ComposerChip:pointerover Button.chip-remove,
+                   controls|StrataChatComposer:not(.mobile) controls|ComposerChip:focus-within Button.chip-remove,
+                   controls|StrataChatComposer:not(.mobile) controls|ComposerChip.composer-draft-option Button.chip-remove">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="controls|ComposerChip controls|StrataLineIcon.chip-icon">
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Height" Value="12" />
+    <Setter Property="StrokeThickness" Value="2.1" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="controls|ComposerChip.composer-chat-chip controls|StrataLineIcon.chip-icon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="controls|ComposerChip.composer-skill-chip controls|StrataLineIcon.chip-icon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.ComposerSkillHue}" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer:not(.mobile) controls|ComposerChip.composer-skill-chip Border.chip-tile">
+    <Setter Property="Background" Value="{DynamicResource Brush.ComposerSkillTile}" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer:not(.mobile) controls|ComposerChip.composer-chat-chip Border.chip-tile">
+    <Setter Property="Background" Value="{DynamicResource Brush.ComposerChatTile}" />
+  </Style>
+  <Style Selector="controls|ComposerChip TextBlock.chip-glyph">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="controls|ComposerChip TextBlock.chip-name">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    <Setter Property="MaxWidth" Value="220" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <!-- Held at its slot's start: while the slot is narrower than the button (shut, or opening), the button runs
+       past the chip's edge, which clips it, instead of over the name. -->
+  <Style Selector="controls|ComposerChip Button.chip-remove">
+    <Setter Property="Width" Value="18" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="controls|ComposerChip TextBlock.chip-remove-icon">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="0,-1,0,0" />
+  </Style>
+  <Style Selector="controls|ComposerChip Button.chip-remove:pointerover TextBlock.chip-remove-icon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="controls|ComposerChip Button.chip-remove:pointerover PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <Style Selector="controls|StrataChatComposer:not(.mobile) WrapPanel#PART_InlineChatChips controls|ComposerChip Panel.chip-remove-slot">
+    <Setter Property="Width" Value="18" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer:not(.mobile) WrapPanel#PART_InlineChatChips controls|ComposerChip Button.chip-remove">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile /template/ WrapPanel#PART_InlineChatChips">
+    <Setter Property="Margin" Value="8,4,8,0" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile WrapPanel#PART_InlineChatChips controls|ComposerChip.composer-chat-chip">
+    <Setter Property="Padding" Value="3,0,4,0" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile WrapPanel#PART_InlineChatChips controls|ComposerChip Button.chip-remove">
+    <Setter Property="Width" Value="48" />
+    <Setter Property="Height" Value="48" />
+  </Style>
+  <Style Selector="WrapPanel#PART_InlineChatChips controls|ComposerChip.composer-chat-chip Border.chip-tile">
+    <Setter Property="Background" Value="{DynamicResource Brush.ComposerChatTile}" />
+  </Style>
+
+  <!-- Error state for chips (e.g., MCP server failed to connect) -->
+  <Style Selector="controls|ComposerChipsPanel#PART_ChipsRow controls|ComposerChip.chip-error-state">
+    <Setter Property="BorderBrush" Value="#CC4444" />
+    <Setter Property="Opacity" Value="0.85" />
+  </Style>
+  <Style Selector="controls|ComposerChipsPanel#PART_ChipsRow TextBlock.chip-error">
+    <Setter Property="Foreground" Value="#CC4444" />
+  </Style>
+
+  <!-- Chips: full-height rows a thumb can actually dismiss. -->
+  <Style Selector="controls|StrataChatComposer.mobile /template/ controls|ComposerChip#PART_AgentChip,
+                   controls|StrataChatComposer.mobile /template/ controls|ComposerChip#PART_ProjectChip">
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="12,7,7,7" />
+    <Setter Property="Margin" Value="0,0,6,6" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_AgentRemoveButton,
+                   controls|StrataChatComposer.mobile /template/ Button#PART_ProjectRemoveButton">
+    <Setter Property="Width" Value="48" />
+    <Setter Property="Height" Value="48" />
+    <Setter Property="MinWidth" Value="48" />
+    <Setter Property="MinHeight" Value="48" />
+    <Setter Property="CornerRadius" Value="24" />
+  </Style>
+  <Style Selector="controls|StrataChatComposer.mobile /template/ controls|ComposerChipsPanel#PART_ChipsRow">
+    <Setter Property="Margin" Value="16,12,16,0" />
+  </Style>
+</Styles>

@@ -714,7 +714,7 @@ public class StrataConnectorPicker : TemplatedControl
 
         var header = new TextBlock
         {
-            Text = label.ToUpper(CultureInfo.CurrentCulture),
+            Text = TextCasing.ToUpper(label),
             Margin = new Thickness(10, _list.Children.Count == 0 ? 6 : 14, 10, 6),
         };
         header.Classes.Add("connector-group-header");

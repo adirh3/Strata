@@ -207,6 +207,7 @@ public partial class StrataMarkdown
         textBlock.TextWrapping = TextWrapping.Wrap;
         textBlock.ClipToBounds = false;
         textBlock.Margin = ZeroThickness;
+        textBlock.Themed(TextBlock.ForegroundProperty, "Brush.TextSecondary");
         textBlock.Classes.Add("strata-md-footnotes");
         ApplyDirectionalTextLayout(textBlock, FlowDirection, blocks[start].Content);
         if (PopulateFootnoteInlines(textBlock, blocks, start, count))

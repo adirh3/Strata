@@ -156,8 +156,8 @@
       <ControlTemplate>
         <Panel>
           <Button Name="PART_Button"
-                  Classes="composer-tool"
-                  Height="30" MinHeight="0" MinWidth="30"
+                  Theme="{StaticResource StrataComposerTool}"
+                  Height="30"
                   CornerRadius="15"
                   VerticalAlignment="Center"
                   ToolTip.Tip="{TemplateBinding ButtonToolTip}"
@@ -301,20 +301,17 @@
     <Style Selector="^:caution /template/ TextBlock#PART_Label">
       <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
     </Style>
+    <Style Selector="^:accent /template/ Button#PART_Button">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
+    </Style>
+    <Style Selector="^:caution /template/ Button#PART_Button">
+      <Setter Property="Background" Value="{DynamicResource Brush.WarningSubtle}" />
+    </Style>
+    <Style Selector="^:open /template/ Button#PART_Button">
+      <Setter Property="Background" Value="{DynamicResource Brush.ComposerToolCatchPressed}" />
+    </Style>
   </ControlTheme>
 
     </ResourceDictionary>
   </Styles.Resources>
-
-  <!-- The button's surface lives in the Button's own template, so a tone reaches it from here,
-       outside the ControlTheme, like the composer's other pickers. -->
-  <Style Selector="controls|StrataModePicker:accent /template/ Button#PART_Button /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
-  </Style>
-  <Style Selector="controls|StrataModePicker:caution /template/ Button#PART_Button /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.WarningSubtle}" />
-  </Style>
-  <Style Selector="controls|StrataModePicker:open /template/ Button#PART_Button /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerToolCatchPressed}" />
-  </Style>
 </Styles>

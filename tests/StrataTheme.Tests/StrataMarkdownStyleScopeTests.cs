@@ -4,6 +4,8 @@ using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
+using Avalonia.Headless;
+using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -51,12 +53,12 @@ public sealed class StrataMarkdownStyleScopeTests(AvaloniaFixture fixture)
                     await SettleForeground(icon, "Brush.TextTertiary", window);
 
                     ((IPseudoClasses)frame.Classes).Set(":pointerover", true);
-                    ((IPseudoClasses)table.Classes).Set(":pointerover", true);
+                    window.MouseMove(table.TranslatePoint(new Point(20, table.Bounds.Height - 8), window)!.Value);
                     await SettleOpacity(actions, 1, window);
                     await SettleForeground(icon, "Brush.TextPrimary", window);
 
                     ((IPseudoClasses)frame.Classes).Set(":pointerover", false);
-                    ((IPseudoClasses)table.Classes).Set(":pointerover", false);
+                    window.MouseMove(new Point(window.Width - 2, window.Height - 2));
                     await SettleOpacity(actions, 0, window);
                     await SettleForeground(icon, "Brush.TextTertiary", window);
                     ((IPseudoClasses)frame.Classes).Set(":focus-within", true);
@@ -131,30 +133,150 @@ public sealed class StrataMarkdownStyleScopeTests(AvaloniaFixture fixture)
     [Theory]
     [InlineData("Light")]
     [InlineData("Dark")]
-    public async Task FullScreenImageHelpersKeepTheirStylesOutsideMarkdown(string theme)
+    public async Task ThePictureViewerBringsItsLookToTheOverlay(string theme)
     {
         await fixture.Dispatch(() =>
         {
-            var caption = new TextBlock { Text = "Image caption", Classes = { "strata-md-image-caption" } };
-            var progress = new ProgressBar { Classes = { "strata-md-image-progress" } };
-            // The viewer lives in the overlay layer, outside any markdown, under its own root.
-            var close = new Button { Classes = { "strata-md-image-viewer-tool", "strata-md-image-viewer-close" } };
-            var viewer = new Grid { Name = "MarkdownImageViewer", Children = { close } };
-            var window = CreateWindow(new StackPanel { Children = { caption, progress, viewer } }, theme);
+            var unrelated = new TextBlock { Text = "Caption", Classes = { "strata-md-image-caption" } };
+            var markdown = CreateMarkdown();
+            var window = CreateWindow(new StackPanel { Children = { unrelated, markdown } }, theme);
             try
             {
                 Pump(window);
-                AssertBrush(window, "Brush.TextSecondary", caption.Foreground);
-                Assert.Equal(88, progress.Width);
-                Assert.Equal(3, progress.Height);
-                Assert.Equal(40, close.Height);
-                Assert.Equal(40, close.MinWidth);
-                AssertBrush(window, "Brush.TextPrimary", close.Foreground);
+                Assert.True(StrataMarkdown.TryOpenImageFileGallery(markdown, [Path.Combine(Path.GetTempPath(), "strata-missing.png")], 0, "en"));
+                Pump(window);
+
+                // The viewer is dark in either theme.
+                var viewer = window.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "MarkdownImageViewer");
+                var caption = viewer.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "MarkdownImageSubtitle");
+                Assert.True(window.TryFindResource("Brush.TextSecondary", ThemeVariant.Dark, out var secondary));
+                Assert.Equal(((ISolidColorBrush)secondary!).Color, Assert.IsAssignableFrom<ISolidColorBrush>(caption.Foreground).Color);
+                var progress = viewer.GetLogicalDescendants().OfType<ProgressBar>().Single();
+                Assert.Equal((88, 3), (progress.Width, progress.Height));
+
+                AssertBrush(window, "Brush.TextPrimary", unrelated.Foreground);
             }
             finally
             {
                 window.Close();
             }
+        });
+    }
+
+    /// <summary>What a theme can't reach, as an icon or a label the markdown builds, still has its size and colour.</summary>
+    [Fact]
+    public async Task WhatTheMarkdownBuildsInsideItsPiecesIsStyledToo()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var card = new StrataMarkdown { Title = "Title", ShowTitle = true, StreamingRebuildThrottleMs = 0, Markdown = "Claim[^1].\n\n[^1]: A note" };
+            var code = new StrataMarkdown { IsInline = true, StreamingRebuildThrottleMs = 0, Markdown = $"```csharp\nvar value = \"{new string('x', 400)}\";\n```" };
+            var touch = new StrataMarkdown
+            {
+                IsInline = true, InteractionTouchMode = true, StreamingRebuildThrottleMs = 0,
+                Markdown = "| First | Second |\n| --- | --- |\n| One | Two |",
+            };
+            var window = CreateWindow(new StackPanel { Children = { card, code, touch } }, "Light");
+            try
+            {
+                Pump(window);
+                Assert.True(window.TryFindResource("Font.FamilyMono", window.ActualThemeVariant, out var mono));
+
+                var title = card.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "MarkdownTitle");
+                AssertBrush(window, "Brush.TextTertiary", title.Foreground);
+                Assert.Equal((FontWeight.SemiBold, new Thickness(2, 0, 0, 0)), (title.FontWeight, title.Margin));
+                AssertBrush(window, "Brush.TextSecondary", Text(card, "strata-md-footnotes").Foreground);
+
+                AssertBrush(window, "Brush.TextTertiary", Text(code, "strata-md-code-lang").Foreground);
+                var words = code.GetVisualDescendants().OfType<StrataCodeBlock>().Single().GetVisualChildren().OfType<SelectableTextBlock>().Single();
+                Assert.Equal((mono, 13d), (words.FontFamily, words.FontSize));
+                AssertBrush(window, "Brush.TextPrimary", words.Foreground);
+                var bar = code.GetVisualDescendants().OfType<ScrollBar>().Single(bar => bar is { Orientation: Avalonia.Layout.Orientation.Horizontal, IsVisible: true });
+                Assert.Equal((7d, new Thickness(0, 8, 0, 0)), (bar.Height, bar.Margin));
+
+                var tools = touch.GetVisualDescendants().OfType<Button>().ToArray();
+                Assert.Equal(["PART_TableCopyTool", "PART_TableFullScreenTool"], tools.Select(tool => tool.Name));
+                Assert.All(tools, tool =>
+                {
+                    Assert.Equal(new Size(28, 26), tool.Bounds.Size);
+                    var icon = tool.GetVisualDescendants().OfType<StrataLineIcon>().Single();
+                    Assert.Equal((14d, 14d, 1.8), (icon.Width, icon.Height, icon.StrokeThickness));
+                });
+                Assert.All(touch.GetVisualDescendants().OfType<Border>().Where(border => border.Name is "MarkdownTableCell" or "MarkdownTableHeaderCell"),
+                    cell => Assert.Equal(new Thickness(8), cell.Padding));
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            static TextBlock Text(Control root, string className) =>
+                root.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Classes.Contains(className));
+        });
+    }
+
+    /// <summary>The pill is dark in every theme, so its words can't take the theme's text colour.</summary>
+    [Theory]
+    [InlineData("Light")]
+    [InlineData("Dark")]
+    public async Task AWordOverAPictureCanBeReadInEveryTheme(string theme)
+    {
+        await fixture.Dispatch(() =>
+        {
+            var picture = new Panel();
+            var window = CreateWindow(picture, theme);
+            try
+            {
+                MarkdownImageFiles.ShowToast(picture, "Image copied", "Toast");
+                Pump(window);
+                var toast = Assert.IsType<Border>(Assert.Single(picture.Children));
+                Assert.Equal((new Thickness(14, 7), Color.Parse("#E6202020")), (toast.Padding, ((ISolidColorBrush)toast.Background!).Color));
+                Assert.Equal(Colors.WhiteSmoke, ((ISolidColorBrush)((TextBlock)toast.Child!).Foreground!).Color);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    /// <summary>Pieces that open now and then bring their own looks, which reach no control outside them.</summary>
+    [Fact]
+    public async Task APieceThatOpensNowAndThenCarriesItsOwnLook()
+    {
+        await fixture.Dispatch(() =>
+        {
+            var message = new StrataChatMessage { Content = "Hello", CanReply = true, CanComment = true };
+            var touch = new StrataTouchSelectionLayer();
+            touch.BuildBar([new("Copy", null, () => { })]);
+            Border[] own = [Part("EnsureSelectionActions"), Part("EnsureCommentEditor")];
+            Border[] others =
+            [
+                .. new[] { "strata-selection-actions", "strata-comment-editor", "strata-touch-selection-bar", "strata-md-link-card" }
+                    .Select(name => new Border { Classes = { name } }),
+            ];
+            var close = new Button { Classes = { "strata-md-image-viewer-close" } };
+            var panel = new StackPanel { Children = { message, touch, close } };
+            panel.Children.AddRange([.. own, .. others]);
+            var window = CreateWindow(panel, "Dark");
+            try
+            {
+                Pump(window);
+                Assert.Equal(new Thickness(2), own[0].Padding);
+                Assert.Equal(new CornerRadius(14), own[1].CornerRadius);
+                Assert.Equal(new Thickness(4), touch.GetVisualDescendants().OfType<Border>()
+                    .Single(border => border.Classes.Contains("strata-touch-selection-bar")).Padding);
+
+                Assert.All(others, other => Assert.Equal((default, default, null), (other.CornerRadius, other.Padding, other.Background)));
+                Assert.True(double.IsNaN(close.Height));
+            }
+            finally
+            {
+                window.Close();
+            }
+
+            Border Part(string create) => Assert.IsType<Border>(typeof(StrataChatMessage)
+                .GetMethod(create, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(message, null));
         });
     }
 

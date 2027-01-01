@@ -2,10 +2,13 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:strata="using:StrataTheme">
 
-  <Style Selector="Popup">
-    <Setter Property="(strata:PopupAnimationHelper.EnableOverlayAnimation)" Value="True" />
-  </Style>
+  <Styles.Resources>
+    <ControlTheme x:Key="{x:Type Popup}" TargetType="Popup">
+      <Setter Property="(strata:PopupAnimationHelper.EnableOverlayAnimation)" Value="True" />
+    </ControlTheme>
+  </Styles.Resources>
 
+  <!-- App-wide: the two hosts a popup's content opens in keep the base theme underneath. -->
   <Style Selector="PopupRoot, OverlayPopupHost">
     <Setter Property="(strata:OverlayAnimationHelper.AnimateOpen)" Value="True" />
   </Style>

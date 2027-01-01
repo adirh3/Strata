@@ -319,11 +319,13 @@ public class StrataChatBubble : ContentControl
         if (_reactionChoices is null || _reactionChoices.Children.Count > 0 || !CanReact)
             return;
 
+        var theme = this.PieceTheme("StrataBubbleReaction");
         foreach (var emoji in ReactionChoices)
         {
             // Its own text block: the theme sizes every bare string as body text, too small for an emoji to read.
             var choice = new Button
             {
+                Theme = theme,
                 Tag = emoji,
                 Focusable = Classes.Contains(":keyboard-focus"),
                 Content = new TextBlock
@@ -334,7 +336,6 @@ public class StrataChatBubble : ContentControl
                     VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
                 },
             };
-            choice.Classes.Add("strata-bubble-reaction");
             AutomationProperties.SetName(choice, emoji);
             choice.Click += OnReactionChosen;
             _reactionChoices.Children.Add(choice);

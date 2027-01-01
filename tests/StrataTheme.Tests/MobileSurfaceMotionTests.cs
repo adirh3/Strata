@@ -51,6 +51,25 @@ public sealed class MobileSurfaceMotionTests(AvaloniaFixture fixture)
         });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SwitchBuildsTextOnlyForItsLabel(bool enabled) =>
+        fixture.Dispatch(() =>
+        {
+            var toggle = new ToggleSwitch { IsChecked = enabled, OnContent = "On", OffContent = "Off" };
+            var window = CreateWindow(toggle);
+            try
+            {
+                Assert.Empty(toggle.GetVisualDescendants().OfType<TextBlock>());
+
+                toggle.Content = "Label";
+                window.UpdateLayout();
+                Assert.Equal("Label", Assert.Single(toggle.GetVisualDescendants().OfType<TextBlock>()).Text);
+            }
+            finally { window.Close(); }
+        });
+
+    [Theory]
     [InlineData(FlowDirection.LeftToRight)]
     [InlineData(FlowDirection.RightToLeft)]
     public Task MobileComposerArrangesOneRowThenRevealsASeparateToolbar(FlowDirection direction) =>
@@ -310,10 +329,10 @@ public sealed class MobileSurfaceMotionTests(AvaloniaFixture fixture)
                 await Task.Delay(260);
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(0, drawer.Progress);
+                Assert.DoesNotContain(viewports, viewport => viewport.Width <= 0 || viewport.Height <= 0);
                 drawer.RaiseEvent(new EdgeDragEventArgs(EdgeDragGestureRecognizer.EdgeDragEvent, 8, 30));
                 Dispatcher.UIThread.RunJobs();
                 Assert.InRange(drawer.Progress, 0.01, 0.1);
-                Assert.DoesNotContain(viewports, viewport => viewport.Width <= 0 || viewport.Height <= 0);
                 Assert.Equal(rows, list.GetRealizedContainers().ToList());
             }
             finally { window.Close(); }

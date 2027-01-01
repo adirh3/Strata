@@ -8,7 +8,6 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using StrataTheme.Controls;
-using TextMateSharp.Grammars;
 using TextMateSharp.Registry;
 
 namespace StrataTheme.Tests;
@@ -134,10 +133,9 @@ public class StrataCodeBlockTests
     [InlineData("markdown")]
     public void ResolveGrammar_KnownLanguages_ReturnsGrammar(string language)
     {
-        var options = new RegistryOptions(ThemeName.DarkPlus);
-        var registry = new Registry(options);
+        var registry = new Registry(new CodeGrammars(isDark: true));
 
-        var grammar = StrataCodeBlock.ResolveGrammar(options, registry, language);
+        var grammar = StrataCodeBlock.ResolveGrammar(registry, language);
         Assert.NotNull(grammar);
     }
 
@@ -146,25 +144,23 @@ public class StrataCodeBlockTests
     [InlineData("made_up_lang")]
     public void ResolveGrammar_UnknownLanguage_ReturnsNull(string language)
     {
-        var options = new RegistryOptions(ThemeName.DarkPlus);
-        var registry = new Registry(options);
+        var registry = new Registry(new CodeGrammars(isDark: true));
 
-        var grammar = StrataCodeBlock.ResolveGrammar(options, registry, language);
+        var grammar = StrataCodeBlock.ResolveGrammar(registry, language);
         Assert.Null(grammar);
     }
 
     [Fact]
     public void ResolveGrammar_CachedOnSecondCall()
     {
-        var options = new RegistryOptions(ThemeName.DarkPlus);
-        var registry = new Registry(options);
+        var registry = new Registry(new CodeGrammars(isDark: true));
 
-        var first = StrataCodeBlock.ResolveGrammar(options, registry, "csharp");
-        var second = StrataCodeBlock.ResolveGrammar(options, registry, "csharp");
+        var first = StrataCodeBlock.ResolveGrammar(registry, "csharp");
+        var second = StrataCodeBlock.ResolveGrammar(registry, "csharp");
 
         Assert.NotNull(first);
         Assert.Same(first, second);
-        Assert.NotSame(first, StrataCodeBlock.ResolveGrammar(options, new Registry(options), "csharp"));
+        Assert.NotSame(first, StrataCodeBlock.ResolveGrammar(new Registry(new CodeGrammars(isDark: true)), "csharp"));
     }
 
     // ─── Presentation ───────────────────────────────────────────
@@ -250,6 +246,33 @@ public class StrataCodeBlockTests
                 Assert.Equal(block.Text, Presenter(block).Text);
             }
             finally { window.Close(); }
+        });
+
+    [Fact]
+    public Task CodeColoredBetweenTheUisOwnWork_LooksTheSame() =>
+        _fixture.Dispatch(async () =>
+        {
+            var code = string.Join('\n', Enumerable.Range(0, 300).Select(line =>
+                $"private string text{line} = \"line {line}\"; /* a comment\n\n    that goes on */ return {line};"));
+            var expected = Present(code, "csharp").PresentedSpans;
+            var block = new StrataCodeBlock { DeferHighlighting = true, Language = "csharp", Text = code };
+            var window = new Window { Width = 600, Height = 240, Content = block };
+            var shared = StrataCodeBlock.SharesProcessor;
+            StrataCodeBlock.SharesProcessor = true;
+            try
+            {
+                window.Show();
+                await WaitForColor(block);
+                Assert.Equal(expected.Select(Describe), block.PresentedSpans.Select(Describe));
+            }
+            finally
+            {
+                StrataCodeBlock.SharesProcessor = shared;
+                window.Close();
+            }
+
+            static object Describe(StrataCodeBlock.CodeSpan span) =>
+                (span.Start, span.Length, (span.Foreground as ISolidColorBrush)?.Color, span.Italic, span.Bold, span.Underline);
         });
 
     private static async Task WaitForColor(StrataCodeBlock block)
@@ -507,10 +530,9 @@ public class StrataCodeBlockTests
     [InlineData("diff")]
     public void ResolveGrammar_AliasedLanguages_FindsGrammar(string language)
     {
-        var options = new RegistryOptions(ThemeName.DarkPlus);
-        var registry = new Registry(options);
+        var registry = new Registry(new CodeGrammars(isDark: true));
 
-        var grammar = StrataCodeBlock.ResolveGrammar(options, registry, language);
+        var grammar = StrataCodeBlock.ResolveGrammar(registry, language);
 
         // If this fails, it means the language isn't available in TextMateSharp.Grammars
         // and the plain-text fallback will be used (which is now correct).
@@ -526,10 +548,9 @@ public class StrataCodeBlockTests
         // These languages have aliases in MapLanguageAlias but TextMateSharp.Grammars
         // does not bundle their grammars. The plain-text fallback
         // handles these correctly with proper line breaks.
-        var options = new RegistryOptions(ThemeName.DarkPlus);
-        var registry = new Registry(options);
+        var registry = new Registry(new CodeGrammars(isDark: true));
 
-        var grammar = StrataCodeBlock.ResolveGrammar(options, registry, language);
+        var grammar = StrataCodeBlock.ResolveGrammar(registry, language);
         Assert.Null(grammar);
     }
 

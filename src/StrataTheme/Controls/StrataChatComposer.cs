@@ -141,8 +141,8 @@ public class FileSelectedEventArgs : EventArgs
 /// PART_AddButton (Button), PART_AddPopup (Popup), PART_AddPanel (Border), PART_AddMenuList (StackPanel),
 /// PART_ModelPicker (StrataModelPicker),
 /// PART_ActionA (Button), PART_ActionB (Button), PART_ActionC (Button),
-/// PART_ChipsRow (Panel), PART_InlineChatChips (WrapPanel), PART_AgentChip (Border),
-/// PART_AgentRemoveButton (Button), PART_ProjectChip (Border),
+/// PART_ChipsRow (Panel), PART_InlineChatChips (WrapPanel), PART_AgentChip (ComposerChip),
+/// PART_AgentRemoveButton (Button), PART_ProjectChip (ComposerChip),
 /// PART_ProjectRemoveButton (Button), PART_FocusLine (Border), PART_FocusSweep (Border), PART_AutoCompletePopup (Popup),
 /// PART_AutoCompletePanel (StackPanel), PART_McpPanel (Panel) hosting PART_ConnectorPicker (StrataConnectorPicker),
 /// PART_SkillPicker, PART_ChatPicker and PART_AgentPicker (StrataComposerPicker),
@@ -3992,29 +3992,24 @@ public partial class StrataChatComposer : TemplatedControl
             ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
             ColumnSpacing = 6
         };
-        var surface = new Border { IsHitTestVisible = false };
-        surface.Classes.Add("composer-chip-surface");
         // The button's place, which on the desktop opens only while the chip is pointed at or focused.
         var removeSlot = new Panel { Children = { removeBtn } };
         removeSlot.Classes.Add("chip-remove-slot");
-        Grid.SetColumnSpan(surface, 3);
         Grid.SetColumn(nameText, 1);
         Grid.SetColumn(removeSlot, 2);
-        panel.Children.Add(surface);
         panel.Children.Add(tile);
         panel.Children.Add(nameText);
         panel.Children.Add(removeSlot);
 
-        var border = new Border { Child = panel };
-        border.Classes.Add("composer-chip");
-        border.Classes.Add(cssClass);
+        var visual = new ComposerChip { Child = panel };
+        visual.Classes.Add(cssClass);
         if (hasError)
         {
-            border.Classes.Add("chip-error-state");
+            visual.Classes.Add("chip-error-state");
             if (!string.IsNullOrWhiteSpace(errorMessage))
-                ToolTip.SetTip(border, errorMessage);
+                ToolTip.SetTip(visual, errorMessage);
         }
-        return border;
+        return visual;
     }
 
     private void EnsureSelectedValues()

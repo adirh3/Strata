@@ -118,13 +118,16 @@
           </ControlTemplate>
         </Setter>
         <Style Selector="^:pointerover /template/ Border#PART_Surface">
-          <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+          <Setter Property="Background" Value="{DynamicResource Brush.ControlHover}" />
+          <Setter Property="BoxShadow" Value="0 2 6 0 #0E000000, 0 1 2 0 #06000000" />
         </Style>
         <Style Selector="^:pressed /template/ Border#PART_Surface">
-          <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+          <Setter Property="Background" Value="{DynamicResource Brush.ControlPressed}" />
+          <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
         </Style>
         <Style Selector="^:checked /template/ Border#PART_Surface">
           <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
         </Style>
         <Style Selector="^:checked:pointerover /template/ Border#PART_Surface">
           <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
@@ -183,28 +186,41 @@
         </Setter>
       </ControlTheme>
 
+      <!-- The collapsed button, with a subtle button's surface. -->
+      <ControlTheme x:Key="ModelPickerButtonTheme" TargetType="Button" BasedOn="{StaticResource StrataPlainButton}">
+        <Setter Property="Background" Value="{DynamicResource Brush.SubtleDefault}" />
+        <Setter Property="Border.BoxShadow" Value="0 1 2 0 #0A000000" />
+
+        <Style Selector="^:pressed">
+          <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+          <Setter Property="Border.BoxShadow" Value="0 0 0 0 #00000000" />
+        </Style>
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{DynamicResource Brush.ControlHover}" />
+          <Setter Property="Border.BoxShadow" Value="0 0 0 0 #00000000" />
+        </Style>
+      </ControlTheme>
+
       <ControlTheme x:Key="{x:Type controls:StrataModelPicker}" TargetType="controls:StrataModelPicker">
         <Setter Property="Width" Value="160" />
         <Setter Property="Template">
           <ControlTemplate>
             <Panel Name="PART_ModelPickerWrap">
               <Button Name="PART_ModelPickerButton"
-                      Classes="subtle"
+                      Theme="{StaticResource ModelPickerButtonTheme}"
                       HorizontalAlignment="Stretch"
                       Height="28"
-                      MinHeight="0"
                       Padding="7,4,6,4"
                       CornerRadius="14"
-                      Background="{DynamicResource Brush.Surface2}"
-                      BorderThickness="0"
                       HorizontalContentAlignment="Stretch"
-                      VerticalAlignment="Center"
-                      Cursor="Hand">
-                <Button.Transitions>
-                  <Transitions>
-                    <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.1" />
-                  </Transitions>
-                </Button.Transitions>
+                      VerticalAlignment="Center">
+                <Button.Styles>
+                  <!-- The model's name comes from a template of the host's. -->
+                  <Style Selector="TextBlock">
+                    <Setter Property="FontSize" Value="12" />
+                    <Setter Property="FontWeight" Value="Medium" />
+                  </Style>
+                </Button.Styles>
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
                   <Viewbox Name="PART_ModelPickerSpark" Width="12" Height="12" VerticalAlignment="Center">
                     <Path Fill="{DynamicResource Brush.AccentDefault}"
@@ -590,18 +606,24 @@
           <Setter Property="Fill" Value="{DynamicResource Brush.AccentDefault}" />
         </Style>
 
-        <!-- Quiet: plain text and a line chevron, for a toolbar where it sits beside the send button. -->
+        <!-- Quiet: plain text and a line chevron, for a toolbar where it sits beside the send button. It lights up as
+             the composer's tools do. -->
         <Style Selector="^.quiet /template/ Button#PART_ModelPickerButton">
-          <Setter Property="Background" Value="Transparent" />
           <Setter Property="Height" Value="32" />
           <Setter Property="Padding" Value="10,0,8,0" />
           <Setter Property="CornerRadius" Value="16" />
           <Setter Property="FontSize" Value="13" />
           <Setter Property="FontWeight" Value="Medium" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+          <Setter Property="Border.BoxShadow" Value="0 0 0 0 #00000000" />
+        </Style>
+        <Style Selector="^.quiet /template/ Button#PART_ModelPickerButton:pointerover">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+          <Setter Property="Background" Value="{DynamicResource Brush.ComposerToolCatch}" />
         </Style>
         <Style Selector="^.quiet:model-picker-open /template/ Button#PART_ModelPickerButton">
           <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+          <Setter Property="Background" Value="{DynamicResource Brush.ComposerToolCatchPressed}" />
         </Style>
         <Style Selector="^.quiet /template/ Viewbox#PART_ModelPickerSpark">
           <Setter Property="IsVisible" Value="False" />
@@ -621,29 +643,4 @@
       </ControlTheme>
     </ResourceDictionary>
   </Styles.Resources>
-
-  <!-- App-wide styles are limited to the collapsed button; list, scroll and footer styles live
-       on their own containers in the template above. -->
-  <Style Selector="controls|StrataModelPicker /template/ Button#PART_ModelPickerButton:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ControlHover}" />
-  </Style>
-
-  <Style Selector="controls|StrataModelPicker /template/ Button#PART_ModelPickerButton TextBlock">
-    <Setter Property="FontSize" Value="12" />
-    <Setter Property="FontWeight" Value="Medium" />
-  </Style>
-
-  <!-- Quiet picker: the composer toolbar's tool states (outside the theme to reach the button's surface). -->
-  <Style Selector="controls|StrataModelPicker.quiet /template/ Button#PART_ModelPickerButton:pointerover">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-  </Style>
-  <Style Selector="controls|StrataModelPicker.quiet /template/ Button#PART_ModelPickerButton /template/ Border#PART_Surface">
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-  </Style>
-  <Style Selector="controls|StrataModelPicker.quiet /template/ Button#PART_ModelPickerButton:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerToolCatch}" />
-  </Style>
-  <Style Selector="controls|StrataModelPicker.quiet:model-picker-open /template/ Button#PART_ModelPickerButton /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerToolCatchPressed}" />
-  </Style>
 </Styles>

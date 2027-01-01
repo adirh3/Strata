@@ -197,7 +197,7 @@ public sealed class StrataMermaidTests(AvaloniaFixture fixture)
             var ring = chosen.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_SegmentFocus");
             var ringColor = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(ring.BorderBrush).Color;
             Assert.NotEqual(0, ringColor.A);
-            var capsule = Find<Border>(chosen, "PART_Capsule");
+            var capsule = Find<Border>(diagram, "PART_DiagramCapsule");
             Assert.NotEqual(Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(capsule.Background).Color, ringColor);
         }
         finally { window.Close(); }
@@ -213,7 +213,7 @@ public sealed class StrataMermaidTests(AvaloniaFixture fixture)
             var glass = diagram.GetVisualDescendants().OfType<Border>().Where(border => border.Classes.Contains("mermaid-glass")).ToList();
             Assert.Equal(3, glass.Count);
             Assert.All(glass, pane => Assert.Equal(0, pane.Opacity));
-            Assert.Equal(0, Find<Border>(Find<Button>(diagram, "PART_DiagramView"), "PART_Capsule").Opacity);
+            Assert.Equal(0, Find<Border>(diagram, "PART_DiagramCapsule").Opacity);
             // The zoom readout wears its button's quiet ink rather than the theme's bright text.
             var zoom = Find<Button>(diagram, "PART_ActualSize");
             Assert.Equal(

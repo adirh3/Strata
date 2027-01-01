@@ -14,7 +14,7 @@
         <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.ControlElevationBorder}" />
-        <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Thin}" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Button}" />
         <Setter Property="CornerRadius" Value="{DynamicResource Radius.Base}" />
         <Setter Property="Padding" Value="{DynamicResource Padding.Control}" />
         <Setter Property="MinHeight" Value="{DynamicResource Size.ControlHeightM}" />
@@ -85,6 +85,193 @@
         <Style Selector="^:focus-visible /template/ Border#PART_FocusRing">
           <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentGradient}" />
         </Style>
+
+        <!-- Hover and pressed -->
+        <Style Selector="^:pointerover /template/ Border#PART_Surface">
+          <Setter Property="Background" Value="{DynamicResource Brush.ControlHover}" />
+          <Setter Property="BoxShadow" Value="0 2 6 0 #0E000000, 0 1 2 0 #06000000" />
+        </Style>
+        <Style Selector="^:pointerover /template/ Border#PART_Aurora">
+          <Setter Property="Opacity" Value="0.22" />
+        </Style>
+        <Style Selector="^:pressed /template/ Border#PART_Surface">
+          <Setter Property="Background" Value="{DynamicResource Brush.ControlPressed}" />
+          <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+          <Setter Property="RenderTransform" Value="scale(0.98)" />
+        </Style>
+        <Style Selector="^:pressed /template/ Border#PART_Aurora">
+          <Setter Property="Opacity" Value="0" />
+        </Style>
+
+        <!-- Accent variant -->
+        <Style Selector="^.accent">
+          <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+          <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="^.accent:pointerover /template/ Border#PART_Surface">
+          <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientHover}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+          <Setter Property="BoxShadow" Value="0 3 10 0 #1A4F46E5, 0 0 0 1 #1C4F46E5" />
+        </Style>
+        <Style Selector="^.accent:pointerover /template/ Border#PART_Aurora">
+          <Setter Property="Opacity" Value="0.75" />
+          <Setter Property="RenderTransform" Value="translateX(0)" />
+          <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="0.55" />
+          <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.85" />
+          <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.8" />
+          <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+        </Style>
+        <Style Selector="^.accent:pressed /template/ Border#PART_Surface">
+          <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientPressed}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+          <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+          <Setter Property="RenderTransform" Value="scale(0.98)" />
+        </Style>
+        <Style Selector="^.accent:pressed /template/ Border#PART_Aurora">
+          <Setter Property="Opacity" Value="0.35" />
+        </Style>
+
+        <!-- Subtle variant -->
+        <Style Selector="^.subtle">
+          <Setter Property="Background" Value="{DynamicResource Brush.SubtleDefault}" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <Style Selector="^.subtle:pointerover /template/ Border#PART_Surface">
+          <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+          <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+        </Style>
+        <Style Selector="^.subtle:pointerover /template/ Border#PART_Aurora">
+          <Setter Property="Opacity" Value="0" />
+        </Style>
+        <Style Selector="^.subtle:pressed /template/ Border#PART_Surface">
+          <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+          <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+          <Setter Property="RenderTransform" Value="scale(0.98)" />
+        </Style>
+        <Style Selector="^.subtle:pressed /template/ Border#PART_Aurora">
+          <Setter Property="Opacity" Value="0" />
+        </Style>
+
+        <!-- Danger variant -->
+        <Style Selector="^.danger">
+          <Setter Property="Background" Value="{DynamicResource Brush.DangerDefault}" />
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnDanger}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.DangerDefault}" />
+        </Style>
+        <Style Selector="^.danger:pointerover /template/ Border#PART_Surface">
+          <Setter Property="Background" Value="{DynamicResource Brush.DangerHover}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.DangerHover}" />
+          <Setter Property="BoxShadow" Value="0 2 8 0 #18BA1A1A" />
+        </Style>
+        <Style Selector="^.danger:pressed /template/ Border#PART_Surface">
+          <Setter Property="Background" Value="{DynamicResource Brush.DangerPressed}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.DangerPressed}" />
+          <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+          <Setter Property="RenderTransform" Value="scale(0.98)" />
+        </Style>
+      </ControlTheme>
+
+      <!-- Half the parts, for a button whose class never shows the hover line. Such a class sets this in its main
+           rule: `<Setter Property="Template" Value="{StaticResource StrataFlatButton}" />`. The ring surrounds the
+           surface, so it has no brush until it shows: a transparent one would be tapped. Buttons that move the ring
+           or paint behind the surface need the template above. -->
+      <ControlTemplate x:Key="StrataFlatButton" TargetType="Button">
+        <Border Name="PART_FocusRing"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                BorderThickness="{DynamicResource Stroke.FocusRing}"
+                Margin="-2">
+          <Border Name="PART_Surface"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  BoxShadow="0 1 2 0 #0A000000"
+                  RenderTransformOrigin="0.5,0.5"
+                  ClipToBounds="True">
+            <Border.Transitions>
+              <Transitions>
+                <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
+                <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.2" />
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="CubicEaseOut" />
+              </Transitions>
+            </Border.Transitions>
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Foreground="{TemplateBinding Foreground}"
+                              TextElement.Foreground="{TemplateBinding Foreground}"
+                              Padding="{TemplateBinding Padding}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+        </Border>
+      </ControlTemplate>
+
+      <!-- A button without a look of its own, for one inside another control. It paints the background, border and shadow
+           it is given, in a ring for the keyboard, and sinks a little when pressed. The rest, and whatever depends on the
+           control around it, that control sets on the button from its own theme:
+           `<Style Selector="^:open /template/ Button#PART_Toggle">`. -->
+      <ControlTheme x:Key="StrataPlainButton" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Family}" />
+        <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Panel Name="PART_Target">
+              <!-- No brush until it shows: a transparent ring would be tapped. -->
+              <Border Name="PART_FocusRing"
+                      CornerRadius="{TemplateBinding CornerRadius}"
+                      BorderThickness="{DynamicResource Stroke.FocusRing}">
+                <Border Name="PART_Surface"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        BoxShadow="{TemplateBinding (Border.BoxShadow)}"
+                        CornerRadius="{TemplateBinding CornerRadius}"
+                        ClipToBounds="True">
+                  <ContentPresenter Name="PART_ContentPresenter"
+                                    Content="{TemplateBinding Content}"
+                                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                                    Foreground="{TemplateBinding Foreground}"
+                                    TextElement.Foreground="{TemplateBinding Foreground}"
+                                    Padding="{TemplateBinding Padding}"
+                                    HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                    VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                </Border>
+              </Border>
+            </Panel>
+          </ControlTemplate>
+        </Setter>
+
+        <Style Selector="^ /template/ Border#PART_FocusRing">
+          <Setter Property="Margin" Value="-2" />
+        </Style>
+        <Style Selector="^ /template/ Border#PART_Surface">
+          <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+          <Setter Property="Transitions">
+            <Transitions>
+              <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
+              <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.2" />
+              <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="CubicEaseOut" />
+            </Transitions>
+          </Setter>
+        </Style>
+        <Style Selector="^:pressed /template/ Border#PART_Surface">
+          <Setter Property="RenderTransform" Value="scale(0.98)" />
+        </Style>
+        <Style Selector="^:focus-visible /template/ Border#PART_FocusRing">
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentGradient}" />
+        </Style>
+        <Style Selector="^:disabled">
+          <Setter Property="Opacity" Value="0.5" />
+        </Style>
       </ControlTheme>
 
       <!-- Opt-in glass: capture the backdrop before painting the tint, rim or shadow. The frost
@@ -154,96 +341,13 @@
     </ResourceDictionary>
   </Styles.Resources>
 
-  <!-- ── Default hover/pressed (outside ControlTheme so all styles share one priority level) ── -->
-  <Style Selector="Button:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ControlHover}" />
-    <Setter Property="BoxShadow" Value="0 2 6 0 #0E000000, 0 1 2 0 #06000000" />
-  </Style>
-  <Style Selector="Button:pointerover /template/ Border#PART_Aurora">
-    <Setter Property="Opacity" Value="0.22" />
-  </Style>
-  <Style Selector="Button:pressed /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ControlPressed}" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    <Setter Property="RenderTransform" Value="scale(0.98)" />
-  </Style>
-  <Style Selector="Button:pressed /template/ Border#PART_Aurora">
-    <Setter Property="Opacity" Value="0" />
-  </Style>
-
-  <!-- Accent variant -->
-  <Style Selector="Button.accent">
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="FontWeight" Value="SemiBold" />
-  </Style>
+  <!-- Text color, the only thing about a button that is app-wide. TextBlock.axaml gives every text its color, and a
+       theme can't reach the text inside its content to change it. -->
   <Style Selector="Button.accent TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
   </Style>
-  <Style Selector="Button.accent:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientHover}" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BoxShadow" Value="0 3 10 0 #1A4F46E5, 0 0 0 1 #1C4F46E5" />
-  </Style>
-  <Style Selector="Button.accent:pointerover /template/ Border#PART_Aurora">
-    <Setter Property="Opacity" Value="0.75" />
-    <Setter Property="RenderTransform" Value="translateX(0)" />
-    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="0.55" />
-    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.85" />
-    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.8" />
-    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-  </Style>
-  <Style Selector="Button.accent:pressed /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradientPressed}" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    <Setter Property="RenderTransform" Value="scale(0.98)" />
-  </Style>
-  <Style Selector="Button.accent:pressed /template/ Border#PART_Aurora">
-    <Setter Property="Opacity" Value="0.35" />
-  </Style>
-
-  <!-- Subtle variant -->
-  <Style Selector="Button.subtle">
-    <Setter Property="Background" Value="{DynamicResource Brush.SubtleDefault}" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-  </Style>
-  <Style Selector="Button.subtle:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-  </Style>
-  <Style Selector="Button.subtle:pointerover /template/ Border#PART_Aurora">
-    <Setter Property="Opacity" Value="0" />
-  </Style>
-  <Style Selector="Button.subtle:pressed /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    <Setter Property="RenderTransform" Value="scale(0.98)" />
-  </Style>
-  <Style Selector="Button.subtle:pressed /template/ Border#PART_Aurora">
-    <Setter Property="Opacity" Value="0" />
-  </Style>
-
-  <!-- Danger variant -->
-  <Style Selector="Button.danger">
-    <Setter Property="Background" Value="{DynamicResource Brush.DangerDefault}" />
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnDanger}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.DangerDefault}" />
-  </Style>
   <Style Selector="Button.danger TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnDanger}" />
-  </Style>
-  <Style Selector="Button.danger:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.DangerHover}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.DangerHover}" />
-    <Setter Property="BoxShadow" Value="0 2 8 0 #18BA1A1A" />
-  </Style>
-  <Style Selector="Button.danger:pressed /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.DangerPressed}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.DangerPressed}" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    <Setter Property="RenderTransform" Value="scale(0.98)" />
   </Style>
 
 </Styles>

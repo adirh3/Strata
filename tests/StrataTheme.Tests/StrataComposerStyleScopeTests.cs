@@ -154,7 +154,7 @@ public sealed class StrataComposerStyleScopeTests(AvaloniaFixture fixture)
     [InlineData(true)]
     public Task ComposerHelpersDoNotAttachToUnrelatedControls(bool dark) => fixture.Dispatch(() =>
     {
-        var unrelated = new Border { Classes = { "add-menu-key", "autocomplete-item" } };
+        var unrelated = new Border { Classes = { "add-menu-key", "autocomplete-item", "composer-chip" } };
         var label = new TextBlock { Classes = { "autocomplete-header" }, Text = "Outside" };
         unrelated.Child = label;
         var composer = new StrataChatComposer { ProjectName = "Project" };

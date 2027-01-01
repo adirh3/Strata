@@ -32,7 +32,9 @@
     </ResourceDictionary>
   </Styles.Resources>
 
-  <!-- Control styles (ControlTheme-only files merged as ResourceInclude) -->
+  <!-- Base controls. A control's look, its states and its parts are in its ControlTheme. A <Style> directly in one of
+       these files is tried on every control an app creates, so only text, windows and popup hosts have any;
+       AppWideStyleTests lists them all. -->
   <StyleInclude Source="avares://StrataTheme/Controls/PopupRoot.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/TextBox.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/NumericUpDown.axaml" />
@@ -47,16 +49,12 @@
   <StyleInclude Source="avares://StrataTheme/Controls/Expander.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/ToggleButton.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/ToggleSwitch.axaml" />
-
-  <!-- Mixed files (ControlTheme + Style selectors) -->
+  <StyleInclude Source="avares://StrataTheme/Controls/PathIcon.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/Button.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/Menu.axaml" />
-
-  <!-- Style-only files -->
   <StyleInclude Source="avares://StrataTheme/Controls/Window.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/TextBlock.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/ScrollBar.axaml" />
-  <StyleInclude Source="avares://StrataTheme/Controls/DataGrid.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/Separator.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/Markdown.axaml" />
 
@@ -81,7 +79,6 @@
   <StyleInclude Source="avares://StrataTheme/Controls/StrataAiSkill.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataAiAgent.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataChatMessage.axaml" />
-  <StyleInclude Source="avares://StrataTheme/Controls/StrataTextSelection.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataTypingIndicator.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataChatBubble.axaml" />
   <StyleInclude Source="avares://StrataTheme/Controls/StrataComposerPicker.axaml" />

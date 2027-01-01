@@ -1,12 +1,41 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:StrataTheme.Controls">
 
-  <Style Selector="TextBlock">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    <Setter Property="FontFamily" Value="{DynamicResource Font.Family}" />
-    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
-  </Style>
+  <Styles.Resources>
+    <ResourceDictionary>
+      <!-- A text's color, font and size. An app's text roles (a title, a caption) are ControlThemes with a key,
+           based on this one: a role then costs only the texts that wear it. -->
+      <ControlTheme x:Key="{x:Type TextBlock}" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+        <Setter Property="FontFamily" Value="{DynamicResource Font.Family}" />
+        <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
+      </ControlTheme>
 
+      <!-- Text without a look of its own, such as the label inside a button: its color, font and size are those of what
+           it is in, so they follow the button's states. -->
+      <ControlTheme x:Key="StrataPlainText" TargetType="TextBlock" />
+
+      <!-- Text to select. Its copy menu is the base theme's. -->
+      <ControlTheme x:Key="{x:Type SelectableTextBlock}" TargetType="SelectableTextBlock">
+        <Setter Property="SelectionBrush" Value="{DynamicResource Brush.SelectionBackground}" />
+        <Setter Property="SelectionForegroundBrush" Value="{DynamicResource Brush.SelectionText}" />
+
+        <Style Selector="^[IsEnabled=True]">
+          <Setter Property="Cursor" Value="IBeam" />
+          <Setter Property="ContextFlyout" Value="{DynamicResource SelectableTextBlockContextFlyout}" />
+        </Style>
+        <!-- On the user's bubble, a selection that shows against its fill. -->
+        <Style Selector="^[(controls|StrataChatMessage.IsWithinUserBubble)=True]">
+          <Setter Property="SelectionBrush" Value="{DynamicResource Brush.ChatUserBubbleSelection}" />
+          <Setter Property="SelectionForegroundBrush" Value="{DynamicResource Brush.ChatUserBubbleText}" />
+        </Style>
+      </ControlTheme>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <!-- Only the styles Strata's own controls and hosts share: a rule for a class on TextBlock attaches to every text
+       on screen. -->
   <Style Selector="TextBlock.caption">
     <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
@@ -14,55 +43,9 @@
     <Setter Property="LetterSpacing" Value="0.2" />
   </Style>
 
-  <Style Selector="TextBlock.body">
-    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
-    <Setter Property="LineHeight" Value="20" />
-  </Style>
-
   <Style Selector="TextBlock.body-strong">
     <Setter Property="FontSize" Value="{DynamicResource Font.SizeBodyStrong}" />
     <Setter Property="FontWeight" Value="SemiBold" />
-  </Style>
-
-  <Style Selector="TextBlock.subtitle">
-    <Setter Property="FontSize" Value="{DynamicResource Font.SizeSubtitle}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="LineHeight" Value="22" />
-  </Style>
-
-  <Style Selector="TextBlock.title">
-    <Setter Property="FontSize" Value="{DynamicResource Font.SizeTitle}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="LineHeight" Value="26" />
-  </Style>
-
-  <Style Selector="TextBlock.headline">
-    <Setter Property="FontSize" Value="{DynamicResource Font.SizeHeadline}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="LineHeight" Value="32" />
-  </Style>
-
-  <Style Selector="TextBlock.display">
-    <Setter Property="FontSize" Value="{DynamicResource Font.SizeDisplay}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="LineHeight" Value="40" />
-  </Style>
-
-  <Style Selector="TextBlock.secondary">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-  </Style>
-
-  <Style Selector="TextBlock.tertiary">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-  </Style>
-
-  <Style Selector="TextBlock.mono">
-    <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
-  </Style>
-
-  <Style Selector="SelectableTextBlock">
-    <Setter Property="SelectionBrush" Value="{DynamicResource Brush.SelectionBackground}" />
-    <Setter Property="SelectionForegroundBrush" Value="{DynamicResource Brush.SelectionText}" />
   </Style>
 
   <Style Selector="Label">

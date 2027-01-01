@@ -210,8 +210,8 @@ public sealed class StrataMarkdownTouchTableTests(AvaloniaFixture fixture)
                     [!ContentPresenter.ContentProperty] = new Binding(nameof(Window.Content)) { Source = owner },
                 }.RegisterInNameScope(scope),
             }),
-            Content = new ScrollViewer { Content = markdown },
         };
+        // A control looks for its theme as it joins the window, so Strata has to be there first.
         window.Styles.Add(new StyleInclude(new Uri("avares://StrataTheme.Tests/"))
         {
             Source = new Uri("avares://StrataTheme/StrataTheme.axaml"),
@@ -225,6 +225,7 @@ public sealed class StrataMarkdownTouchTableTests(AvaloniaFixture fixture)
                     new ScrollContentPresenter { Name = "PART_ContentPresenter" }.RegisterInNameScope(scope))),
             },
         });
+        window.Content = new ScrollViewer { Content = markdown };
         window.Show();
         Pump(window);
         return (window, markdown);

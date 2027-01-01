@@ -26,14 +26,15 @@
 
               <!-- Add button -->
               <Button Name="PART_AddButton"
+                      Theme="{StaticResource StrataPlainButton}"
                       IsVisible="{TemplateBinding ShowAddButton}"
                       HorizontalAlignment="Left"
+                      MinHeight="{DynamicResource Size.ControlHeightM}"
                       Padding="12,6"
                       Background="{DynamicResource Brush.Surface1}"
                       BorderBrush="{DynamicResource Brush.BorderSubtle}"
                       BorderThickness="1"
-                      CornerRadius="6"
-                      Cursor="Hand">
+                      CornerRadius="6">
                 <Button.Transitions>
                   <Transitions>
                     <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.14" />
@@ -57,22 +58,21 @@
           </ControlTemplate>
         </Setter>
 
-        <!-- Add button hover -->
+        <!-- Add button: raised a little at rest, in the accent under the pointer -->
+        <Style Selector="^ /template/ Button#PART_AddButton">
+          <Setter Property="Border.BoxShadow" Value="0 1 2 0 #0A000000" />
+        </Style>
+        <Style Selector="^ /template/ Button#PART_AddButton:pressed">
+          <Setter Property="Background" Value="{DynamicResource Brush.ControlPressed}" />
+          <Setter Property="Border.BoxShadow" Value="0 0 0 0 #00000000" />
+        </Style>
         <Style Selector="^ /template/ Button#PART_AddButton:pointerover">
           <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
           <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+          <Setter Property="Border.BoxShadow" Value="0 0 0 0 #00000000" />
         </Style>
       </ControlTheme>
     </ResourceDictionary>
   </Styles.Resources>
 
-  <!-- Hover targeting PART_Surface (must be outside ControlTheme to use double /template/) -->
-  <Style Selector="controls|StrataAttachmentList /template/ Button#PART_AddButton:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-  </Style>
-  <Style Selector="controls|StrataAttachmentList /template/ Button#PART_AddButton:pointerover /template/ Border#PART_Aurora">
-    <Setter Property="Opacity" Value="0" />
-  </Style>
 </Styles>

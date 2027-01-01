@@ -21,12 +21,13 @@ public partial class StrataMarkdown
         if (_tableViewer is not null)
             return;
 
-        var view = new MarkdownTableView(UiLabels, TablePresentation.FullScreen)
+        var view = new MarkdownTableView(this, TablePresentation.FullScreen)
         {
             Margin = new Thickness(12, 12, 12, 8),
         };
         view.Update(this, table.Headers, table.Rows);
         var root = new Grid { Name = "MarkdownTableViewer", FlowDirection = FlowDirection, Children = { view } };
+        root.Themed(TextElement.ForegroundProperty, "Brush.TextPrimary");
         // A finger dragging across the cells scrolls the table here as it does in the message.
         StrataTextSelection.SetIsTouchSelectionEnabled(root, StrataTextSelection.GetIsTouchSelectionEnabled(this));
 

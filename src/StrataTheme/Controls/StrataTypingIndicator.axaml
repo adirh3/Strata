@@ -59,6 +59,27 @@
         <Style Selector="^:not(:active)">
           <Setter Property="Opacity" Value="0.5" />
         </Style>
+
+        <!-- In a chat of bubbles it is a bubble of its own: three dots, no label. -->
+        <Style Selector="^.bubble">
+          <Setter Property="Margin" Value="0,6,0,0" />
+        </Style>
+        <Style Selector="^.bubble /template/ Border#PART_Surface">
+          <Setter Property="CornerRadius" Value="5,18,18,18" />
+          <Setter Property="Padding" Value="14,12,14,12" />
+        </Style>
+        <Style Selector="^.bubble /template/ TextBlock">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^.bubble /template/ Grid">
+          <Setter Property="ColumnSpacing" Value="0" />
+        </Style>
+        <Style Selector="^.bubble /template/ Border#PART_Dot1, ^.bubble /template/ Border#PART_Dot2, ^.bubble /template/ Border#PART_Dot3">
+          <Setter Property="Width" Value="7" />
+          <Setter Property="Height" Value="7" />
+          <Setter Property="CornerRadius" Value="3.5" />
+          <Setter Property="Background" Value="{DynamicResource Brush.TextSecondary}" />
+        </Style>
       </ControlTheme>
     </ResourceDictionary>
   </Styles.Resources>

@@ -54,24 +54,26 @@ public class StrataCodeBlock : Control
         private Palette? _light;
 
         internal Palette ForTheme(bool dark) => dark
-            ? _dark ??= new Palette(ThemeName.DarkPlus)
-            : _light ??= new Palette(ThemeName.LightPlus);
+            ? _dark ??= new Palette(isDark: true)
+            : _light ??= new Palette(isDark: false);
     }
 
     private sealed class Palette
     {
-        internal RegistryOptions Options { get; }
         internal Registry Registry { get; }
         internal Dictionary<int, IBrush> Brushes { get; } = new();
 
-        internal Palette(ThemeName name)
-        {
-            Options = new RegistryOptions(name);
-            Registry = new Registry(Options);
-        }
+        internal Palette(bool isDark) => Registry = new Registry(new CodeGrammars(isDark));
     }
 
     private static readonly TimeSpan s_tokenizeTimeout = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// Whether the worker's time is taken from the UI, as on a web page without threads. Taps, typing and frames then
+    /// get their turn between short steps of the highlighting.
+    /// </summary>
+    internal static bool SharesProcessor { get; set; } = Environment.ProcessorCount == 1;
+    private static readonly TimeSpan s_sharedStep = TimeSpan.FromMilliseconds(8);
 
     // ── Visual child ─────────────────────────────────────────────────────────
     private readonly CodeTextBlock _presenter;
@@ -212,7 +214,7 @@ public class StrataCodeBlock : Control
         var code = NormalizeLineEndings(text);
         if (!DeferHighlighting)
         {
-            _presenter.SetCode(code, TryHighlight(code, language, isDark, deferred: false, CancellationToken.None));
+            _presenter.SetCode(code, TryHighlight(code, language, isDark));
             return;
         }
 
@@ -239,7 +241,7 @@ public class StrataCodeBlock : Control
             List<CodeSpan>? spans;
             try
             {
-                spans = await Task.Run(() => TryHighlight(code, language, isDark, deferred: true, token), token)
+                spans = await Task.Run(() => TryHighlightAsync(code, language, isDark, token), token)
                     .ConfigureAwait(false);
             }
             finally { HighlightGate.Release(); }
@@ -256,19 +258,47 @@ public class StrataCodeBlock : Control
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
-    private static List<CodeSpan>? TryHighlight(string code, string? language, bool isDark,
-        bool deferred, CancellationToken token)
+    private static List<CodeSpan>? TryHighlight(string code, string? language, bool isDark)
     {
         if (string.IsNullOrWhiteSpace(language)) return null;
         try
         {
-            return Highlight(code, language, isDark, deferred, token);
+            var highlighting = new Highlighting(code, language, isDark, HighlightingState.Immediate);
+            while (highlighting.Step()) { }
+            return highlighting.Spans;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            return PlainText(error);
+        }
+    }
+
+    private static async Task<List<CodeSpan>?> TryHighlightAsync(string code, string language, bool isDark,
+        CancellationToken token)
+    {
+        try
+        {
+            var highlighting = new Highlighting(code, language, isDark, HighlightingState.Worker);
+            var turn = Stopwatch.StartNew();
+            while (highlighting.Step())
+            {
+                token.ThrowIfCancellationRequested();
+                if (!SharesProcessor || turn.Elapsed < s_sharedStep) continue;
+                await Task.Delay(1, token).ConfigureAwait(false);
+                turn.Restart();
+            }
+            return highlighting.Spans;
         }
         catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
         {
-            Trace.TraceWarning($"[StrataCodeBlock] Syntax highlighting failed; rendering plain text: {error}");
-            return null;
+            return PlainText(error);
         }
+    }
+
+    private static List<CodeSpan>? PlainText(Exception error)
+    {
+        Trace.TraceWarning($"[StrataCodeBlock] Syntax highlighting failed; rendering plain text: {error}");
+        return null;
     }
 
     /// <summary>The code as presented: line breaks are '\n' only, as the highlighter tokenizes it.</summary>
@@ -294,54 +324,67 @@ public class StrataCodeBlock : Control
     }
 
     /// <summary>
-    /// Tokenizes <paramref name="code"/> and returns its styled ranges, merging neighbours that share
-    /// a style. Returns null when the language has no grammar, so the code renders as plain text.
+    /// Tokenizes code a step at a time, so whoever runs it can give others a turn in between, and collects its
+    /// styled ranges, merging neighbours that share a style.
     /// </summary>
-    // JIT dependency resolution must happen inside the caller's exception guard.
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static List<CodeSpan>? Highlight(string code, string language, bool isDark,
-        bool deferred, CancellationToken cancellation)
+    /// <remarks>
+    /// This can't be an iterator. A <c>yield return</c> at the top of a loop, in a method that also has a try region or a
+    /// <c>foreach</c>, is compiled wrongly for WebAssembly, and the next garbage collection in it hangs the page.
+    /// </remarks>
+    private sealed class Highlighting(string code, string language, bool isDark, HighlightingState state)
     {
-        var palette = (deferred ? HighlightingState.Worker : HighlightingState.Immediate).ForTheme(isDark);
-        var grammar = ResolveGrammar(palette.Options, palette.Registry, language);
-        if (grammar is null)
-            return null;
+        private Palette? _palette;
+        private IGrammar? _grammar;
+        private IStateStack? _ruleStack;
+        private int _lineStart;
 
-        var theme = palette.Registry.GetTheme();
-        var brushMap = palette.Brushes;
-        var spans = new List<CodeSpan>();
+        /// <summary>The styled ranges so far. A language without a grammar has none, so its code renders as plain text.</summary>
+        internal List<CodeSpan> Spans { get; } = [];
 
-        IStateStack? ruleStack = null;
-        int lineStart = 0;
-
-        while (lineStart <= code.Length)
+        /// <summary>Reads the theme, then the grammar, then tokenizes a line each time. False once the code is done.</summary>
+        // JIT dependency resolution must happen inside the caller's exception guard.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal bool Step()
         {
-            cancellation.ThrowIfCancellationRequested();
+            if (_palette is null)
+            {
+                _palette = state.ForTheme(isDark);
+                return true;
+            }
+
+            if (_grammar is null)
+                return (_grammar = ResolveGrammar(_palette.Registry, language)) is not null;
+
+            int lineStart = _lineStart;
+            if (lineStart > code.Length)
+                return false;
+
+            var grammar = _grammar;
+            var theme = _palette.Registry.GetTheme();
             int lineEnd = code.IndexOf('\n', lineStart);
             if (lineEnd < 0) lineEnd = code.Length;
             int lineLen = lineEnd - lineStart;
+            _lineStart = lineEnd + 1;
 
             if (lineLen == 0)
             {
                 // Tokenize empty lines to maintain state across multi-line constructs.
-                var emptyResult = TokenizeLineWithState(grammar, string.Empty, ruleStack);
-                ruleStack = emptyResult?.RuleStack ?? ruleStack;
-                lineStart = lineEnd + 1;
-                continue;
+                var emptyResult = TokenizeLineWithState(grammar, string.Empty, _ruleStack);
+                _ruleStack = emptyResult?.RuleStack ?? _ruleStack;
+                return true;
             }
 
             // Extract line substring (unavoidable — TextMateSharp API requires string).
             var line = code.Substring(lineStart, lineLen);
-            var result = TokenizeLineWithState(grammar, line, ruleStack);
+            var result = TokenizeLineWithState(grammar, line, _ruleStack);
 
             if (result?.Tokens is null || result.Tokens.Length == 0)
             {
-                ruleStack = result?.RuleStack ?? ruleStack;
-                lineStart = lineEnd + 1;
-                continue;
+                _ruleStack = result?.RuleStack ?? _ruleStack;
+                return true;
             }
 
-            ruleStack = result.RuleStack;
+            _ruleStack = result.RuleStack;
             var tokens = result.Tokens;
 
             for (int j = 0; j < tokens.Length; j++)
@@ -373,7 +416,7 @@ public class StrataCodeBlock : Control
                 IBrush? foreground = null;
                 if (fgColorId > 0)
                 {
-                    var brush = GetOrCreateBrush(brushMap, theme, fgColorId);
+                    var brush = GetOrCreateBrush(_palette.Brushes, theme, fgColorId);
                     if (brush != Brushes.Transparent)
                         foreground = brush;
                 }
@@ -384,13 +427,11 @@ public class StrataCodeBlock : Control
                 if (foreground is null && !italic && !bold && !underline)
                     continue;
 
-                AddSpan(spans, code, new CodeSpan(lineStart + start, end - start, foreground, italic, bold, underline));
+                AddSpan(Spans, code, new CodeSpan(lineStart + start, end - start, foreground, italic, bold, underline));
             }
 
-            lineStart = lineEnd + 1;
+            return true;
         }
-
-        return spans;
     }
 
     /// <summary>Appends a styled range, extending the previous one when only a line break separates them.</summary>
@@ -422,21 +463,11 @@ public class StrataCodeBlock : Control
 
     // ── Registry / grammar helpers ───────────────────────────────────────────
 
-    public static IGrammar? ResolveGrammar(RegistryOptions options, Registry registry, string language)
+    public static IGrammar? ResolveGrammar(Registry registry, string language)
     {
-        var lang = options.GetLanguageByExtension("." + language);
-
-        if (lang is null)
-        {
-            var ext = MapLanguageAlias(language);
-            if (ext is not null)
-                lang = options.GetLanguageByExtension(ext);
-        }
-
-        if (lang is null)
-            return null;
-
-        var scope = options.GetScopeByLanguageId(lang.Id);
+        var scope = CodeGrammars.ScopeFor("." + language);
+        if (scope is null && MapLanguageAlias(language) is { } extension)
+            scope = CodeGrammars.ScopeFor(extension);
         if (scope is null)
             return null;
 
