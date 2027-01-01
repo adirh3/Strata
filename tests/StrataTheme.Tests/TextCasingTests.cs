@@ -8,25 +8,27 @@ public class TextCasingTests
     [Fact]
     public void LabelsAreCasedAsInTheUsersLanguage()
     {
-        string[] labels = ["istanbul", "Iğdır", "éclair", "straße", "ñandú", "άλφα", "привет", "שלום", "ﬁne", "ǆ", "1st"];
+        var small = string.Concat(Enumerable.Range(0, char.MaxValue).Select(value => (char)value).Where(char.IsLower));
         var previous = CultureInfo.CurrentCulture;
         try
         {
-            foreach (var culture in CultureInfo.GetCultures(CultureTypes.NeutralCultures | CultureTypes.SpecificCultures))
+            // The invariant culture is nobody's language. It alone leaves a dotless i as it is.
+            foreach (var culture in CultureInfo.GetCultures(CultureTypes.NeutralCultures | CultureTypes.SpecificCultures)
+                         .Where(culture => culture.Name.Length > 0))
             {
                 CultureInfo.CurrentCulture = culture;
-                foreach (var label in labels)
-                {
-                    // Outside Turkish, a dotless i is a foreign letter. The invariant rules leave it as it is.
-                    var plain = culture.TwoLetterISOLanguageName is "tr" or "az" ? label : label.Replace('ı', 'y');
-                    Assert.True(plain.ToUpper(culture) == TextCasing.ToUpper(plain), $"{culture.Name}: {plain}");
-                }
+                var (expected, actual) = (small.ToUpper(culture), TextCasing.ToUpper(small));
+                if (expected != actual)
+                    Assert.Fail($"{culture.Name}: {string.Concat(small.Where((_, i) => expected[i] != actual[i]))}");
             }
 
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
-            Assert.Equal("İSTANBUL", TextCasing.ToUpper("istanbul"));
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
-            Assert.Equal("ISTANBUL", TextCasing.ToUpper("istanbul"));
+            foreach (var (language, istanbul) in new[] { ("en-US", "ISTANBUL"), ("he-IL", "ISTANBUL"), ("tr-TR", "İSTANBUL"), ("az", "İSTANBUL") })
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(language);
+                Assert.Equal(istanbul, TextCasing.ToUpper("istanbul"));
+                Assert.Equal("IŞIK", TextCasing.ToUpper("ışık"));
+                Assert.Equal("שלום", TextCasing.ToUpper("שלום"));
+            }
         }
         finally
         {

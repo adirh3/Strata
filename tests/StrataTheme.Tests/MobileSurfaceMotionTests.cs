@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -308,9 +309,12 @@ public sealed class MobileSurfaceMotionTests(AvaloniaFixture fixture)
                     return presenter;
                 })
             };
+            // As on the phone, the list has no bar. Beside one, the first pixels of a drag show nothing but the bar.
             var drawer = new StrataNavigationDrawer
             {
-                PanelWidth = 320, Panel = new ScrollViewer { Content = list }, Content = new Border()
+                PanelWidth = 320,
+                Panel = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden },
+                Content = new Border()
             };
             var window = CreateWindow(drawer);
             try
@@ -329,10 +333,10 @@ public sealed class MobileSurfaceMotionTests(AvaloniaFixture fixture)
                 await Task.Delay(260);
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(0, drawer.Progress);
-                Assert.DoesNotContain(viewports, viewport => viewport.Width <= 0 || viewport.Height <= 0);
                 drawer.RaiseEvent(new EdgeDragEventArgs(EdgeDragGestureRecognizer.EdgeDragEvent, 8, 30));
                 Dispatcher.UIThread.RunJobs();
                 Assert.InRange(drawer.Progress, 0.01, 0.1);
+                Assert.DoesNotContain(viewports, viewport => viewport.Width <= 0 || viewport.Height <= 0);
                 Assert.Equal(rows, list.GetRealizedContainers().ToList());
             }
             finally { window.Close(); }

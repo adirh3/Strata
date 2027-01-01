@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 namespace StrataTheme.Controls;
 
@@ -24,6 +25,8 @@ internal sealed class PathIconGlyph : Control
     /// <summary>How the shape gets to its place, and what is seen of it there.</summary>
     private (Matrix Fit, Rect Seen, bool IsCut) _place;
 
+    private Geometry? _watched;
+
     static PathIconGlyph()
     {
         AffectsMeasure<PathIconGlyph>(DataProperty);
@@ -41,6 +44,37 @@ internal sealed class PathIconGlyph : Control
         get => GetValue(BackgroundProperty);
         set => SetValue(BackgroundProperty, value);
     }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == DataProperty && this.IsAttachedToVisualTree())
+            Watch(Data);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Watch(Data);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        Watch(null);
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    /// <summary>A shape can change in place. Most live as long as the app, so an icon off the page listens to none.</summary>
+    private void Watch(Geometry? shape)
+    {
+        if (_watched is not null)
+            _watched.Changed -= OnShapeChanged;
+        _watched = shape;
+        if (shape is not null)
+            shape.Changed += OnShapeChanged;
+    }
+
+    private void OnShapeChanged(object? sender, EventArgs e) => InvalidateMeasure();
 
     protected override Size MeasureOverride(Size availableSize) =>
         Stretch.Uniform.CalculateSize(availableSize, ShapeSize());
