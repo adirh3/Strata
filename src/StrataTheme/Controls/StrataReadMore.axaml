@@ -2,59 +2,61 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:StrataTheme.Controls">
 
-  <!-- Read more and Show less: quiet words under the content, with a chevron that turns over as it opens. -->
-  <Style Selector="controls|StrataReadMore > Button#PART_Toggle">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="0,4" />
-    <Setter Property="MinHeight" Value="0" />
-    <Setter Property="CornerRadius" Value="6" />
-    <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    <Setter Property="Template">
-      <ControlTemplate>
-        <Panel Background="{TemplateBinding Background}">
-          <Border Name="PART_FocusRing" Margin="-6,0" IsHitTestVisible="False"
-                  BorderThickness="1" BorderBrush="Transparent" CornerRadius="{TemplateBinding CornerRadius}" />
-          <StackPanel Orientation="Horizontal" Spacing="5" Margin="{TemplateBinding Padding}">
-            <ContentPresenter Name="PART_ContentPresenter" VerticalAlignment="Center"
-                              Content="{TemplateBinding Content}" />
-            <controls:StrataLineIcon Name="PART_Chevron" Width="11" Height="11" StrokeThickness="2.2"
-                                     VerticalAlignment="Center"
-                                     Data="{x:Static controls:StrataIcons.ChevronDown}"
-                                     Foreground="{TemplateBinding Foreground}"
-                                     RenderTransformOrigin="50%,50%" RenderTransform="rotate(0deg)">
-              <controls:StrataLineIcon.Transitions>
-                <Transitions>
-                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut" />
-                </Transitions>
-              </controls:StrataLineIcon.Transitions>
-            </controls:StrataLineIcon>
-          </StackPanel>
-        </Panel>
-      </ControlTemplate>
-    </Setter>
-  </Style>
-  <Style Selector="controls|StrataReadMore > Button#PART_Toggle TextBlock">
-    <Setter Property="FontSize" Value="12.5" />
-    <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="Foreground" Value="{Binding $parent[Button].Foreground}" />
-  </Style>
-  <Style Selector="controls|StrataReadMore > Button#PART_Toggle:pointerover">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-  </Style>
-  <Style Selector="controls|StrataReadMore > Button#PART_Toggle:focus-visible /template/ Border#PART_FocusRing">
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
-  </Style>
-  <Style Selector="controls|StrataReadMore:expanded > Button#PART_Toggle /template/ controls|StrataLineIcon#PART_Chevron">
-    <Setter Property="RenderTransform" Value="rotate(180deg)" />
-  </Style>
+  <Styles.Resources>
+    <ResourceDictionary>
+      <!-- Read more and Show less: quiet words under the content, with a chevron that turns over as it opens. The control
+           gives its button this theme, and the class "expanded" while it is open. -->
+      <ControlTheme x:Key="StrataReadMoreToggle" TargetType="Button" BasedOn="{StaticResource StrataPlainButton}">
+        <Setter Property="Padding" Value="0,4" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Panel Background="{TemplateBinding Background}">
+              <Border Name="PART_FocusRing" Margin="-6,0" IsHitTestVisible="False"
+                      BorderThickness="1" BorderBrush="Transparent" CornerRadius="{TemplateBinding CornerRadius}" />
+              <StackPanel Orientation="Horizontal" Spacing="5" Margin="{TemplateBinding Padding}">
+                <TextBlock Name="PART_Label" VerticalAlignment="Center"
+                           Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
+                           Foreground="{TemplateBinding Foreground}"
+                           FontSize="{TemplateBinding FontSize}"
+                           FontWeight="{TemplateBinding FontWeight}" />
+                <controls:StrataLineIcon Name="PART_Chevron" Width="11" Height="11" StrokeThickness="2.2"
+                                         VerticalAlignment="Center"
+                                         Data="{x:Static controls:StrataIcons.ChevronDown}"
+                                         Foreground="{TemplateBinding Foreground}"
+                                         RenderTransformOrigin="50%,50%" RenderTransform="rotate(0deg)">
+                  <controls:StrataLineIcon.Transitions>
+                    <Transitions>
+                      <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut" />
+                    </Transitions>
+                  </controls:StrataLineIcon.Transitions>
+                </controls:StrataLineIcon>
+              </StackPanel>
+            </Panel>
+          </ControlTemplate>
+        </Setter>
 
-  <!-- On the user's bubble it takes the bubble's own text colours. -->
-  <Style Selector="controls|StrataChatMessage:user:not(.relayed) controls|StrataReadMore > Button#PART_Toggle">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
-  </Style>
-  <Style Selector="controls|StrataChatMessage:user:not(.relayed) controls|StrataReadMore > Button#PART_Toggle:pointerover">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleText}" />
-  </Style>
+        <Style Selector="^:pointerover">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+        </Style>
+        <Style Selector="^:focus-visible /template/ Border#PART_FocusRing">
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+        </Style>
+        <Style Selector="^.expanded /template/ controls|StrataLineIcon#PART_Chevron">
+          <Setter Property="RenderTransform" Value="rotate(180deg)" />
+        </Style>
+
+        <!-- On the user's bubble it takes the bubble's own text colours. -->
+        <Style Selector="^[(controls|StrataChatMessage.IsWithinUserBubble)=True]">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
+        </Style>
+        <Style Selector="^[(controls|StrataChatMessage.IsWithinUserBubble)=True]:pointerover">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleText}" />
+        </Style>
+      </ControlTheme>
+    </ResourceDictionary>
+  </Styles.Resources>
 </Styles>

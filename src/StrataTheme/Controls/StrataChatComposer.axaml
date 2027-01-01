@@ -145,6 +145,59 @@
       </ResourceDictionary.ThemeDictionaries>
       <StreamGeometry x:Key="Composer.Icon.Remove">M6.4 6.4a1 1 0 0 1 1.4 0L12 10.6l4.2-4.2a1 1 0 1 1 1.4 1.4L13.4 12l4.2 4.2a1 1 0 1 1-1.4 1.4L12 13.4l-4.2 4.2a1 1 0 0 1-1.4-1.4L10.6 12 6.4 7.8a1 1 0 0 1 0-1.4z</StreamGeometry>
 
+      <!-- Send: a disc of Lumi's gradient. What else it shows (nothing to send, Lumi working, a dictation to finish) the
+           composer sets on it. -->
+      <ControlTheme x:Key="StrataComposerOrb" TargetType="Button" BasedOn="{StaticResource StrataPlainButton}">
+        <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReady}" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.ControlElevationBorder}" />
+        <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Button}" />
+        <Setter Property="Border.BoxShadow" Value="{DynamicResource Shadow.ComposerOrbReady}" />
+
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReadyHover}" />
+        </Style>
+      </ControlTheme>
+
+      <!-- Under a thumb: a 38dp disc within a 48dp target, all of which takes the tap. A held microphone swells to fill
+           its target, around its middle ("0.5,0.5" would be half a pixel in). -->
+      <ControlTheme x:Key="StrataComposerToolTouch" TargetType="Button" BasedOn="{StaticResource StrataComposerTool}">
+        <Style Selector="^ /template/ Panel#PART_Target">
+          <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="^ /template/ Border#PART_FocusRing">
+          <Setter Property="Margin" Value="3" />
+        </Style>
+        <Style Selector="^ /template/ Border#PART_Surface">
+          <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+        </Style>
+        <Style Selector="^.held /template/ Border#PART_Surface">
+          <Setter Property="RenderTransform" Value="scale(1.25)" />
+        </Style>
+      </ControlTheme>
+      <ControlTheme x:Key="StrataComposerOrbTouch" TargetType="Button" BasedOn="{StaticResource StrataComposerOrb}">
+        <Style Selector="^ /template/ Panel#PART_Target">
+          <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="^ /template/ Border#PART_FocusRing">
+          <Setter Property="Margin" Value="3" />
+        </Style>
+      </ControlTheme>
+
+      <!-- Ask / Plan / Agent: a filled pill without an outline. -->
+      <ControlTheme x:Key="StrataComposerSelect" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+        <Style Selector="^:pressed /template/ Border#Border">
+          <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />
+        </Style>
+        <Style Selector="^:pointerover /template/ Border#Border">
+          <Setter Property="Background" Value="{DynamicResource Brush.ControlHover}" />
+        </Style>
+        <Style Selector="^:focus-visible /template/ Border#Border">
+          <Setter Property="BorderThickness" Value="0" />
+          <Setter Property="BoxShadow" Value="0 0 0 1 #28818CF8" />
+        </Style>
+      </ControlTheme>
+
       <ControlTheme x:Key="{x:Type controls:StrataChatComposer}" TargetType="controls:StrataChatComposer">
         <!-- The card's shadow falls outside it: a templated control would otherwise clip it to a square. -->
         <Setter Property="ClipToBounds" Value="False" />
@@ -178,13 +231,12 @@
                               IsScrollChainingEnabled="False">
                 <controls:ComposerChipsPanel Name="PART_ChipsRow"
                                              Margin="12,12,12,0">
+                  <controls:ComposerChipsPanel.Styles>
+                    <controls:ComposerChipStyles />
+                  </controls:ComposerChipsPanel.Styles>
                   <!-- Agent chip (hidden via :has-agent pseudo-class) -->
-                  <Border Name="PART_AgentChip"
-                          Classes="composer-chip"
-                          Margin="0,0,6,6">
+                  <controls:ComposerChip Name="PART_AgentChip" Margin="0,0,6,6">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-                      <Border Name="PART_AgentChipSurface" Grid.ColumnSpan="3"
-                              IsVisible="False" IsHitTestVisible="False" />
                       <Border Name="PART_AgentTile" Classes="chip-tile" VerticalAlignment="Center">
                         <TextBlock Name="PART_AgentGlyph" Text="{TemplateBinding AgentGlyph}"
                                    FontSize="{DynamicResource Font.SizeCaption}"
@@ -209,14 +261,10 @@
                         </Button>
                       </Panel>
                     </Grid>
-                  </Border>
+                  </controls:ComposerChip>
                   <!-- Project chip (hidden via :has-project pseudo-class) -->
-                  <Border Name="PART_ProjectChip"
-                          Classes="composer-chip"
-                          Margin="0,0,6,6">
+                  <controls:ComposerChip Name="PART_ProjectChip" Margin="0,0,6,6">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-                      <Border Name="PART_ProjectChipSurface" Grid.ColumnSpan="3"
-                              IsVisible="False" IsHitTestVisible="False" />
                       <Border Name="PART_ProjectTile" Classes="chip-tile" VerticalAlignment="Center">
                         <controls:StrataLineIcon Name="PART_ProjectIcon" Width="12" Height="12"
                                                  StrokeThickness="2.1"
@@ -241,7 +289,7 @@
                         </Button>
                       </Panel>
                     </Grid>
-                  </Border>
+                  </controls:ComposerChip>
                   <!-- Host chips about the project, such as its checkout -->
                   <ContentPresenter Name="PART_ContextChipsContent"
                                     Content="{TemplateBinding ContextChipsContent}"
@@ -255,7 +303,11 @@
                                   Content="{TemplateBinding AttachmentContent}"
                                   Margin="10,6,10,0" />
                 <WrapPanel Name="PART_InlineChatChips"
-                           IsVisible="False" Margin="10,4,10,0" />
+                           IsVisible="False" Margin="10,4,10,0">
+                  <WrapPanel.Styles>
+                    <controls:ComposerChipStyles />
+                  </WrapPanel.Styles>
+                </WrapPanel>
 
                 <controls:ComposerLayoutPanel Name="PART_ComposerLayout">
                 <StackPanel Name="PART_EditorArea">
@@ -264,13 +316,12 @@
                   <StackPanel Name="PART_InputStack">
                   <TextBox Name="PART_Input"
                            Classes="composer-embed"
+                           Theme="{StaticResource StrataEmbeddedTextBox}"
                            Text="{Binding PromptText, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
                            PlaceholderText="{TemplateBinding Placeholder}"
                            AcceptsReturn="True"
                            TextWrapping="Wrap"
                            MinHeight="48" MaxHeight="200"
-                           BorderThickness="0"
-                           Background="Transparent"
                            Padding="18,18,18,8"
                            VerticalContentAlignment="Top"
                            FontSize="{DynamicResource Font.SizeBody}"
@@ -495,7 +546,7 @@
                     <!-- Add: everything a message can bring in, in one menu. -->
                     <Panel Name="PART_AddWrap" Margin="0,0,4,6" VerticalAlignment="Center">
                       <Button Name="PART_AddButton"
-                              Classes="composer-tool"
+                              Theme="{StaticResource StrataComposerTool}"
                               Width="32" Height="32"
                               Padding="0"
                               CornerRadius="16"
@@ -688,7 +739,7 @@
 
                     <!-- Modes ComboBox (Ask / Plan / Agent) -->
                     <ComboBox Name="PART_ModesCombo"
-                              Classes="composer-select"
+                              Theme="{StaticResource StrataComposerSelect}"
                               ItemsSource="{TemplateBinding Modes}"
                               SelectedItem="{Binding SelectedMode, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
                               MinWidth="82"
@@ -773,7 +824,7 @@
 
                     <!-- Dictation: a quiet microphone like the other tools; while listening, the warm disc that finishes. -->
                     <Button Name="PART_VoiceButton"
-                            Classes="composer-tool"
+                            Theme="{StaticResource StrataComposerTool}"
                             Width="34" Height="34"
                             Padding="0"
                             CornerRadius="999"
@@ -811,19 +862,15 @@
                               sa:LifecycleOpacityPulse.PlaybackDirection="Alternate"
                               sa:LifecycleOpacityPulse.Easing="SineEaseInOut" />
                       <Button Name="PART_SendButton"
-                              Classes="composer-orb"
+                              Theme="{StaticResource StrataComposerOrb}"
                               Width="34" Height="34"
-                              Padding="0" MinHeight="0" MinWidth="0"
                               CornerRadius="999"
-                              Background="{DynamicResource Brush.AccentGradient}"
-                              Foreground="{DynamicResource Brush.TextOnAccent}"
                               VerticalAlignment="Center"
                               ToolTip.Tip="{controls:InteractiveLabel sendShortcut}"
                               RenderTransformOrigin="0.5,0.5"
                               RenderTransform="translateY(0px)">
                         <Button.Transitions>
                           <Transitions>
-                            <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.1" />
                             <DoubleTransition Property="Opacity" Duration="0:0:0.16" />
                             <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.08" Easing="CubicEaseOut" />
                           </Transitions>
@@ -928,7 +975,7 @@
                     <!-- The language dictation listens for. -->
                     <Button Name="PART_VoiceLanguageButton"
                             Grid.Column="3"
-                            Classes="composer-tool"
+                            Theme="{StaticResource StrataComposerTool}"
                             IsVisible="False"
                             Height="28"
                             Padding="10,0,8,0"
@@ -950,7 +997,7 @@
                     </Button>
                     <Button Name="PART_VoiceCancelButton"
                             Grid.Column="4"
-                            Classes="composer-tool"
+                            Theme="{StaticResource StrataComposerTool}"
                             Width="32" Height="32"
                             Padding="0"
                             CornerRadius="16"
@@ -1138,12 +1185,10 @@
         <Style Selector="^:not(:has-add-options) /template/ Panel#PART_AddWrap">
           <Setter Property="IsVisible" Value="False" />
         </Style>
-        <Style Selector="^:add-open /template/ Button#PART_AddButton">
-          <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-        </Style>
 
         <!-- ── Send ──
-             One round button for the next step: send once there is something to send, stop while Lumi works. -->
+             One round button for the next step: send once there is something to send, stop while Lumi works. Lumi's
+             gradient when there is something to send, a quiet disc when there isn't, and a neutral disc to stop. -->
         <Style Selector="^ /template/ Button#PART_SendButton:pointerover">
           <Setter Property="RenderTransform" Value="translateY(0px) scale(1.06)" />
         </Style>
@@ -1173,6 +1218,8 @@
         <!-- Nothing to send: a quiet, inactive arrow. -->
         <Style Selector="^:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton">
           <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+          <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbIdle}" />
+          <Setter Property="Border.BoxShadow" Value="0 0 0 0 #00000000" />
           <Setter Property="Cursor" Value="Arrow" />
         </Style>
         <Style Selector="^:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton:pointerover">
@@ -1181,6 +1228,11 @@
         <!-- Working: stop, with light breathing around the button. -->
         <Style Selector="^:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton">
           <Setter Property="Foreground" Value="{DynamicResource Brush.ComposerOrbWorkingForeground}" />
+          <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbWorking}" />
+          <Setter Property="Border.BoxShadow" Value="0 0 0 0 #00000000" />
+        </Style>
+        <Style Selector="^:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton:pointerover">
+          <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbWorkingHover}" />
         </Style>
         <Style Selector="^:busy:not(:steer) /template/ controls|StrataLineIcon#PART_OrbSendIcon">
           <Setter Property="IsVisible" Value="False" />
@@ -1199,10 +1251,15 @@
           <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />
         </Style>
         <!-- Dictation has its own button beside send: a quiet microphone, and while listening the warm disc that
-             finishes it (a check; its look is with the send button's below). Send steps aside while listening; Enter
-             still finishes and sends. -->
+             finishes it (a check), also when pointed at or pressed. Send steps aside while listening; Enter still
+             finishes and sends. -->
         <Style Selector="^:can-voice:not(:editing) /template/ Button#PART_VoiceButton">
           <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="^:recording /template/ Button#PART_VoiceButton">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+          <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbListening}" />
+          <Setter Property="Border.BoxShadow" Value="{DynamicResource Shadow.ComposerOrbListening}" />
         </Style>
         <Style Selector="^:recording /template/ controls|StrataLineIcon#PART_VoiceMicIcon">
           <Setter Property="IsVisible" Value="False" />
@@ -1318,11 +1375,12 @@
         </Style>
 
         <!-- Touch dictation (HoldToDictate): while recording, send is the check that finishes, in the accent whatever
-             else is going on (an empty prompt, Lumi working). Its disc is with the send button's surfaces below. -->
+             else is going on (an empty prompt, Lumi working). -->
         <Style Selector="^:recording:hold-to-dictate /template/ Button#PART_SendButton">
           <Setter Property="Opacity" Value="1" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
           <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReady}" />
+          <Setter Property="Border.BoxShadow" Value="{DynamicResource Shadow.ComposerOrbReady}" />
         </Style>
         <Style Selector="^:recording:hold-to-dictate /template/ Border#PART_SendHalo">
           <Setter Property="IsVisible" Value="False" />
@@ -1338,6 +1396,51 @@
         </Style>
         <Style Selector="^:recording:hold-to-dictate /template/ controls|StrataLineIcon#PART_OrbEditIcon">
           <Setter Property="IsVisible" Value="True" />
+        </Style>
+
+        <!-- Suggestion chip polish -->
+        <Style Selector="^ /template/ Button.suggestion-chip">
+          <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+          <Setter Property="Transitions">
+            <Transitions>
+              <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
+              <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut" />
+            </Transitions>
+          </Setter>
+        </Style>
+
+        <!-- Suggestion loading placeholders -->
+        <Style Selector="^ /template/ Border.suggestion-loading-pill">
+          <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />
+          <Setter Property="Opacity" Value="0.35" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+          <Setter Property="BorderThickness" Value="1" />
+        </Style>
+
+        <Style Selector="^ /template/ Border.suggestion-loading-pill.phase-a">
+          <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="0.28" />
+          <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.62" />
+          <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.95" />
+          <Setter Property="sa:LifecycleOpacityPulse.PeakAt" Value="0.38" />
+          <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+        </Style>
+
+        <Style Selector="^ /template/ Border.suggestion-loading-pill.phase-b">
+          <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="0.28" />
+          <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.62" />
+          <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.95" />
+          <Setter Property="sa:LifecycleOpacityPulse.HoldUntil" Value="0.18" />
+          <Setter Property="sa:LifecycleOpacityPulse.PeakAt" Value="0.56" />
+          <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+        </Style>
+
+        <Style Selector="^ /template/ Border.suggestion-loading-pill.phase-c">
+          <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="0.28" />
+          <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.62" />
+          <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.95" />
+          <Setter Property="sa:LifecycleOpacityPulse.HoldUntil" Value="0.36" />
+          <Setter Property="sa:LifecycleOpacityPulse.PeakAt" Value="0.74" />
+          <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
         </Style>
 
         <!-- Suggestion loading state -->
@@ -1424,553 +1527,213 @@
         </Style>
 
         <!-- Hide agent chip when no agent is set -->
-        <Style Selector="^:not(:has-agent) /template/ Border#PART_AgentChip">
+        <Style Selector="^:not(:has-agent) /template/ controls|ComposerChip#PART_AgentChip">
           <Setter Property="IsVisible" Value="False" />
         </Style>
 
         <!-- Hide project chip when no project is set -->
-        <Style Selector="^:not(:has-project) /template/ Border#PART_ProjectChip">
+        <Style Selector="^:not(:has-project) /template/ controls|ComposerChip#PART_ProjectChip">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+
+        <!-- ═══════════════════════════════════════════════════════════════════════════════════════════
+             Touch variant — Classes="mobile"
+
+             The default template is a desktop toolbar: a wrapping row of 28dp controls under the input,
+             carrying an inline model picker, a modes combo, an MCP button and three suggestion chips.
+             On a phone that is a dense strip of targets too small to hit reliably, and it eats the
+             vertical space the input itself needs.
+
+             This variant keeps the same control and the same parts — so all the behaviour, bindings and
+             commands are untouched — and restates the geometry for a thumb: a near-pill container, a
+             taller input, one row of large round buttons, and everything that belongs in a sheet on a
+             phone (model, modes, MCP, suggestions) hidden here and surfaced by the host instead. Last in the theme,
+             so each rule here wins over the one above that it restates; the chips' are with the chips.
+             ═══════════════════════════════════════════════════════════════════════════════════════════ -->
+
+        <Style Selector="^.mobile /template/ Border#PART_Root">
+          <Setter Property="CornerRadius" Value="24" />
+          <Setter Property="Padding" Value="2" />
+          <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />
+          <Setter Property="BorderThickness" Value="0" />
+          <Setter Property="BoxShadow" Value="none" />
+        </Style>
+
+        <!-- The Strata line under the text, as the desktop's glass composer draws it: fine, and feathered at both ends,
+             so it fades out before the pill's curve instead of stopping short against it. -->
+        <Style Selector="^.mobile /template/ Border#PART_FocusLine">
+          <Setter Property="Height" Value="1.5" />
+          <Setter Property="Margin" Value="22,0" />
+          <Setter Property="OpacityMask">
+            <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+              <GradientStop Offset="0" Color="#00000000" />
+              <GradientStop Offset="0.1" Color="#FF000000" />
+              <GradientStop Offset="0.9" Color="#FF000000" />
+              <GradientStop Offset="1" Color="#00000000" />
+            </LinearGradientBrush>
+          </Setter>
+        </Style>
+
+        <!-- The input is the point of the control, so it gets real height and body-sized text. -->
+        <Style Selector="^.mobile /template/ TextBox#PART_Input">
+          <Setter Property="MinHeight" Value="48" />
+          <Setter Property="MaxHeight" Value="176" />
+          <Setter Property="Padding" Value="12,10,12,10" />
+          <Setter Property="VerticalContentAlignment" Value="Center" />
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
+          <Setter Property="textInput:TextInputOptions.ReturnKeyType" Value="Return" />
+        </Style>
+
+        <Style Selector="^:external-editor /template/ TextBox#PART_Input">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+
+        <Style Selector="^:external-editor /template/ ContentPresenter#PART_EditorContent">
+          <Setter Property="IsVisible" Value="True" />
+        </Style>
+
+        <Style Selector="^:external-editor:editor-content-hidden /template/ ContentPresenter#PART_EditorContent">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^:external-editor:editor-content-hidden /template/ TextBox#PART_Input">
+          <Setter Property="IsVisible" Value="True" />
+          <Setter Property="IsReadOnly" Value="True" />
+          <Setter Property="IsHitTestVisible" Value="False" />
+          <Setter Property="Focusable" Value="False" />
+        </Style>
+
+        <Style Selector="^.mobile /template/ Grid#PART_Toolbar">
+          <Setter Property="Margin" Value="0" />
+        </Style>
+
+        <Style Selector="^.mobile /template/ StackPanel#PART_PrimaryActions">
+          <Setter Property="Margin" Value="0" />
+        </Style>
+
+        <Style Selector="^.mobile /template/ ContentPresenter#PART_LeadingContent">
+          <Setter Property="Margin" Value="0" />
+        </Style>
+
+        <Style Selector="^.mobile /template/ ScrollViewer#PART_ContextScroll">
+          <Setter Property="HorizontalScrollBarVisibility" Value="Hidden" />
+        </Style>
+
+        <Style Selector="^.mobile /template/ ContentPresenter#PART_AttachmentContent">
+          <Setter Property="Margin" Value="8,0,8,0" />
+        </Style>
+
+        <Style Selector="^.mobile /template/ controls|ComposerLayoutPanel">
+          <Setter Property="Transitions">
+            <Transitions>
+              <DoubleTransition Property="Expansion" Duration="0:0:0.28" Easing="CubicEaseOut" />
+            </Transitions>
+          </Setter>
+        </Style>
+
+        <Style Selector="^.mobile:compact /template/ controls|ComposerLayoutPanel">
+          <Setter Property="Expansion" Value="0" />
+        </Style>
+
+        <!--
+          Dictation on touch: the microphone is a 48dp target beside send, a quiet glyph at rest. While it records the
+          composer opens to its two rows, so the prompt (and the keyboard) stay where they are and the voice bar takes
+          the whole toolbar row; the button under the thumb never moves. A held microphone swells under the finger.
+        -->
+        <Style Selector="^.mobile:recording /template/ controls|ComposerLayoutPanel">
+          <Setter Property="Expansion" Value="1" />
+        </Style>
+        <Style Selector="^.mobile /template/ Button#PART_VoiceButton">
+          <Setter Property="Theme" Value="{StaticResource StrataComposerToolTouch}" />
+          <Setter Property="Width" Value="48" />
+          <Setter Property="Height" Value="48" />
+          <Setter Property="CornerRadius" Value="24" />
+          <!-- Takes back the actions' 6dp spacing toward send: the two 48dp targets meet, so the microphone pairs with send. -->
+          <Setter Property="Margin" Value="0,0,-6,0" />
+        </Style>
+        <!-- The start of the toolbar (the host's leading content) gives the bar its room but keeps its size, so the prompt
+             glides up from beside it rather than jumping. -->
+        <Style Selector="^.mobile:recording /template/ ContentPresenter#PART_LeadingContent">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="IsHitTestVisible" Value="False" />
+          <Setter Property="IsEnabled" Value="False" />
+        </Style>
+        <Style Selector="^.mobile /template/ Grid#PART_VoiceBar">
+          <Setter Property="Grid.Column" Value="0" />
+          <Setter Property="Grid.ColumnSpan" Value="2" />
+          <Setter Property="Height" Value="48" />
+          <Setter Property="Margin" Value="8,0,2,0" />
+        </Style>
+        <Style Selector="^.mobile /template/ Border#PART_VoicePulse">
+          <Setter Property="Width" Value="10" />
+          <Setter Property="Height" Value="10" />
+          <Setter Property="CornerRadius" Value="5" />
+          <Setter Property="Margin" Value="8,0,10,0" />
+        </Style>
+        <Style Selector="^.mobile /template/ TextBlock#PART_VoiceElapsed,
+                         ^.mobile /template/ TextBlock#PART_VoiceStatus,
+                         ^.mobile /template/ StackPanel#PART_VoiceHoldHint TextBlock">
+          <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
+        </Style>
+        <Style Selector="^.mobile /template/ StackPanel#PART_VoiceHoldHint controls|StrataLineIcon">
+          <Setter Property="Width" Value="16" />
+          <Setter Property="Height" Value="16" />
+        </Style>
+        <Style Selector="^.mobile /template/ Button#PART_VoiceCancelButton">
+          <Setter Property="Theme" Value="{StaticResource StrataComposerToolTouch}" />
+          <Setter Property="Width" Value="48" />
+          <Setter Property="Height" Value="48" />
+          <Setter Property="CornerRadius" Value="24" />
+          <Setter Property="Margin" Value="4,0,0,0" />
+        </Style>
+
+        <!-- Mobile hosts attach inside their own non-wrapping toolbar content so attach + run settings stay
+             on one row at 360dp, and reach chats, skills and agents through their own sheets: the desktop
+             + menu stays out of the row. -->
+        <Style Selector="^.mobile /template/ Panel#PART_AddWrap">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+
+        <Style Selector="^.mobile /template/ Button#PART_SendButton">
+          <Setter Property="Theme" Value="{StaticResource StrataComposerOrbTouch}" />
+          <Setter Property="Width" Value="48" />
+          <Setter Property="Height" Value="48" />
+        </Style>
+        <!-- Not while dictating: then send is the check that finishes. -->
+        <Style Selector="^.mobile:busy:not(:steer):not(:stop-send):not(:recording) /template/ Button#PART_SendButton">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+          <Setter Property="Background" Value="{DynamicResource Brush.ComposerTouchOrbWorking}" />
+        </Style>
+        <!-- The breath hugs the 38dp disc, not the whole 48dp target. -->
+        <Style Selector="^.mobile /template/ Border#PART_SendHalo">
+          <Setter Property="Margin" Value="2" />
+        </Style>
+
+        <!--
+          Hidden on touch, not removed: each of these is a desktop affordance whose mobile equivalent is a
+          bottom sheet the host opens. Leaving them visible put five sub-30dp targets in a row a thumb
+          cannot separate.
+        -->
+        <Style Selector="^.mobile /template/ ComboBox#PART_ModesCombo">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^.mobile /template/ Panel#PART_ModelPickerWrap">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^.mobile /template/ Panel#PART_McpPanel">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^.mobile /template/ Button#PART_ActionA,
+                         ^.mobile /template/ Button#PART_ActionB,
+                         ^.mobile /template/ Button#PART_ActionC,
+                         ^.mobile /template/ StackPanel#PART_SuggestionLoading">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+
+        <!-- Skills and chats are desktop pickers; a phone reaches them through the host's own sheets. -->
+        <Style Selector="^.mobile /template/ controls|StrataComposerPicker">
           <Setter Property="IsVisible" Value="False" />
         </Style>
       </ControlTheme>
     </ResourceDictionary>
   </Styles.Resources>
-
-  <!-- ── Send button surfaces (outside the ControlTheme, to reach through two templates) ── -->
-  <Style Selector="controls|StrataChatComposer /template/ Button#PART_SendButton /template/ Border#PART_Surface">
-    <Setter Property="Transitions">
-      <Transitions>
-        <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.2" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="controls|StrataChatComposer /template/ Button#PART_SendButton /template/ Border#PART_Aurora">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-
-  <!-- Lumi's gradient when there is something to send, a quiet disc when there isn't, and a neutral
-       disc to stop while Lumi works. (The class activates the first, so it outranks the button's own values.) -->
-  <Style Selector="controls|StrataChatComposer /template/ Button#PART_SendButton.composer-orb /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReady}" />
-    <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ComposerOrbReady}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReadyHover}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton /template/ Border#PART_Surface,
-                   controls|StrataChatComposer:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbIdle}" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbWorking}" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbWorkingHover}" />
-  </Style>
-
-  <!-- The microphone is a composer tool (StrataComposerPicker.axaml, included first) until it listens; then it is the
-       warm disc that finishes dictation, which these later styles keep when pointed at or pressed. -->
-  <Style Selector="controls|StrataChatComposer:recording /template/ Button#PART_VoiceButton">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer:recording /template/ Button#PART_VoiceButton /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbListening}" />
-    <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ComposerOrbListening}" />
-  </Style>
-
-  <!-- Touch dictation (HoldToDictate): send is the check that finishes, on the ready orb, while recording. -->
-  <Style Selector="controls|StrataChatComposer:recording:hold-to-dictate /template/ Button#PART_SendButton /template/ Border#PART_Surface,
-                   controls|StrataChatComposer:recording:hold-to-dictate /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface,
-                   controls|StrataChatComposer:recording:hold-to-dictate /template/ Button#PART_SendButton:pressed /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReady}" />
-    <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ComposerOrbReady}" />
-  </Style>
-
-  <!-- Lists the + menu opens appear where the menu was, along the composer's edge rather than
-       centred on the + button. (A class activates this style, so it outranks the template's values.) -->
-  <Style Selector="controls|StrataComposerPicker.add-list /template/ Popup#PART_Popup">
-    <Setter Property="PlacementAnchor" Value="TopLeft" />
-    <Setter Property="PlacementGravity" Value="TopRight" />
-    <Setter Property="HorizontalOffset" Value="-12" />
-    <Setter Property="VerticalOffset" Value="-2" />
-  </Style>
-
-  <!-- Other chats and agents have no pill of their own: the + menu opens their lists. -->
-  <Style Selector="controls|StrataChatComposer /template/ controls|StrataComposerPicker#PART_ChatPicker /template/ Button#PART_Button,
-                   controls|StrataChatComposer /template/ controls|StrataComposerPicker#PART_AgentPicker /template/ Button#PART_Button">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-
-  <!-- Embedded TextBox chrome removal (regular styles, outside ControlTheme) -->
-  <Style Selector=":is(controls|StrataChatComposer) TextBox.composer-embed /template/ Border#PART_Border">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
-    <Setter Property="MinHeight" Value="0" />
-  </Style>
-  <Style Selector=":is(controls|StrataChatComposer) TextBox.composer-embed:focus /template/ Border#PART_Border">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
-  </Style>
-  <Style Selector=":is(controls|StrataChatComposer) TextBox.composer-embed:pointerover /template/ Border#PART_Border">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
-  </Style>
-  <Style Selector=":is(controls|StrataChatComposer) TextBox.composer-embed /template/ Border#FocusAccentBar">
-    <Setter Property="IsVisible" Value="False" />
-    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />
-  </Style>
-
-  <Style Selector=":is(controls|StrataChatComposer) ComboBox.composer-select /template/ Border#Border">
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />
-    <Setter Property="CornerRadius" Value="15" />
-  </Style>
-  <Style Selector=":is(controls|StrataChatComposer) ComboBox.composer-select:pointerover /template/ Border#Border">
-    <Setter Property="Background" Value="{DynamicResource Brush.ControlHover}" />
-  </Style>
-  <Style Selector=":is(controls|StrataChatComposer) ComboBox.composer-select:focus-visible /template/ Border#Border">
-    <Setter Property="BoxShadow" Value="0 0 0 1 #28818CF8" />
-  </Style>
-
-  <!-- Suggestion chip polish -->
-  <Style Selector=":is(controls|StrataChatComposer) Button.suggestion-chip">
-    <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
-
-  <!-- Suggestion loading placeholders -->
-  <Style Selector=":is(controls|StrataChatComposer) Border.suggestion-loading-pill">
-    <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />
-    <Setter Property="Opacity" Value="0.35" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
-    <Setter Property="BorderThickness" Value="1" />
-  </Style>
-
-  <Style Selector=":is(controls|StrataChatComposer) Border.suggestion-loading-pill.phase-a">
-    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="0.28" />
-    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.62" />
-    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.95" />
-    <Setter Property="sa:LifecycleOpacityPulse.PeakAt" Value="0.38" />
-    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-  </Style>
-
-  <Style Selector=":is(controls|StrataChatComposer) Border.suggestion-loading-pill.phase-b">
-    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="0.28" />
-    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.62" />
-    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.95" />
-    <Setter Property="sa:LifecycleOpacityPulse.HoldUntil" Value="0.18" />
-    <Setter Property="sa:LifecycleOpacityPulse.PeakAt" Value="0.56" />
-    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-  </Style>
-
-  <Style Selector=":is(controls|StrataChatComposer) Border.suggestion-loading-pill.phase-c">
-    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="0.28" />
-    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.62" />
-    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.95" />
-    <Setter Property="sa:LifecycleOpacityPulse.HoldUntil" Value="0.36" />
-    <Setter Property="sa:LifecycleOpacityPulse.PeakAt" Value="0.74" />
-    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-  </Style>
-
-  <!-- ── Context chips (template agent/project chips and the skill/chat chips built in code) ──
-       28px pills: a hued tile, the name, and a remove button that brightens on hover. Sizes live
-       here rather than on the controls so a touch host can grow them. Host-supplied chips can have
-       a different logical parent, so their shared helper classes intentionally remain unscoped. -->
-  <Style Selector="controls|ComposerChipsPanel#PART_ChipsRow Border.composer-chip-surface">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-
-  <Style Selector="Border.composer-chip">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerChipFill}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource Brush.ComposerChipBorder}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="14" />
-    <Setter Property="Padding" Value="3,3,4,3" />
-    <Setter Property="Margin" Value="0,0,6,6" />
-  </Style>
-  <Style Selector="Border.composer-chip Border.chip-tile">
-    <Setter Property="Width" Value="20" />
-    <Setter Property="Height" Value="20" />
-    <Setter Property="CornerRadius" Value="10" />
-  </Style>
-  <!-- Desktop: a softer radius sitting within the card's corner, and the × waits until the pointer or the
-       keyboard reaches its chip, so a row of chips reads as content, not controls. Until then its slot is shut
-       and the chip ends just after its name; then the slot opens to the button's 18 px and the chip widens to
-       uncover it. The chip clips what lies past its edge, and the chips row keeps 18 px free at the end of each
-       row, so a chip widens in place. -->
-  <Style Selector="controls|StrataChatComposer:not(.mobile) Border.composer-chip">
-    <Setter Property="CornerRadius" Value="10" />
-    <Setter Property="ClipToBounds" Value="True" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer:not(.mobile) Border.composer-chip Border.chip-tile">
-    <Setter Property="CornerRadius" Value="6" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer:not(.mobile) controls|ComposerChipsPanel">
-    <Setter Property="RevealWidth" Value="18" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer:not(.mobile) Border.composer-chip Panel.chip-remove-slot">
-    <Setter Property="Width" Value="0" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <DoubleTransition Property="Width" Duration="0:0:0.18" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="controls|StrataChatComposer.motion-disabled Border.composer-chip Panel.chip-remove-slot">
-    <Setter Property="Transitions" Value="{x:Null}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer:not(.mobile) Border.composer-chip Button.chip-remove">
-    <Setter Property="Opacity" Value="0" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="controls|StrataChatComposer:not(.mobile) Border.composer-chip:pointerover Panel.chip-remove-slot,
-                   controls|StrataChatComposer:not(.mobile) Border.composer-chip:focus-within Panel.chip-remove-slot,
-                   controls|StrataChatComposer:not(.mobile) Border.composer-chip.composer-draft-option Panel.chip-remove-slot">
-    <Setter Property="Width" Value="18" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer:not(.mobile) Border.composer-chip:pointerover Button.chip-remove,
-                   controls|StrataChatComposer:not(.mobile) Border.composer-chip:focus-within Button.chip-remove,
-                   controls|StrataChatComposer:not(.mobile) Border.composer-chip.composer-draft-option Button.chip-remove">
-    <Setter Property="Opacity" Value="1" />
-  </Style>
-  <Style Selector="Border.composer-chip controls|StrataLineIcon.chip-icon">
-    <Setter Property="Width" Value="12" />
-    <Setter Property="Height" Value="12" />
-    <Setter Property="StrokeThickness" Value="2.1" />
-    <Setter Property="HorizontalAlignment" Value="Center" />
-    <Setter Property="VerticalAlignment" Value="Center" />
-  </Style>
-  <Style Selector="Border.composer-chat-chip controls|StrataLineIcon.chip-icon">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-  </Style>
-  <Style Selector="Border.composer-skill-chip controls|StrataLineIcon.chip-icon">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.ComposerSkillHue}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer:not(.mobile) Border.composer-skill-chip Border.chip-tile">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerSkillTile}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer:not(.mobile) Border.composer-chat-chip Border.chip-tile">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerChatTile}" />
-  </Style>
-  <Style Selector="Border.composer-chip TextBlock.chip-glyph">
-    <Setter Property="FontSize" Value="11" />
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    <Setter Property="HorizontalAlignment" Value="Center" />
-    <Setter Property="VerticalAlignment" Value="Center" />
-  </Style>
-  <Style Selector="Border.composer-chip TextBlock.chip-name">
-    <Setter Property="FontSize" Value="12" />
-    <Setter Property="FontWeight" Value="Medium" />
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    <Setter Property="MaxWidth" Value="220" />
-    <Setter Property="VerticalAlignment" Value="Center" />
-  </Style>
-  <!-- Held at its slot's start: while the slot is narrower than the button (shut, or opening), the button runs
-       past the chip's edge, which clips it, instead of over the name. -->
-  <Style Selector="Border.composer-chip Button.chip-remove">
-    <Setter Property="Width" Value="18" />
-    <Setter Property="Height" Value="18" />
-    <Setter Property="MinWidth" Value="0" />
-    <Setter Property="MinHeight" Value="0" />
-    <Setter Property="Padding" Value="0" />
-    <Setter Property="CornerRadius" Value="9" />
-    <Setter Property="HorizontalAlignment" Value="Left" />
-    <Setter Property="HorizontalContentAlignment" Value="Center" />
-    <Setter Property="VerticalContentAlignment" Value="Center" />
-  </Style>
-  <Style Selector="Border.composer-chip TextBlock.chip-remove-icon">
-    <Setter Property="FontSize" Value="13" />
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    <Setter Property="HorizontalAlignment" Value="Center" />
-    <Setter Property="VerticalAlignment" Value="Center" />
-    <Setter Property="Margin" Value="0,-1,0,0" />
-  </Style>
-  <Style Selector="Border.composer-chip Button.chip-remove:pointerover TextBlock.chip-remove-icon">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-  </Style>
-  <Style Selector="Border.composer-chip Button.chip-remove:pointerover PathIcon">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-  </Style>
-
-  <Style Selector="controls|StrataChatComposer:not(.mobile) WrapPanel#PART_InlineChatChips Border.composer-chip Panel.chip-remove-slot">
-    <Setter Property="Width" Value="18" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer:not(.mobile) WrapPanel#PART_InlineChatChips Border.composer-chip Button.chip-remove">
-    <Setter Property="Opacity" Value="1" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ WrapPanel#PART_InlineChatChips">
-    <Setter Property="Margin" Value="8,4,8,0" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile WrapPanel#PART_InlineChatChips Border.composer-chat-chip">
-    <Setter Property="Padding" Value="3,0,4,0" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile WrapPanel#PART_InlineChatChips Border.composer-chip Button.chip-remove">
-    <Setter Property="Width" Value="48" />
-    <Setter Property="Height" Value="48" />
-  </Style>
-  <Style Selector="WrapPanel#PART_InlineChatChips Border.composer-chat-chip Border.chip-tile">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerChatTile}" />
-  </Style>
-
-  <!-- Error state for chips (e.g., MCP server failed to connect) -->
-  <Style Selector="controls|ComposerChipsPanel#PART_ChipsRow Border.chip-error-state">
-    <Setter Property="BorderBrush" Value="#CC4444" />
-    <Setter Property="Opacity" Value="0.85" />
-  </Style>
-  <Style Selector="controls|ComposerChipsPanel#PART_ChipsRow TextBlock.chip-error">
-    <Setter Property="Foreground" Value="#CC4444" />
-  </Style>
-
-  <!-- ═══════════════════════════════════════════════════════════════════════════════════════════
-       Touch variant — Classes="mobile"
-
-       The default template is a desktop toolbar: a wrapping row of 28dp controls under the input,
-       carrying an inline model picker, a modes combo, an MCP button and three suggestion chips.
-       On a phone that is a dense strip of targets too small to hit reliably, and it eats the
-       vertical space the input itself needs.
-
-       This variant keeps the same control and the same parts — so all the behaviour, bindings and
-       commands are untouched — and restates the geometry for a thumb: a near-pill container, a
-       taller input, one row of large round buttons, and everything that belongs in a sheet on a
-       phone (model, modes, MCP, suggestions) hidden here and surfaced by the host instead.
-       ═══════════════════════════════════════════════════════════════════════════════════════════ -->
-
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Border#PART_Root">
-    <Setter Property="CornerRadius" Value="24" />
-    <Setter Property="Padding" Value="2" />
-    <Setter Property="Background" Value="{DynamicResource Brush.Surface2}" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="BoxShadow" Value="none" />
-  </Style>
-
-  <!-- The Strata line under the text, as the desktop's glass composer draws it: fine, and feathered at both ends,
-       so it fades out before the pill's curve instead of stopping short against it. -->
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Border#PART_FocusLine">
-    <Setter Property="Height" Value="1.5" />
-    <Setter Property="Margin" Value="22,0" />
-    <Setter Property="OpacityMask">
-      <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
-        <GradientStop Offset="0" Color="#00000000" />
-        <GradientStop Offset="0.1" Color="#FF000000" />
-        <GradientStop Offset="0.9" Color="#FF000000" />
-        <GradientStop Offset="1" Color="#00000000" />
-      </LinearGradientBrush>
-    </Setter>
-  </Style>
-
-  <!-- The input is the point of the control, so it gets real height and body-sized text. -->
-  <Style Selector="controls|StrataChatComposer.mobile /template/ TextBox#PART_Input">
-    <Setter Property="MinHeight" Value="48" />
-    <Setter Property="MaxHeight" Value="176" />
-    <Setter Property="Padding" Value="12,10,12,10" />
-    <Setter Property="VerticalContentAlignment" Value="Center" />
-    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
-    <Setter Property="textInput:TextInputOptions.ReturnKeyType" Value="Return" />
-  </Style>
-
-  <Style Selector="controls|StrataChatComposer:external-editor /template/ TextBox#PART_Input">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-
-  <Style Selector="controls|StrataChatComposer:external-editor /template/ ContentPresenter#PART_EditorContent">
-    <Setter Property="IsVisible" Value="True" />
-  </Style>
-
-  <Style Selector="controls|StrataChatComposer:external-editor:editor-content-hidden /template/ ContentPresenter#PART_EditorContent">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer:external-editor:editor-content-hidden /template/ TextBox#PART_Input">
-    <Setter Property="IsVisible" Value="True" />
-    <Setter Property="IsReadOnly" Value="True" />
-    <Setter Property="IsHitTestVisible" Value="False" />
-    <Setter Property="Focusable" Value="False" />
-  </Style>
-
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Grid#PART_Toolbar">
-    <Setter Property="Margin" Value="0" />
-  </Style>
-
-  <Style Selector="controls|StrataChatComposer.mobile /template/ StackPanel#PART_PrimaryActions">
-    <Setter Property="Margin" Value="0" />
-  </Style>
-
-  <Style Selector="controls|StrataChatComposer.mobile /template/ ContentPresenter#PART_LeadingContent">
-    <Setter Property="Margin" Value="0" />
-  </Style>
-
-  <Style Selector="controls|StrataChatComposer.mobile /template/ ScrollViewer#PART_ContextScroll">
-    <Setter Property="HorizontalScrollBarVisibility" Value="Hidden" />
-  </Style>
-
-  <Style Selector="controls|StrataChatComposer.mobile /template/ ContentPresenter#PART_AttachmentContent">
-    <Setter Property="Margin" Value="8,0,8,0" />
-  </Style>
-
-  <Style Selector="controls|StrataChatComposer.mobile /template/ controls|ComposerLayoutPanel">
-    <Setter Property="Transitions">
-      <Transitions>
-        <DoubleTransition Property="Expansion" Duration="0:0:0.28" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
-
-  <Style Selector="controls|StrataChatComposer.mobile:compact /template/ controls|ComposerLayoutPanel">
-    <Setter Property="Expansion" Value="0" />
-  </Style>
-
-  <!--
-    Dictation on touch: the microphone is a 48dp target beside send, a quiet glyph at rest. While it records the
-    composer opens to its two rows, so the prompt (and the keyboard) stay where they are and the voice bar takes
-    the whole toolbar row; the button under the thumb never moves. A held microphone swells under the finger.
-  -->
-  <Style Selector="controls|StrataChatComposer.mobile:recording /template/ controls|ComposerLayoutPanel">
-    <Setter Property="Expansion" Value="1" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_VoiceButton">
-    <Setter Property="Width" Value="48" />
-    <Setter Property="Height" Value="48" />
-    <Setter Property="CornerRadius" Value="24" />
-    <!-- Takes back the actions' 6dp spacing toward send: the two 48dp targets meet, so the microphone pairs with send. -->
-    <Setter Property="Margin" Value="0,0,-6,0" />
-  </Style>
-  <!-- Centred: the Button template's "0.5,0.5" origin is half a pixel in, not the middle. -->
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_VoiceButton /template/ Border#PART_Surface">
-    <Setter Property="Margin" Value="5" />
-    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_VoiceButton /template/ Border#PART_FocusRing">
-    <Setter Property="Margin" Value="3" />
-  </Style>
-  <!-- Within the button's 48dp, which clips: the 38dp disc fills the target instead of being shaved. -->
-  <Style Selector="controls|StrataChatComposer.mobile:recording:voice-holding /template/ Button#PART_VoiceButton /template/ Border#PART_Surface">
-    <Setter Property="RenderTransform" Value="scale(1.25)" />
-  </Style>
-  <!-- The start of the toolbar (the host's leading content) gives the bar its room but keeps its size, so the prompt
-       glides up from beside it rather than jumping. -->
-  <Style Selector="controls|StrataChatComposer.mobile:recording /template/ ContentPresenter#PART_LeadingContent">
-    <Setter Property="Opacity" Value="0" />
-    <Setter Property="IsHitTestVisible" Value="False" />
-    <Setter Property="IsEnabled" Value="False" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Grid#PART_VoiceBar">
-    <Setter Property="Grid.Column" Value="0" />
-    <Setter Property="Grid.ColumnSpan" Value="2" />
-    <Setter Property="Height" Value="48" />
-    <Setter Property="Margin" Value="8,0,2,0" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Border#PART_VoicePulse">
-    <Setter Property="Width" Value="10" />
-    <Setter Property="Height" Value="10" />
-    <Setter Property="CornerRadius" Value="5" />
-    <Setter Property="Margin" Value="8,0,10,0" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ TextBlock#PART_VoiceElapsed,
-                   controls|StrataChatComposer.mobile /template/ TextBlock#PART_VoiceStatus,
-                   controls|StrataChatComposer.mobile /template/ StackPanel#PART_VoiceHoldHint TextBlock">
-    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ StackPanel#PART_VoiceHoldHint controls|StrataLineIcon">
-    <Setter Property="Width" Value="16" />
-    <Setter Property="Height" Value="16" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_VoiceCancelButton">
-    <Setter Property="Width" Value="48" />
-    <Setter Property="Height" Value="48" />
-    <Setter Property="CornerRadius" Value="24" />
-    <Setter Property="Margin" Value="4,0,0,0" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_VoiceCancelButton /template/ Border#PART_Surface">
-    <Setter Property="Margin" Value="5" />
-  </Style>
-
-  <!-- Mobile hosts attach inside their own non-wrapping toolbar content so attach + run settings stay
-       on one row at 360dp, and reach chats, skills and agents through their own sheets: the desktop
-       + menu stays out of the row. -->
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Panel#PART_AddWrap">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_SendButton">
-    <Setter Property="Width" Value="48" />
-    <Setter Property="Height" Value="48" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_SendButton /template/ Panel">
-    <Setter Property="Background" Value="Transparent" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_SendButton /template/ Border#PART_Surface">
-    <Setter Property="Margin" Value="5" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_SendButton /template/ Border#PART_FocusRing">
-    <Setter Property="Margin" Value="3" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton /template/ Border#PART_Surface,
-                   controls|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerTouchOrbWorking}" />
-  </Style>
-  <!-- The breath hugs the 38dp disc, not the whole 48dp target. -->
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Border#PART_SendHalo">
-    <Setter Property="Margin" Value="2" />
-  </Style>
-
-  <!--
-    Hidden on touch, not removed: each of these is a desktop affordance whose mobile equivalent is a
-    bottom sheet the host opens. Leaving them visible put five sub-30dp targets in a row a thumb
-    cannot separate.
-  -->
-  <Style Selector="controls|StrataChatComposer.mobile /template/ ComboBox#PART_ModesCombo">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Panel#PART_ModelPickerWrap">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Panel#PART_McpPanel">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_ActionA,
-                   controls|StrataChatComposer.mobile /template/ Button#PART_ActionB,
-                   controls|StrataChatComposer.mobile /template/ Button#PART_ActionC,
-                   controls|StrataChatComposer.mobile /template/ StackPanel#PART_SuggestionLoading">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-
-  <!-- Chips: full-height rows a thumb can actually dismiss. -->
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Border#PART_AgentChip,
-                   controls|StrataChatComposer.mobile /template/ Border#PART_ProjectChip">
-    <Setter Property="CornerRadius" Value="16" />
-    <Setter Property="Padding" Value="12,7,7,7" />
-    <Setter Property="Margin" Value="0,0,6,6" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ Button#PART_AgentRemoveButton,
-                   controls|StrataChatComposer.mobile /template/ Button#PART_ProjectRemoveButton">
-    <Setter Property="Width" Value="48" />
-    <Setter Property="Height" Value="48" />
-    <Setter Property="MinWidth" Value="48" />
-    <Setter Property="MinHeight" Value="48" />
-    <Setter Property="CornerRadius" Value="24" />
-  </Style>
-  <Style Selector="controls|StrataChatComposer.mobile /template/ controls|ComposerChipsPanel#PART_ChipsRow">
-    <Setter Property="Margin" Value="16,12,16,0" />
-  </Style>
-
-  <!-- Skills and chats are desktop pickers; a phone reaches them through the host's own sheets. -->
-  <Style Selector="controls|StrataChatComposer.mobile /template/ controls|StrataComposerPicker">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
 </Styles>

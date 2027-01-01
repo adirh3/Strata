@@ -843,7 +843,7 @@ public class StrataComposerPickerTests
             Dispatcher.UIThread.RunJobs();
 
             // Like + and the other tools: no disc, secondary text.
-            Assert.Contains("composer-tool", microphone.Classes);
+            Assert.Same(Resource("StrataComposerTool"), microphone.Theme);
             Assert.Same(Resource("Brush.TextSecondary"), microphone.Foreground);
             Assert.True(surface.Background is null || surface.Background is Avalonia.Media.ISolidColorBrush { Color.A: 0 });
 
@@ -1042,11 +1042,9 @@ public class StrataComposerPickerTests
                 Dispatcher.UIThread.RunJobs();
                 host.Window.UpdateLayout();
 
-                // StrataFileAttachment preview button keeps file-preview-action; unrelated button keeps default Button aurora.
+                // StrataFileAttachment's preview button has no hover line; an unrelated button keeps the default one.
                 var previewBtn = attachment.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_PreviewButton");
-                Assert.Equal(11.5, previewBtn.FontSize);
-                Assert.False(previewBtn.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Aurora").IsVisible);
-                Assert.NotEqual(11.5, foreignPreview.FontSize);
+                Assert.Same(host.Window.FindResource("StrataPlainButton"), previewBtn.Theme);
                 Assert.True(foreignPreview.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Aurora").IsVisible);
 
                 // StrataActionReceipt keeps its template-scoped button styling; unrelated button keeps default padding/height.

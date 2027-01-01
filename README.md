@@ -16,7 +16,7 @@ Strata UI prioritizes readability, consistency, and accessible contrast across L
 Or, if published as a NuGet package:
 
 ```xml
-<PackageReference Include="StrataUI.Theme" Version="0.3.89" />
+<PackageReference Include="StrataUI.Theme" Version="0.3.90" />
 ```
 
 ### 2. Apply the theme in `App.axaml`
@@ -513,7 +513,8 @@ Standalone `StrataInteractiveBlock` exposes `Definition`, `StateJson`, `Language
 `IsHosted`, and `CanSubmit`. The AI Controls demo shows every type, the input-request states, and
 an action receipt. Hosts with native overlays can observe `PickerPresentationChangedEvent` for the
 picker lifetime. `InteractionPickerHost` / `PickerHost` lets a host keep sheets inside its local
-device/modal layer instead of using the top-level overlay.
+device/modal layer instead of using the top-level overlay. The sheets have the class `touch-picker` and
+rows of `sheet-item`; put rules for either on that host or further out.
 
 Every block shares one card language built from Strata tokens: an icon tile and title, optional
 description, a meta pill (progress ring, question position, or request state), the body, and one
@@ -835,7 +836,8 @@ doesn't publish an empty initial presenter. Behind the initial reveal or off scr
 host may prepare its parsed groups in slices before publishing the row's height. No
 additional Markdown dispatcher runs that work. Source text, line height, copying and selection
 don't wait for syntax colors; changing the text, language or theme, or detaching the block,
-invalidates pending highlighting. Standalone `StrataCodeBlock` remains synchronous.
+invalidates pending highlighting. On a web page without threads, highlighting runs in short
+steps between input and frames. Standalone `StrataCodeBlock` remains synchronous.
 
 Set `ExtendsTranscriptBehindChrome` to run the transcript edge to edge underneath the header
 and composer, which then float above it. The scroll content keeps measured margins so it rests
@@ -1089,6 +1091,7 @@ Density affects control heights, padding, spacing, and font sizes.
 | `Radius.Full` | 9999 (pill) |
 | `Stroke.Thin` | 1 |
 | `Stroke.Focus` | 2 |
+| `Stroke.Button` | 1 (a button's rim; 0 makes an app's buttons flat) |
 
 ### Spacing & Sizing
 
@@ -1107,7 +1110,7 @@ Density affects control heights, padding, spacing, and font sizes.
 ## Styled Controls
 
 - **Window** — background, foreground, base font
-- **TextBlock / Label** — type-scale classes: `.caption`, `.body`, `.body-strong`, `.subtitle`, `.title`, `.headline`, `.display`, `.secondary`, `.tertiary`, `.mono`
+- **TextBlock / Label** — base font and color, with `.caption` and `.body-strong`; the demo's `App.axaml` shows the rest of a type scale
 - **Button** — variants: default, `.accent`, `.subtle`, `.danger`
 - **TextBox** — with watermark, focus ring, error state
 - **CheckBox** — with checkmark, indeterminate dash
@@ -1121,9 +1124,11 @@ Density affects control heights, padding, spacing, and font sizes.
 - **ScrollBar** — a slim thumb at rest; with the pointer on the bar a hairline track fades in and the thumb widens; dragging lights it in the accent
 - **Menu / ContextMenu / MenuItem** — rounded popup with hover states
 - **ToolTip** — compact, bordered
-- **DataGrid** — styled headers, rows, selection, gridlines
+- **DataGrid** — styled headers, rows, selection, gridlines. Its rules are not part of `StrataTheme.axaml`: include
+  `avares://StrataTheme/Controls/DataGrid.axaml` where a grid is shown, after Avalonia's own DataGrid theme, so that no
+  other control is tested against them
 - **Expander** — with rotating chevron
-- **Dialog overlay** — use `Border` class `.strata-dialog`
+- **Dialog overlay** — a `Border` with the `StrataDialogSurface` theme
 
 ### CSS-like classes for Buttons
 
@@ -1133,17 +1138,49 @@ Density affects control heights, padding, spacing, and font sizes.
 <Button Content="More" Classes="subtle" />
 ```
 
+A button of your own in the composer's toolbar takes the look of the tools around it (no fill at rest, a
+catch of light under the pointer) with `Theme="{StaticResource StrataComposerTool}"`.
+
+`StrataPlainButton` has no face at all: only its content, the keyboard's ring and the press. Base the theme of
+a button that appears in one place on it (`BasedOn="{StaticResource StrataPlainButton}"`) rather than styling
+a class app-wide, which Avalonia would try on every control the app creates.
+
+A class of your own that hides the hover line, such as a list's rows, can take the button's flat
+template instead, which has three parts rather than six:
+
+```xml
+<Style Selector="Button.list-row">
+  <Setter Property="Template" Value="{StaticResource StrataFlatButton}" />
+</Style>
+```
+
 ### Dialog-style overlay
 
 ```xml
-<Border Classes="strata-dialog">
+<Border Theme="{StaticResource StrataDialogSurface}">
   <StackPanel Spacing="12">
-    <TextBlock Classes="subtitle" Text="Confirm" />
+    <TextBlock Classes="body-strong" Text="Confirm" />
     <TextBlock Text="Are you sure?" />
     <Button Classes="accent" Content="OK" />
   </StackPanel>
 </Border>
 ```
+
+### Coming from 0.3.89
+
+Avalonia tries every rule in an app's `Styles` on every control the app creates, so looks that belong to one
+control moved into that control's theme. What an app of yours may have used:
+
+| Before | From 0.3.90 |
+|---|---|
+| `Border` with the class `strata-dialog` | `Theme="{StaticResource StrataDialogSurface}"` |
+| `Button` with the class `composer-tool` | `Theme="{StaticResource StrataComposerTool}"` |
+| `TextBlock` with the class `body`, `subtitle`, `title`, `headline`, `display`, `secondary`, `tertiary` or `mono`, `Border` with the class `strata-card` | Styles of your own; the demo's `App.axaml` has these to copy |
+| `Border` with the class `strata-overlay-scrim` | `Background="{DynamicResource Brush.OverlayScrim}"` |
+| DataGrid styles that came with the theme | Include `Controls/DataGrid.axaml` where a grid is shown, as described above |
+| `Brush.ComposerCountText` | Removed; nothing used it |
+| `StrataCodeBlock.ResolveGrammar(options, registry, language)` | `ResolveGrammar(registry, language)`; the registry knows its languages |
+| Styles that reach into a template | `PART_Capsule` became `PART_ChartCapsule` and `PART_TableCapsule` in a chart, `PART_DiagramCapsule` and `PART_SourceCapsule` in a Mermaid diagram. `StrataReadMore`'s button has a `PART_Label` in place of `PART_ContentPresenter`. `ToggleSwitch` has no parts for On and Off texts |
 
 ---
 

@@ -42,7 +42,6 @@ public class StrataReadMore : Decorator
 
     private LinearGradientBrush? _fade;
     private Button? _toggle;
-    private TextBlock? _toggleLabel;
     private double _naturalHeight;
     private double _reveal;
     private bool _isFoldable;
@@ -155,8 +154,7 @@ public class StrataReadMore : Decorator
         if (_toggle is { } existing)
             return existing;
 
-        _toggleLabel = new TextBlock();
-        _toggle = new Button { Name = "PART_Toggle", Content = _toggleLabel };
+        _toggle = new Button { Name = "PART_Toggle", Theme = this.PieceTheme("StrataReadMoreToggle") };
         _toggle.Click += OnToggleClick;
         LabelToggle();
         LogicalChildren.Add(_toggle);
@@ -173,15 +171,15 @@ public class StrataReadMore : Decorator
         VisualChildren.Remove(toggle);
         LogicalChildren.Remove(toggle);
         _toggle = null;
-        _toggleLabel = null;
     }
 
     private void LabelToggle()
     {
-        if (_toggle is null || _toggleLabel is null)
+        if (_toggle is null)
             return;
         var label = InteractiveLabels.Current[IsExpanded ? "cardShowLess" : "cardReadMore"];
-        _toggleLabel.Text = label;
+        _toggle.Content = label;
+        _toggle.Classes.Set("expanded", IsExpanded);
         AutomationProperties.SetName(_toggle, label);
     }
 

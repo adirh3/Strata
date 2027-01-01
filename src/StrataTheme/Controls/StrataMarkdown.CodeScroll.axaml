@@ -1,0 +1,17 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="StrataTheme.Controls.CodeScrollStyles">
+
+  <!-- The bar under code wider than its block, clear of the last line. -->
+  <Style Selector="ScrollBar:horizontal">
+    <Setter Property="Margin" Value="0,8,0,0" />
+    <Setter Property="Height" Value="7" />
+  </Style>
+  <Style Selector="ScrollBar:horizontal /template/ Thumb">
+    <Setter Property="Background" Value="{DynamicResource Brush.BorderStrong}" />
+  </Style>
+  <Style Selector="ScrollBar:horizontal:pointerover /template/ Thumb">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentHover}" />
+  </Style>
+
+</Styles>

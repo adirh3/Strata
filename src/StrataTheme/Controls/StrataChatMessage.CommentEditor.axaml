@@ -1,0 +1,61 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="StrataTheme.Controls.CommentEditorStyles">
+
+  <!-- The comment editor that the pill turns into: a frosted card under the selection with the text box,
+       then Cancel and Comment (Save, with Remove, when changing a comment). -->
+  <Style Selector="Border.strata-comment-editor">
+    <Setter Property="Width" Value="340" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BoxShadow" Value="0 8 22 -4 #2E000000, 0 2 6 0 #16000000" />
+  </Style>
+  <Style Selector="Border.strata-comment-editor-frost">
+    <Setter Property="CornerRadius" Value="13" />
+  </Style>
+  <Style Selector="Border.strata-comment-editor-tint">
+    <Setter Property="CornerRadius" Value="13" />
+    <Setter Property="Background" Value="{DynamicResource Brush.Surface1Glass}" />
+  </Style>
+  <Style Selector="TextBox.strata-comment-input">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="4,2" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="MaxHeight" Value="140" />
+    <Setter Property="FontSize" Value="13.5" />
+    <Setter Property="VerticalContentAlignment" Value="Top" />
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+  </Style>
+  <Style Selector="TextBox.strata-comment-input /template/ Border#PART_Border">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+  </Style>
+  <Style Selector="TextBox.strata-comment-input:pointerover /template/ Border#PART_Border">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="TextBox.strata-comment-input:focus-within /template/ Border#PART_Border">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+  </Style>
+  <Style Selector="TextBox.strata-comment-input /template/ Border#FocusAccentBar">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Button.strata-comment-action">
+    <Setter Property="Padding" Value="12,5" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="FontSize" Value="12.5" />
+  </Style>
+  <Style Selector="Button.strata-comment-remove">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+  </Style>
+  <Style Selector="Button.strata-comment-remove TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+  </Style>
+
+</Styles>

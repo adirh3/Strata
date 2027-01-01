@@ -230,10 +230,10 @@ public partial class StrataDiffView : UserControl
 
     private static TokenizedLine[] TokenizeNativeLines(string[] lines, string language, bool isDark, CancellationToken cancellationToken)
     {
-        var (options, registry) = GetRegistryPair(isDark);
+        var registry = GetRegistry(isDark);
         IGrammar? grammar = null;
         if (!string.IsNullOrWhiteSpace(language))
-            grammar = StrataCodeBlock.ResolveGrammar(options, registry, language);
+            grammar = StrataCodeBlock.ResolveGrammar(registry, language);
         Theme? theme = grammar is not null ? registry.GetTheme() : null;
 
         var result = new TokenizedLine[lines.Length];
@@ -319,7 +319,7 @@ public partial class StrataDiffView : UserControl
         const int batchSize = 80;
 
         var brushMap = GetBrushMap(isDark);
-        Theme? theme = UsePortableHighlighting ? null : GetRegistryPair(isDark).registry.GetTheme();
+        Theme? theme = UsePortableHighlighting ? null : GetRegistry(isDark).GetTheme();
 
         var palette = DiffPalette.Create(this, isDark);
         var displayLineIndex = 0;
@@ -686,23 +686,11 @@ public partial class StrataDiffView : UserControl
         }
     }
 
-    private static (RegistryOptions options, Registry registry) GetRegistryPair(bool isDark)
-    {
-        if (isDark)
-        {
-            s_darkOptions ??= new RegistryOptions(ThemeName.DarkPlus);
-            s_darkRegistry ??= new Registry(s_darkOptions);
-            return (s_darkOptions, s_darkRegistry);
-        }
+    private static Registry GetRegistry(bool isDark) => isDark
+        ? s_darkRegistry ??= new Registry(new CodeGrammars(isDark: true))
+        : s_lightRegistry ??= new Registry(new CodeGrammars(isDark: false));
 
-        s_lightOptions ??= new RegistryOptions(ThemeName.LightPlus);
-        s_lightRegistry ??= new Registry(s_lightOptions);
-        return (s_lightOptions, s_lightRegistry);
-    }
-
-    private static RegistryOptions? s_darkOptions;
     private static Registry? s_darkRegistry;
-    private static RegistryOptions? s_lightOptions;
     private static Registry? s_lightRegistry;
     private static Dictionary<int, IBrush>? s_darkBrushMap;
     private static Dictionary<int, IBrush>? s_lightBrushMap;

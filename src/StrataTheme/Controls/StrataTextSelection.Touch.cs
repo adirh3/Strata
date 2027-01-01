@@ -1229,6 +1229,7 @@ internal sealed class StrataTouchSelectionLayer : Canvas
 
     internal StrataTouchSelectionLayer()
     {
+        Styles.Add(new TouchSelectionStyles());
         FirstHandle = new StrataTouchSelectionHandle();
         SecondHandle = new StrataTouchSelectionHandle();
         _actions = new StackPanel { Orientation = Orientation.Horizontal };

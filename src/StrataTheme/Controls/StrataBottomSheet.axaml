@@ -116,7 +116,8 @@
     </ResourceDictionary>
   </Styles.Resources>
 
-  <!-- Full-width rows: a sheet's actions are thumb targets, not menu items. -->
+  <!-- Full-width rows: a sheet's actions are thumb targets, not menu items. App-wide because the rows are the host's own
+       buttons, whose look its pages adjust: from a theme or from the sheet these rules would win over the page's. -->
   <Style Selector="controls|StrataBottomSheet Button.sheet-item">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />

@@ -211,8 +211,8 @@ public partial class StrataChart
         if (numeric && !header)
             label.FontFeatures = TabularFigures;
         // At the host's caption size, which a phone raises to its own and scales with its font size.
-        Themed(label, TextBlock.FontSizeProperty, "Font.SizeCaption");
-        Themed(label, TextBlock.ForegroundProperty, header ? "Brush.TextSecondary" : "Brush.TextPrimary");
+        label.Themed(TextBlock.FontSizeProperty, "Font.SizeCaption");
+        label.Themed(TextBlock.ForegroundProperty, header ? "Brush.TextSecondary" : "Brush.TextPrimary");
 
         Control content = label;
         if (marker is not null)
@@ -240,14 +240,11 @@ public partial class StrataChart
             Child = content,
             Padding = header ? new Thickness(12, 8) : new Thickness(12, 6),
         };
-        Themed(cell, Border.BorderBrushProperty, "Brush.GlassDivider");
+        cell.Themed(Border.BorderBrushProperty, "Brush.GlassDivider");
         if (numeric)
             content.HorizontalAlignment = HorizontalAlignment.Right;
         return cell;
     }
-
-    private static void Themed(Control control, AvaloniaProperty property, string key) =>
-        control.Bind(property, control.GetResourceObservable(key));
 
     /// <summary>
     /// The table's headers and rows: its numbers as the table shows them, or, <paramref name="exact"/>, as the chart
@@ -432,8 +429,8 @@ public partial class StrataChart
                 MaxWidth = 260,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
-            Themed(title, TextBlock.FontSizeProperty, "Font.SizeCaption");
-            Themed(title, TextBlock.ForegroundProperty, "Brush.TextPrimary");
+            title.Themed(TextBlock.FontSizeProperty, "Font.SizeCaption");
+            title.Themed(TextBlock.ForegroundProperty, "Brush.TextPrimary");
             _tipRows.Children.Add(title);
         }
 
@@ -460,8 +457,8 @@ public partial class StrataChart
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            Themed(name, TextBlock.FontSizeProperty, "Font.SizeCaption");
-            Themed(name, TextBlock.ForegroundProperty, "Brush.TextSecondary");
+            name.Themed(TextBlock.FontSizeProperty, "Font.SizeCaption");
+            name.Themed(TextBlock.ForegroundProperty, "Brush.TextSecondary");
             var value = new TextBlock
             {
                 Text = row.Value,
@@ -471,8 +468,8 @@ public partial class StrataChart
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            Themed(value, TextBlock.FontSizeProperty, "Font.SizeCaption");
-            Themed(value, TextBlock.ForegroundProperty, "Brush.TextPrimary");
+            value.Themed(TextBlock.FontSizeProperty, "Font.SizeCaption");
+            value.Themed(TextBlock.ForegroundProperty, "Brush.TextPrimary");
             Grid.SetRow(marker, i);
             Grid.SetRow(name, i);
             Grid.SetRow(value, i);

@@ -17,6 +17,8 @@
   <Thickness x:Key="Stroke.Thin">1</Thickness>
   <Thickness x:Key="Stroke.Medium">1.5</Thickness>
   <Thickness x:Key="Stroke.Focus">2</Thickness>
+  <!-- A button's rim. An app whose buttons are flat sets it to 0. -->
+  <Thickness x:Key="Stroke.Button">1</Thickness>
 
   <!-- ── Spacing Scale ── -->
   <x:Double x:Key="Space.XXS">2</x:Double>

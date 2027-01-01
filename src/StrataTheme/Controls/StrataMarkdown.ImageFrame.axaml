@@ -1,0 +1,36 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:StrataTheme.Controls"
+        x:Class="StrataTheme.Controls.ImageFrameStyles">
+
+  <!-- A picture in a message. Its quick actions (show in folder, copy, full screen) rise in its corner while the pointer
+       is over it or the keyboard in it. -->
+  <Style Selector="StackPanel#MarkdownImageActions">
+    <Setter Property="Margin" Value="6" />
+    <Setter Property="Spacing" Value="4" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="controls|MarkdownBorder#MarkdownImage:pointerover StackPanel#MarkdownImageActions,
+                   controls|MarkdownBorder#MarkdownImage:focus-within StackPanel#MarkdownImageActions">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+
+  <!-- Its name, while it loads or when it can't be shown. -->
+  <Style Selector="TextBlock.strata-md-image-placeholder">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+
+  <Style Selector="Image.strata-md-image-content">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+
+</Styles>

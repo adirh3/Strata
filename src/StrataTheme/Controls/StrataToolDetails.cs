@@ -111,7 +111,7 @@ public class StrataToolDetails : Decorator
 
     private Control? Build(string? parameters, string? progress, string? result, bool isFailed)
     {
-        var root = new StackPanel { Spacing = 9 };
+        var root = new StackPanel { Spacing = 9, Styles = { new ToolDetailStyles() } };
 
         if (ParseFields(parameters) is { } fields)
             root.Children.Add(BuildFields(fields));

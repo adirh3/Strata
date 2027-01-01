@@ -265,6 +265,7 @@ public partial class StrataChatMessage
         var editor = new Border
         {
             Name = "PART_CommentEditor",
+            Styles = { new CommentEditorStyles() },
             Child = new Panel
             {
                 Children =

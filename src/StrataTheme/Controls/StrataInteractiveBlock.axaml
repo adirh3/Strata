@@ -2,6 +2,17 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="using:StrataTheme.Controls">
   <Styles.Resources>
+    <!-- A row of the explorer's sort menu, which opens outside the block. The chosen one, check and all, is in the accent. -->
+    <ControlTheme x:Key="StrataExplorerMenuItem" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Style Selector="^.selected">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+      </Style>
+    </ControlTheme>
+
     <ControlTheme x:Key="{x:Type controls:StrataInteractiveBlock}"
                   TargetType="controls:StrataInteractiveBlock">
       <!-- Left (start in RTL), not Stretch: a Stretch element capped by MaxWidth is centered in wider columns. -->
@@ -71,19 +82,4 @@
       </Style>
     </ControlTheme>
   </Styles.Resources>
-
-  <!-- The sort menu opens outside the block, so its named popup root owns these rules. -->
-  <Style Selector="StackPanel#ExplorerSortOptions.explorer-menu > Button.explorer-menu-item">
-    <Setter Property="MinHeight" Value="34" />
-    <Setter Property="Padding" Value="10,6" />
-    <Setter Property="FontWeight" Value="Normal" />
-    <Setter Property="CornerRadius" Value="6" />
-  </Style>
-  <Style Selector="StackPanel#ExplorerSortOptions.explorer-menu > Button.explorer-menu-item.selected">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-  </Style>
-  <Style Selector="StackPanel#ExplorerSortOptions.explorer-menu PathIcon.sheet-check">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-  </Style>
-
 </Styles>

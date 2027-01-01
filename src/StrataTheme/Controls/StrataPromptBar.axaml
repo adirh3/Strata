@@ -69,19 +69,16 @@
         </Style>
 
         <Style Selector="^:summary /template/ Button#PART_IntentSummary">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
           <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
         <Style Selector="^:report /template/ Button#PART_IntentReport">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
           <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
         <Style Selector="^:action /template/ Button#PART_IntentAction">
-          <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
           <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
           <Setter Property="FontWeight" Value="SemiBold" />
         </Style>

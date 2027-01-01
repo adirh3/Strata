@@ -40,6 +40,12 @@ public sealed class StrataChatShellOverlayTests
                     Part<Border>(shell, "PART_ScrollContent").Margin);
                 Assert.Equal(12 + composerHost.Bounds.Height,
                     Part<Panel>(shell, "PART_ScrollToBottomHost").Margin.Bottom, 1);
+
+                // Opened at its end, the chat has earlier messages behind the header; at its start it has none.
+                Assert.Contains(":content-under-header", shell.Classes);
+                Assert.DoesNotContain(":content-under-composer", shell.Classes);
+                scroll.Offset = default;
+                Pump(window);
                 Assert.DoesNotContain(":content-under-header", shell.Classes);
 
                 // Chrome that grows (a banner, the keyboard) moves the resting insets with it.
@@ -111,6 +117,9 @@ public sealed class StrataChatShellOverlayTests
                 Assert.Equal(new Thickness(0, headerChrome.Bounds.Height, 0, 0),
                     Part<Border>(shell, "PART_ScrollContent").Margin);
                 Assert.Equal(new Thickness(0, 0, 0, 12), Part<Panel>(shell, "PART_ScrollToBottomHost").Margin);
+                Assert.Contains(":content-under-header", shell.Classes);
+                scroll.Offset = default;
+                Pump(window);
                 Assert.DoesNotContain(":content-under-header", shell.Classes);
 
                 header.Height = 100;

@@ -382,7 +382,7 @@ public partial class StrataMarkdown
             IsLightDismissEnabled = false,
             Focusable = false,
         };
-        var card = new Border { Width = LinkCardWidth };
+        var card = new Border { Width = LinkCardWidth, Styles = { new LinkCardStyles() } };
         card.Classes.Add("strata-md-link-card");
         card.PointerEntered += (_, _) =>
         {
@@ -656,6 +656,6 @@ public partial class StrataMarkdown
     private static string LinkMonogram(Uri? uri, string target)
     {
         var label = LinkSiteLabel(uri, target);
-        return label.Length == 0 ? "?" : StringInfo.GetNextTextElement(label).ToUpper(CultureInfo.CurrentCulture);
+        return label.Length == 0 ? "?" : TextCasing.ToUpper(StringInfo.GetNextTextElement(label));
     }
 }

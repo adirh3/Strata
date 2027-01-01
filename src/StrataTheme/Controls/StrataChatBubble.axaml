@@ -29,11 +29,18 @@
         </ControlTemplate>
       </Setter>
       <Style Selector="^:pointerover">
-        <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.ControlHover}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
       </Style>
+      <Style Selector="^:pointerover /template/ Border#PART_Surface">
+        <Setter Property="BoxShadow" Value="0 2 6 0 #0E000000, 0 1 2 0 #06000000" />
+      </Style>
       <Style Selector="^:pressed">
-        <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.ControlPressed}" />
+      </Style>
+      <Style Selector="^:pressed /template/ Border#PART_Surface">
+        <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+        <Setter Property="RenderTransform" Value="scale(0.98)" />
       </Style>
     </ControlTheme>
 
@@ -216,12 +223,6 @@
       <Style Selector="^ /template/ Border#PART_QuoteBar">
         <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
       </Style>
-      <Style Selector="^ /template/ TextBlock#PART_QuoteAuthor">
-        <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-      </Style>
-      <Style Selector="^ /template/ TextBlock#PART_QuoteText">
-        <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      </Style>
       <Style Selector="^:quoted /template/ Border#PART_Quote">
         <Setter Property="IsVisible" Value="True" />
       </Style>
@@ -322,6 +323,37 @@
         <Setter Property="RenderTransform" Value="scale(0.4)" />
       </Style>
     </ControlTheme>
+    <!-- An emoji in a bubble's pill of quick reactions: it lifts under the pointer, and the one the bubble wears is lit. The
+         bubble gives its emoji this theme as it builds them. -->
+    <ControlTheme x:Key="StrataBubbleReaction" TargetType="Button" BasedOn="{StaticResource StrataPlainButton}">
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="MinHeight" Value="{DynamicResource Size.ControlHeightM}" />
+      <Setter Property="RenderTransformOrigin" Value="50%,70%" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" CornerRadius="15">
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="RenderTransform" Value="scale(1.22) translateY(-3px)" />
+      </Style>
+      <Style Selector="^:focus-visible">
+        <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+      </Style>
+      <Style Selector="^.current">
+        <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+      </Style>
+    </ControlTheme>
     <!-- Avatar: a round face for a person or a persona, with an optional presence ring. -->
     <ControlTheme x:Key="{x:Type sc:StrataAvatar}" TargetType="sc:StrataAvatar">
       <Setter Property="Width" Value="36" />
@@ -375,57 +407,4 @@
       </Style>
     </ControlTheme>
   </Styles.Resources>
-
-  <!-- A typing indicator in a chat of bubbles is a bubble of its own: three dots, no label. -->
-  <Style Selector="sc|StrataTypingIndicator.bubble">
-    <Setter Property="Margin" Value="0,6,0,0" />
-  </Style>
-  <Style Selector="sc|StrataTypingIndicator.bubble /template/ Border#PART_Surface">
-    <Setter Property="CornerRadius" Value="5,18,18,18" />
-    <Setter Property="Padding" Value="14,12,14,12" />
-  </Style>
-  <Style Selector="sc|StrataTypingIndicator.bubble /template/ TextBlock">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-  <Style Selector="sc|StrataTypingIndicator.bubble /template/ Grid">
-    <Setter Property="ColumnSpacing" Value="0" />
-  </Style>
-  <Style Selector="sc|StrataTypingIndicator.bubble /template/ Border#PART_Dot1, sc|StrataTypingIndicator.bubble /template/ Border#PART_Dot2, sc|StrataTypingIndicator.bubble /template/ Border#PART_Dot3">
-    <Setter Property="Width" Value="7" />
-    <Setter Property="Height" Value="7" />
-    <Setter Property="CornerRadius" Value="3.5" />
-    <Setter Property="Background" Value="{DynamicResource Brush.TextSecondary}" />
-  </Style>
-
-  <!-- An emoji in a bubble's pill of quick reactions: it lifts under the pointer, and the one the bubble wears is lit. -->
-  <Style Selector="#PART_ReactionChoices Button.strata-bubble-reaction">
-    <Setter Property="Width" Value="32" />
-    <Setter Property="Height" Value="30" />
-    <Setter Property="Padding" Value="0" />
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="RenderTransformOrigin" Value="50%,70%" />
-    <Setter Property="Template">
-      <ControlTemplate>
-        <Border Background="{TemplateBinding Background}" CornerRadius="15">
-          <ContentPresenter Content="{TemplateBinding Content}"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center" />
-        </Border>
-      </ControlTemplate>
-    </Setter>
-    <Setter Property="Transitions">
-      <Transitions>
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="#PART_ReactionChoices Button.strata-bubble-reaction:pointerover">
-    <Setter Property="RenderTransform" Value="scale(1.22) translateY(-3px)" />
-  </Style>
-  <Style Selector="#PART_ReactionChoices Button.strata-bubble-reaction:focus-visible">
-    <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
-  </Style>
-  <Style Selector="#PART_ReactionChoices Button.strata-bubble-reaction.current">
-    <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
-  </Style></Styles>
+</Styles>

@@ -7,7 +7,7 @@
 
     <!-- NuGet metadata -->
     <PackageId>StrataUI.Theme</PackageId>
-    <Version>0.3.89</Version>
+    <Version>0.3.90</Version>
     <Authors>StrataUI</Authors>
     <Description>A modern, token-driven Avalonia theme for professional desktop applications.</Description>
     <PackageTags>avalonia;theme;ui;desktop</PackageTags>
@@ -36,8 +36,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The self-contained diff UserControl is already included by Avalonia's default XAML items. -->
-    <AvaloniaResource Include="**\*.axaml" Exclude="Controls\StrataDiffView.axaml" />
+    <!-- The files with a class, the diff UserControl's and PieceStyles.cs's, are already included by Avalonia's default XAML items. -->
+    <AvaloniaResource Include="**\*.axaml" Exclude="Controls\StrataDiffView.axaml;Controls\StrataMarkdown.*.axaml;Controls\StrataChatMessage.*.axaml;Controls\StrataChatComposer.*.axaml;Controls\StrataTextSelection.axaml;Controls\StrataToolDetails.axaml" />
   </ItemGroup>
 
   <ItemGroup>

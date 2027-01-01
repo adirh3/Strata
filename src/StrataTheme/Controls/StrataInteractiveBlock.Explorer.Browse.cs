@@ -276,6 +276,7 @@ public partial class StrataInteractiveBlock
             Classes = { TouchMode ? "explorer-sheet" : "explorer-menu" }
         };
         Flyout? flyout = null;
+        var theme = TouchMode ? null : this.PieceTheme("StrataExplorerMenuItem");
         foreach (var option in options)
         {
             var selected = option == current;
@@ -296,6 +297,8 @@ public partial class StrataInteractiveBlock
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Classes = { "subtle", TouchMode ? "sheet-item" : "explorer-menu-item" }
             };
+            if (theme is not null)
+                item.Theme = theme;
             item.Classes.Set("selected", selected);
             AutomationProperties.SetName(item, label);
             item.Click += (_, _) =>

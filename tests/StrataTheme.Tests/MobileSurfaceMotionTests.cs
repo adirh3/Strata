@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -46,6 +47,25 @@ public sealed class MobileSurfaceMotionTests(AvaloniaFixture fixture)
                 Assert.Equal(measures, host.Measures);
                 Assert.Contains(scales, scale => Math.Abs(scale - 1) > 0.03);
                 Assert.Equal(1, scales[^1], precision: 2);
+            }
+            finally { window.Close(); }
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SwitchBuildsTextOnlyForItsLabel(bool enabled) =>
+        fixture.Dispatch(() =>
+        {
+            var toggle = new ToggleSwitch { IsChecked = enabled, OnContent = "On", OffContent = "Off" };
+            var window = CreateWindow(toggle);
+            try
+            {
+                Assert.Empty(toggle.GetVisualDescendants().OfType<TextBlock>());
+
+                toggle.Content = "Label";
+                window.UpdateLayout();
+                Assert.Equal("Label", Assert.Single(toggle.GetVisualDescendants().OfType<TextBlock>()).Text);
             }
             finally { window.Close(); }
         });
@@ -289,9 +309,12 @@ public sealed class MobileSurfaceMotionTests(AvaloniaFixture fixture)
                     return presenter;
                 })
             };
+            // As on the phone, the list has no bar. Beside one, the first pixels of a drag show nothing but the bar.
             var drawer = new StrataNavigationDrawer
             {
-                PanelWidth = 320, Panel = new ScrollViewer { Content = list }, Content = new Border()
+                PanelWidth = 320,
+                Panel = new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden },
+                Content = new Border()
             };
             var window = CreateWindow(drawer);
             try

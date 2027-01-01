@@ -11,6 +11,13 @@
 
   <Styles.Resources>
     <ResourceDictionary>
+      <!-- The button to the chat's end shows only its content, a disc with its own hover and press. -->
+      <ControlTheme x:Key="StrataShellScrollButton" TargetType="Button" BasedOn="{StaticResource StrataPlainButton}">
+        <Style Selector="^:pressed /template/ Border#PART_Surface">
+          <Setter Property="RenderTransform" Value="scale(1)" />
+        </Style>
+      </ControlTheme>
+
       <ControlTheme x:Key="{x:Type controls:StrataChatShell}" TargetType="controls:StrataChatShell">
         <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
         <Setter Property="Template">
@@ -154,18 +161,15 @@
                       </Panel.Transitions>
 
                       <Button Name="PART_ScrollToBottomButton"
+                              Theme="{StaticResource StrataShellScrollButton}"
                               Width="{DynamicResource Size.FloatingAction}"
                               Height="{DynamicResource Size.FloatingAction}"
                               MinWidth="{DynamicResource Size.FloatingAction}"
                               MinHeight="{DynamicResource Size.FloatingAction}"
                               Padding="0"
-                              Background="Transparent"
-                              BorderBrush="Transparent"
-                              BorderThickness="0"
                               CornerRadius="18"
                               HorizontalContentAlignment="Stretch"
-                              VerticalContentAlignment="Stretch"
-                              Cursor="Hand">
+                              VerticalContentAlignment="Stretch">
                         <Grid ClipToBounds="False">
                           <!-- Optional frost behind a translucent surface; hosts enable it by style. -->
                           <controls:StrataBackdropBlur Name="PART_ScrollToBottomBackdrop"
@@ -377,26 +381,4 @@
     </ResourceDictionary>
   </Styles.Resources>
 
-  <Style Selector="controls|StrataChatShell /template/ Button#PART_ScrollToBottomButton /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-  </Style>
-
-  <Style Selector="controls|StrataChatShell /template/ Button#PART_ScrollToBottomButton:pointerover /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-  </Style>
-
-  <Style Selector="controls|StrataChatShell /template/ Button#PART_ScrollToBottomButton:pressed /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    <Setter Property="RenderTransform" Value="scale(1)" />
-  </Style>
-
-  <Style Selector="controls|StrataChatShell /template/ Button#PART_ScrollToBottomButton /template/ Border#PART_Aurora">
-    <Setter Property="Opacity" Value="0" />
-  </Style>
 </Styles>

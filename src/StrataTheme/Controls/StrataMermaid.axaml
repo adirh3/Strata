@@ -45,10 +45,16 @@
                       <Panel>
                         <Border Classes="mermaid-glass" />
                         <StackPanel Classes="mermaid-row" Orientation="Horizontal">
-                          <Button Name="PART_DiagramView" Classes="mermaid-segment"
-                                  Content="{controls:InteractiveLabel diagram}" />
-                          <Button Name="PART_SourceView" Classes="mermaid-segment"
-                                  Content="{controls:InteractiveLabel diagramCode}" />
+                          <Panel>
+                            <Border Name="PART_DiagramCapsule" Classes="mermaid-capsule" />
+                            <Button Name="PART_DiagramView" Classes="mermaid-segment"
+                                    Content="{controls:InteractiveLabel diagram}" />
+                          </Panel>
+                          <Panel>
+                            <Border Name="PART_SourceCapsule" Classes="mermaid-capsule" />
+                            <Button Name="PART_SourceView" Classes="mermaid-segment"
+                                    Content="{controls:InteractiveLabel diagramCode}" />
+                          </Panel>
                         </StackPanel>
                       </Panel>
                     </Border>
@@ -109,6 +115,11 @@
           <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
           <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
           <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Thin}" />
+        </Style>
+        <Style Selector="^ /template/ Border.mermaid-capsule">
+          <Setter Property="Background" Value="{DynamicResource Brush.GlassRimHover}" />
+        </Style>
+        <Style Selector="^ /template/ Border.mermaid-glass, ^ /template/ Border.mermaid-capsule">
           <Setter Property="CornerRadius" Value="999" />
           <Setter Property="IsHitTestVisible" Value="False" />
           <Setter Property="Opacity" Value="0" />
@@ -162,8 +173,8 @@
           <Setter Property="StrokeThickness" Value="1.8" />
         </Style>
         <!-- Text set here, not presented: the theme's TextBlock style would outrank inherited colour and size.
-             The chosen view's capsule is its own layer, so it can fade in with the glass. Keyboard focus rings the
-             segment in the focus colour, which the capsule never matches, not even in high contrast. -->
+             Keyboard focus rings the segment in the focus colour, which the chosen view's capsule never matches, not even
+             in high contrast. -->
         <Style Selector="^ /template/ Button.mermaid-segment">
           <Setter Property="Padding" Value="10,0" />
           <Setter Property="BorderBrush" Value="Transparent" />
@@ -172,17 +183,6 @@
           <Setter Property="Template">
             <ControlTemplate TargetType="Button">
               <Panel Background="Transparent">
-                <Border Name="PART_Capsule"
-                        CornerRadius="999"
-                        Background="{DynamicResource Brush.GlassRimHover}"
-                        Opacity="0"
-                        IsHitTestVisible="False">
-                  <Border.Transitions>
-                    <Transitions>
-                      <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="CubicEaseOut" />
-                    </Transitions>
-                  </Border.Transitions>
-                </Border>
                 <Border Name="PART_Surface"
                         Background="{TemplateBinding Background}"
                         CornerRadius="999"
@@ -221,13 +221,17 @@
           <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
         </Style>
 
-        <!-- The view being shown reads a shade brighter at rest, and wears its capsule once the toolbar is raised (the
-             capsule is lit by the styles after this theme, which can reach into the segment's own template). -->
+        <!-- The view being shown reads a shade brighter at rest. Once the toolbar is raised, the capsule behind it fades in
+             with the glass. -->
         <Style Selector="^:not(:code) /template/ Button#PART_DiagramView, ^:code /template/ Button#PART_SourceView">
           <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
         </Style>
         <Style Selector="^:engaged:not(:code) /template/ Button#PART_DiagramView, ^:engaged:code /template/ Button#PART_SourceView">
           <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+        </Style>
+        <Style Selector="^:engaged:not(:code) /template/ Border#PART_DiagramCapsule,
+                         ^:engaged:code /template/ Border#PART_SourceCapsule">
+          <Setter Property="Opacity" Value="1" />
         </Style>
 
         <!-- ─── Code: the source in place of the drawing ─── -->
@@ -249,9 +253,4 @@
     </ResourceDictionary>
   </Styles.Resources>
 
-  <!-- The chosen view's capsule, inside its segment's template, fades in with the toolbar's glass. -->
-  <Style Selector="controls|StrataMermaid:engaged:not(:code) /template/ Button#PART_DiagramView /template/ Border#PART_Capsule,
-                   controls|StrataMermaid:engaged:code /template/ Button#PART_SourceView /template/ Border#PART_Capsule">
-    <Setter Property="Opacity" Value="1" />
-  </Style>
 </Styles>

@@ -727,7 +727,9 @@ public partial class StrataMarkdown : ContentControl
         {
             Content = null;
             _contentHost.ClearValue(Panel.BackgroundProperty);
-            _title = new TextBlock { Name = "MarkdownTitle" };
+            _title = new TextBlock { Name = "MarkdownTitle", FontWeight = FontWeight.SemiBold, Margin = new Thickness(2, 0, 0, 0) };
+            _title.Themed(TextBlock.FontSizeProperty, "Font.SizeCaption");
+            _title.Themed(TextBlock.ForegroundProperty, "Brush.TextTertiary");
             _title.Classes.Add("strata-md-title");
             _surface = new MarkdownBorder { Name = "MarkdownSurface", Child = _contentHost };
             Content = new StackPanel { Spacing = 6, Children = { _title, _surface } };
@@ -1343,6 +1345,7 @@ public partial class StrataMarkdown : ContentControl
         var copy = new Button
         {
             Name = "PART_CopyQuoteButton",
+            Theme = this.PieceTheme("StrataMarkdownQuoteCopy"),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,
             Cursor = HandCursorLazy.Value,
@@ -1397,8 +1400,16 @@ public partial class StrataMarkdown : ContentControl
             FlowDirection = textBlock.FlowDirection,
         };
         border.Classes.Add("strata-md-blockquote");
+        EngageWhileOver(border, copy);
         return border;
     }
+
+    /// <summary>Lights the copy button in a quote's or a table's corner while the pointer is anywhere on it.</summary>
+    private static void EngageWhileOver(Border owner, Button copy) => owner.PropertyChanged += (_, change) =>
+    {
+        if (change.Property == IsPointerOverProperty)
+            copy.Classes.Set("engaged", owner.IsPointerOver);
+    };
 
     private Control CreateTaskItemControl(string text, bool isChecked)
     {
@@ -2646,6 +2657,7 @@ public partial class StrataMarkdown : ContentControl
                 FontWeight = FontWeight.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center
             };
+            label.Themed(TextBlock.ForegroundProperty, "Brush.TextTertiary");
             label.Classes.Add("strata-md-code-lang");
             headerRow.Children.Add(label);
         }
@@ -2685,6 +2697,9 @@ public partial class StrataMarkdown : ContentControl
             MinHeight = lineCount * StrataCodeBlock.CodeLineHeight,
             Margin = new Thickness(10, 0, 10, 0),
         };
+        TextElement.SetFontSize(codeBlock, 13);
+        codeBlock.Themed(TextElement.FontFamilyProperty, "Font.FamilyMono");
+        codeBlock.Themed(TextElement.ForegroundProperty, "Brush.TextPrimary");
         codeBlock.Classes.Add("strata-md-code-editor");
 
         var scroller = new ScrollViewer
@@ -2696,6 +2711,8 @@ public partial class StrataMarkdown : ContentControl
             Padding = new Thickness(0, 4, 0, 8),
         };
         scroller.Classes.Add("strata-md-code-scroll");
+        if (!wrap)
+            scroller.Styles.Add(new CodeScrollStyles());
 
         // Read text from the code block directly (not a closure capture) so in-place
         // streaming updates to codeBlock.Text are reflected in the copy action.
@@ -3958,7 +3975,7 @@ public partial class StrataMarkdown : ContentControl
 
     private Control CreateTableView(string[] headers, List<string[]> rows, string cacheKey)
     {
-        var tableView = new MarkdownTableView(UiLabels, InlineTablePresentation);
+        var tableView = new MarkdownTableView(this, InlineTablePresentation);
         tableView.Update(this, headers, rows);
         _tableCache[cacheKey] = tableView;
         TrackTableDiagnostics(headers.Length, rows.Count, reused: false);
@@ -3981,15 +3998,7 @@ public partial class StrataMarkdown : ContentControl
         System.Threading.Interlocked.Add(ref _diagnosticTableCellCount, Math.Max(0, (rowCount + 1) * columnCount));
     }
 
-    /// <summary>
-    /// The markdown's own border, for its cells, quotes, code shells and rules. An application's
-    /// <c>Border.some-class</c> styles select exactly <see cref="Border"/>, so they skip these instead of
-    /// attaching to each one inactive, setters and resource bindings included: dozens per border, which
-    /// made long documents slow to build. Markdown.axaml selects them with <c>:is(Border)</c>.
-    /// </summary>
-    private sealed class MarkdownBorder : Border;
-
-    private sealed class MarkdownQuoteBorder(SelectableTextBlock textBlock) : Border
+    private sealed class MarkdownQuoteBorder(SelectableTextBlock textBlock) : MarkdownBorder
     {
         public SelectableTextBlock TextBlock { get; } = textBlock;
     }
@@ -4016,6 +4025,7 @@ public partial class StrataMarkdown : ContentControl
                 VerticalAlignment = VerticalAlignment.Center,
                 IsVisible = false,
             };
+            _status.Themed(TextBlock.ForegroundProperty, "Brush.TextSecondary");
             button.Content = new Panel { Children = { _icon, _status } };
         }
 
@@ -4068,7 +4078,7 @@ public partial class StrataMarkdown : ContentControl
         FullScreen,
     }
 
-    private sealed class MarkdownTableView : Border
+    private sealed class MarkdownTableView : MarkdownBorder
     {
         private readonly InteractiveLabels _labels;
         private readonly TablePresentation _presentation;
@@ -4101,9 +4111,9 @@ public partial class StrataMarkdown : ContentControl
         // The header's end keeps clear of the copy button floating over it: the button, its margin and a gap.
         internal const double CopyGutter = 36;
 
-        public MarkdownTableView(InteractiveLabels labels, TablePresentation presentation)
+        public MarkdownTableView(StrataMarkdown owner, TablePresentation presentation)
         {
-            _labels = labels;
+            _labels = owner.UiLabels;
             _presentation = presentation;
             _grid = new Grid
             {
@@ -4139,6 +4149,7 @@ public partial class StrataMarkdown : ContentControl
                 var copyButton = new Button
                 {
                     Name = "PART_CopyTableButton",
+                    Theme = owner.PieceTheme("StrataMarkdownTableCopy"),
                     HorizontalAlignment = HorizontalAlignment.Right,
                     VerticalAlignment = VerticalAlignment.Top,
                     Margin = new Thickness(0, 4, 4, 0),
@@ -4156,6 +4167,7 @@ public partial class StrataMarkdown : ContentControl
                 AutomationProperties.SetHelpText(copyButton, _labels["copyTableHelp"]);
                 copyButton.ContextMenu = CreateCopyFormatMenu();
                 copyButton.Click += OnCopyButtonClick;
+                EngageWhileOver(this, copyButton);
 
                 // Header text running under the button fades out beside it, and stays hidden under it and past it to
                 // the table's edge, instead of meeting its icon.
@@ -4217,22 +4229,23 @@ public partial class StrataMarkdown : ContentControl
                 _frame = new MarkdownBorder { Name = "MarkdownTable", Child = layout };
                 _frame.Classes.Add("strata-md-table");
 
-                var copyTool = CreateTool("PART_TableCopyTool", _labels["copyTable"]);
-                _copyFeedback = new CopyFeedback(copyTool, new StrataLineIcon());
+                var copyTool = CreateTool(owner, "PART_TableCopyTool", _labels["copyTable"]);
+                _copyFeedback = new CopyFeedback(copyTool, CreateToolIcon(owner));
                 copyTool.Click += OnCopyButtonClick;
 
                 var fullScreen = presentation == TablePresentation.FullScreen;
                 var screenTool = CreateTool(
+                    owner,
                     fullScreen ? "PART_TableCloseTool" : "PART_TableFullScreenTool",
                     _labels[fullScreen ? "closeFullScreen" : "fullScreen"]);
-                screenTool.Content = new StrataLineIcon { Data = fullScreen ? StrataIcons.Cross : StrataIcons.Expand };
+                screenTool.Content = CreateToolIcon(owner, fullScreen ? StrataIcons.Cross : StrataIcons.Expand);
                 screenTool.Click += OnScreenToolClick;
                 _closeTool = fullScreen ? screenTool : null;
 
                 var toolRow = new StackPanel { Orientation = Orientation.Horizontal, Children = { copyTool, screenTool } };
-                toolRow.Classes.Add("strata-md-table-tool-row");
                 var tools = new MarkdownBorder { Name = "MarkdownTableTools", Child = toolRow, HorizontalAlignment = HorizontalAlignment.Right };
                 tools.Classes.Add("strata-md-table-tools");
+                tools.Classes.Set("full-screen", fullScreen);
 
                 if (fullScreen)
                 {
@@ -4266,13 +4279,16 @@ public partial class StrataMarkdown : ContentControl
 
         public void FocusCloseTool() => _closeTool?.Focus();
 
-        private static Button CreateTool(string name, string label)
+        private static Button CreateTool(StrataMarkdown owner, string name, string label)
         {
-            var tool = new Button { Name = name, Cursor = HandCursorLazy.Value };
+            var tool = new Button { Name = name, Theme = owner.PieceTheme("StrataMarkdownTableTool"), Cursor = HandCursorLazy.Value };
             tool.Classes.Add("strata-md-table-tool");
             AutomationProperties.SetName(tool, label);
             return tool;
         }
+
+        private static StrataLineIcon CreateToolIcon(StrataMarkdown owner, Geometry? data = null) =>
+            new() { Data = data, Theme = owner.PieceTheme("StrataMarkdownTableToolIcon") };
 
         private static Border CreateEdge(
             HorizontalAlignment horizontal,
@@ -4800,7 +4816,7 @@ public partial class StrataMarkdown : ContentControl
             return builder.ToString().TrimEnd();
         }
 
-        private static Border CreateCell(
+        private Border CreateCell(
             StrataMarkdown owner,
             string text,
             bool isHeader,
@@ -4822,6 +4838,9 @@ public partial class StrataMarkdown : ContentControl
                 CornerRadius = cornerRadius,
                 ClipToBounds = cornerRadius != default,
             };
+            // On touch, cells with room for a finger's reading.
+            if (_presentation != TablePresentation.Pointer)
+                border.Padding = new Thickness(8);
             border.Classes.Add(isHeader ? "strata-md-table-header-cell" : "strata-md-table-cell");
             return border;
         }

@@ -15,8 +15,6 @@
         <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Padding" Value="0" />
-        <Setter Property="OnContent" Value="" />
-        <Setter Property="OffContent" Value="" />
         <Setter Property="Template">
           <ControlTemplate>
             <Grid ColumnDefinitions="Auto,12,*" Background="Transparent">
@@ -82,25 +80,7 @@
                 </Canvas>
               </Grid>
 
-              <!-- On/Off content presenters (hidden, but required by control) -->
-              <ContentPresenter x:Name="PART_OffContentPresenter"
-                                Grid.Column="2"
-                                Content="{TemplateBinding OffContent}"
-                                ContentTemplate="{TemplateBinding OffContentTemplate}"
-                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                VerticalAlignment="Center"
-                                Opacity="0"
-                                IsHitTestVisible="False" />
-              <ContentPresenter x:Name="PART_OnContentPresenter"
-                                Grid.Column="2"
-                                Content="{TemplateBinding OnContent}"
-                                ContentTemplate="{TemplateBinding OnContentTemplate}"
-                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                VerticalAlignment="Center"
-                                Opacity="0"
-                                IsHitTestVisible="False" />
-
-              <!-- Main content/label -->
+              <!-- The label. A Strata switch shows no On or Off text, so it has no parts for OnContent and OffContent. -->
               <ContentPresenter x:Name="PART_ContentPresenter"
                                 Grid.Column="2"
                                 Content="{TemplateBinding Content}"
