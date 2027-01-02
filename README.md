@@ -16,7 +16,7 @@ Strata UI prioritizes readability, consistency, and accessible contrast across L
 Or, if published as a NuGet package:
 
 ```xml
-<PackageReference Include="StrataUI.Theme" Version="0.3.90" />
+<PackageReference Include="StrataUI.Theme" Version="0.3.91" />
 ```
 
 ### 2. Apply the theme in `App.axaml`
@@ -710,7 +710,7 @@ The toolbar reads left to right as what a message brings in, then the model and 
   dictates (`VoiceRequested`/`VoiceCommand`); while `IsRecording` the microphone becomes a check that
   finishes dictation and send steps aside. `DictateLabel` and `StopDictatingLabel` name the microphone.
   Touch composers (`Classes="mobile"`) show it as a 48dp glyph; see [Composer dictation](#composer-dictation).
-  While Lumi works a gradient ring breathes around the stop button.
+  While Lumi works a steady ring surrounds the stop button.
 
 Toolbar glyphs are `StrataLineIcon`s: one round-capped stroke on a 24-unit grid in the inherited
 foreground, drawn from `StrataIcons`. Each access to a `StrataIcons` geometry parses a new one, so

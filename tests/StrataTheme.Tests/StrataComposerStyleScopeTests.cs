@@ -12,6 +12,7 @@ using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using StrataTheme.Animation;
 using StrataTheme.Controls;
 
 namespace StrataTheme.Tests;
@@ -198,6 +199,30 @@ public sealed class StrataComposerStyleScopeTests(AvaloniaFixture fixture)
             composer.Classes.Remove("mobile");
             Pump(window);
             Assert.Equal(new CornerRadius(10), project.CornerRadius);
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task StopRingStaysVisibleWithoutPulsing(bool mobile) => fixture.Dispatch(() =>
+    {
+        var composer = new StrataChatComposer();
+        if (mobile)
+            composer.Classes.Add("mobile");
+        var window = Host(composer, dark: true);
+        try
+        {
+            var ring = composer.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_SendHalo");
+            composer.IsBusy = true;
+            Pump(window);
+            Assert.True(ring.IsEffectivelyVisible);
+            Assert.False(LifecycleOpacityPulse.GetIsActive(ring));
+
+            composer.IsBusy = false;
+            Pump(window);
+            Assert.False(ring.IsEffectivelyVisible);
         }
         finally { window.Close(); }
     });

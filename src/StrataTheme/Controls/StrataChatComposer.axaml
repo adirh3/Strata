@@ -848,19 +848,14 @@
                                       VerticalAlignment="Center" />
 
                     <Panel Name="PART_SendWrap" VerticalAlignment="Center">
-                      <!-- While Lumi works: light breathing around the stop button. -->
+                      <!-- A steady ring marks Stop without redrawing the composer on every frame. -->
                       <Border Name="PART_SendHalo"
                               Margin="-3"
                               CornerRadius="999"
                               BorderThickness="2"
                               BorderBrush="{DynamicResource Brush.ComposerOrbRing}"
                               IsVisible="False"
-                              IsHitTestVisible="False"
-                              sa:LifecycleOpacityPulse.FromOpacity="1"
-                              sa:LifecycleOpacityPulse.ToOpacity="0.3"
-                              sa:LifecycleOpacityPulse.Duration="0:0:1.4"
-                              sa:LifecycleOpacityPulse.PlaybackDirection="Alternate"
-                              sa:LifecycleOpacityPulse.Easing="SineEaseInOut" />
+                              IsHitTestVisible="False" />
                       <Button Name="PART_SendButton"
                               Theme="{StaticResource StrataComposerOrb}"
                               Width="34" Height="34"
@@ -1225,7 +1220,7 @@
         <Style Selector="^:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton:pointerover">
           <Setter Property="RenderTransform" Value="translateY(0px)" />
         </Style>
-        <!-- Working: stop, with light breathing around the button. -->
+        <!-- Working: stop. -->
         <Style Selector="^:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton">
           <Setter Property="Foreground" Value="{DynamicResource Brush.ComposerOrbWorkingForeground}" />
           <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbWorking}" />
@@ -1245,10 +1240,6 @@
         </Style>
         <Style Selector="^:busy:not(:steer):not(:stop-send):not(:recording) /template/ Border#PART_SendHalo">
           <Setter Property="IsVisible" Value="True" />
-          <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-        </Style>
-        <Style Selector="^.motion-disabled /template/ Border#PART_SendHalo">
-          <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />
         </Style>
         <!-- Dictation has its own button beside send: a quiet microphone, and while listening the warm disc that
              finishes it (a check), also when pointed at or pressed. Send steps aside while listening; Enter still
@@ -1703,7 +1694,7 @@
           <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
           <Setter Property="Background" Value="{DynamicResource Brush.ComposerTouchOrbWorking}" />
         </Style>
-        <!-- The breath hugs the 38dp disc, not the whole 48dp target. -->
+        <!-- The ring hugs the 38dp disc, not the whole 48dp target. -->
         <Style Selector="^.mobile /template/ Border#PART_SendHalo">
           <Setter Property="Margin" Value="2" />
         </Style>
