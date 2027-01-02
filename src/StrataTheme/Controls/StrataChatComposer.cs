@@ -6,6 +6,7 @@ using System.Linq;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
@@ -19,6 +20,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Transformation;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using StrataTheme.Animation;
@@ -169,6 +171,7 @@ public class FileSelectedEventArgs : EventArgs
 public partial class StrataChatComposer : TemplatedControl
 {
     private TextBox? _input;
+    private EventHandler<ContextRequestedEventArgs>? _inputMenuRequested;
     private Border? _focusSweep;
     private readonly EffectiveVisibilityObserver _focusSweepVisibility;
     private IDisposable? _focusSweepTimer;
@@ -1151,6 +1154,22 @@ public partial class StrataChatComposer : TemplatedControl
         UpdateRecordingClock();
     }
 
+    // Only for a permanently discarded composer, before it leaves the logical tree. Windows UIA
+    // can hold the editor peer long after focus moves. Release the editor's menu, parent-theme
+    // activators and template together, then break the peer's link to the old visual parent.
+    internal void ReleaseEditorTemplate()
+    {
+        if (_input is not { } input || ControlAutomationPeer.FromElement(input) is null)
+            return;
+
+        var panel = input.GetVisualParent() as Panel;
+        input.ContextRequested -= _inputMenuRequested;
+        input.ContextMenu = null;
+        Theme = new ControlTheme { TargetType = typeof(StrataChatComposer) };
+        ApplyTemplate();
+        panel?.Children.Remove(input);
+    }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         CloseAddMenu();
@@ -1545,7 +1564,7 @@ public partial class StrataChatComposer : TemplatedControl
 
         // A right-click requests the menu before TextBox moves its caret. Only keyboard requests
         // should use the selection; a click on plain text must not pick up a link elsewhere.
-        textBox.ContextRequested += (_, e) =>
+        _inputMenuRequested = (_, e) =>
         {
             if (!HighlightsMarkdown || textBox.FindDescendantOfType<ComposerTextPresenter>() is not { } presenter)
                 return;
@@ -1563,6 +1582,7 @@ public partial class StrataChatComposer : TemplatedControl
             object[] withLink = [openLink, copyLink, new Separator(), .. editing];
             menu.ItemsSource = withLink;
         };
+        textBox.ContextRequested += _inputMenuRequested;
         menu.Closed += (_, _) => menu.ItemsSource = editing;
 
         return menu;

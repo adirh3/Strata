@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
@@ -83,11 +84,9 @@ public class StrataBackdropBlur : Control
     /// <summary>Quiet period after the last partial redraw before every glass is repainted together.</summary>
     internal static readonly TimeSpan HealDelay = TimeSpan.FromMilliseconds(250);
 
-    // Glasses attached on this UI thread. Repainting all of them in one frame leaves none partly redrawn
-    // by another's repaint, so heals cannot chain into a render loop where glasses overlap.
-    [ThreadStatic] private static HashSet<StrataBackdropBlur>? t_attached;
-    private static int s_healQueued;
-    private static long s_healGeneration;
+    // Overlapping glasses must heal together, but motion in another window must not delay or trigger a heal here.
+    private static readonly ConditionalWeakTable<Visual, HealGroup> Groups = new();
+    private HealGroup? _group;
 
     // Fallback for renderers that do not expose the platform context needed to release a texture.
     private static readonly RetiredGpuResources s_retired = new();
@@ -160,52 +159,59 @@ public class StrataBackdropBlur : Control
 
         context.Custom(new BackdropOperation(
             new Rect(size), BlurRadius, Saturation, CornerRadius, Fade, FadeLength, HorizontalFadeLength,
-            SamplesBeyondEdges ? 3 * BlurRadius : 0));
+            SamplesBeyondEdges ? 3 * BlurRadius : 0, _group));
     }
 
     /// <inheritdoc />
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        (t_attached ??= []).Add(this);
+        _group = Groups.GetValue(e.RootVisual, static root => new HealGroup(root.Dispatcher));
+        _group.Glasses.Add(this);
     }
 
     /// <inheritdoc />
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        t_attached?.Remove(this);
+        _group?.Glasses.Remove(this);
+        _group = null;
         base.OnDetachedFromVisualTree(e);
     }
 
     /// <summary>
-    /// Called from the render thread after a partial redraw patched a frost. A change beneath the glass
-    /// also shifts the frost just outside the redrawn area, which only a full repaint reaches; it waits
-    /// for redraws to settle, so animations over the glass never pay for it.
+    /// A patch also changes the frost just beyond the redrawn area. One trailing repaint reaches it.
+    /// During continuous motion only the timestamp changes, not a dispatcher post and timer per patch.
     /// </summary>
-    private static void RequestHeal()
+    private sealed class HealGroup(Dispatcher dispatcher)
     {
-        if (Interlocked.Exchange(ref s_healQueued, 1) == 1)
-            return;
+        public HashSet<StrataBackdropBlur> Glasses { get; } = [];
+        private long _lastPatch;
 
-        Dispatcher.UIThread.Post(() =>
+        public void RequestHeal()
         {
-            Volatile.Write(ref s_healQueued, 0);
-            var generation = ++s_healGeneration;
-            DispatcherTimer.RunOnce(() =>
-            {
-                if (generation != s_healGeneration || t_attached is not { } attached)
-                    return;
+            if (Interlocked.Exchange(ref _lastPatch, Stopwatch.GetTimestamp()) == 0)
+                dispatcher.Post(HealWhenQuiet, DispatcherPriority.Background);
+        }
 
-                foreach (var glass in attached)
-                {
-                    if (glass.IsEffectivelyVisible && glass.BlurRadius > 0
-                        && glass.Bounds.Width > 0 && glass.Bounds.Height > 0)
-                    {
-                        glass.InvalidateVisual();
-                    }
-                }
-            }, HealDelay);
-        }, DispatcherPriority.Background);
+        private void HealWhenQuiet()
+        {
+            var stamp = Volatile.Read(ref _lastPatch);
+            var remaining = HealDelay - Stopwatch.GetElapsedTime(stamp);
+            // Only disarm if the render thread hasn't patched again while we checked.
+            if (remaining > TimeSpan.Zero || Interlocked.CompareExchange(ref _lastPatch, 0, stamp) != stamp)
+            {
+                DispatcherTimer.RunOnce(HealWhenQuiet,
+                    TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(remaining.TotalMilliseconds))));
+                return;
+            }
+
+            foreach (var glass in Glasses)
+            {
+                if (glass.IsEffectivelyVisible && glass.BlurRadius > 0
+                    && glass.Bounds.Width > 0 && glass.Bounds.Height > 0)
+                    glass.InvalidateVisual();
+            }
+        }
     }
 
     /// <summary>
@@ -384,6 +390,7 @@ public class StrataBackdropBlur : Control
         private readonly double _fadeLength;
         private readonly double _horizontalFadeLength;
         private readonly double _sampleMargin;
+        private readonly HealGroup? _group;
 
         // Render-thread state. A new operation is created for every UI-thread render, and a changed operation
         // always repaints the control's whole bounds. Keep its snapshot as the blur input until the first
@@ -402,6 +409,8 @@ public class StrataBackdropBlur : Control
         private SKColorFilter? _saturationFilter;
         private SKImageFilter? _filter;
         private float _filterSigma = -1;
+        private SKShader? _fadeMask;
+        private (SKRect Device, float ScaleX, float ScaleY) _maskKey;
         private readonly SKPaint _copyPaint = new() { BlendMode = SKBlendMode.Src };
         private readonly SKPaint _drawPaint = new() { BlendMode = SKBlendMode.Plus };
         private readonly SKPaint _erasePaint = new() { BlendMode = SKBlendMode.DstOut };
@@ -416,7 +425,8 @@ public class StrataBackdropBlur : Control
             StrataBackdropFade fade,
             double fadeLength,
             double horizontalFadeLength,
-            double sampleMargin)
+            double sampleMargin,
+            HealGroup? group)
         {
             Bounds = bounds;
             _blurRadius = blurRadius;
@@ -426,6 +436,7 @@ public class StrataBackdropBlur : Control
             _fadeLength = fadeLength;
             _horizontalFadeLength = horizontalFadeLength;
             _sampleMargin = sampleMargin;
+            _group = group;
         }
 
         public Rect Bounds { get; }
@@ -520,7 +531,7 @@ public class StrataBackdropBlur : Control
             }
 
             if (!full)
-                RequestHeal();
+                _group?.RequestHeal();
 
             var destination = SKRect.Create(_cachedVisible.Left + offset.X, _cachedVisible.Top + offset.Y,
                 source.Width, source.Height);
@@ -549,6 +560,8 @@ public class StrataBackdropBlur : Control
                 image.Dispose();
             }
 
+            // Snapshot only the patch. Drawing the whole source through a small destination
+            // clip can still copy the entire window on a GPU-backed surface.
             using var patch = surface.Snapshot(region);
             if (patch is null || _backdrop is null)
                 return false;
@@ -633,9 +646,15 @@ public class StrataBackdropBlur : Control
                 var paint = _drawPaint;
                 erase.Color = new SKColor(0, 0, 0, alpha);
                 paint.Color = new SKColor(255, 255, 255, alpha);
-                using var ramp = CreateFadeMask(device, _fade,
-                    (float)(_fadeLength * scaleY), (float)(_horizontalFadeLength * scaleX));
-                if (ramp is null)
+                // The ramp follows the glass in device space, not the pixels passing under it.
+                if (_maskKey != (device, scaleX, scaleY))
+                {
+                    _fadeMask?.Dispose();
+                    _fadeMask = CreateFadeMask(device, _fade,
+                        (float)(_fadeLength * scaleY), (float)(_horizontalFadeLength * scaleX));
+                    _maskKey = (device, scaleX, scaleY);
+                }
+                if (_fadeMask is null)
                 {
                     canvas.DrawRect(destination, erase);
                     canvas.DrawImage(frost, source, destination, paint);
@@ -644,8 +663,8 @@ public class StrataBackdropBlur : Control
 
                 using var image = frost.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp,
                     SKMatrix.CreateTranslation(destination.Left - source.Left, destination.Top - source.Top));
-                using var shader = SKShader.CreateBlend(SKBlendMode.DstIn, image, ramp);
-                erase.Shader = ramp;
+                using var shader = SKShader.CreateBlend(SKBlendMode.DstIn, image, _fadeMask);
+                erase.Shader = _fadeMask;
                 canvas.DrawRect(destination, erase);
                 paint.Shader = shader;
                 canvas.DrawRect(destination, paint);
@@ -667,6 +686,7 @@ public class StrataBackdropBlur : Control
             _drawPaint.Dispose();
             _erasePaint.Dispose();
             _clip.Dispose();
+            _fadeMask?.Dispose();
         }
 
         /// <summary>

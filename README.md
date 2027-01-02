@@ -894,10 +894,12 @@ it as real glass does instead of the clamped edge stretching it; it suits small 
 as a navigation pill, whose host must not clip it. On a full redraw (including moving sheets),
 the glass blurs the captured pixels directly, without copying them into a second surface. It
 keeps that unblurred capture and only creates a writable copy when a partial redraw (such as
-a caret blink) needs to patch it. Only freshly drawn pixels are patched, so the glass never
-samples its own foreground. The filter can sample the whole capture but only produces the
-pixels the current redraw can replace. Once partial redraws settle, all glass is repainted
-together to update the frost outside the changed region without keeping overlapping glasses rendering.
+a caret blink) needs to patch it. Only freshly drawn pixels are copied into that patch. The filter
+can sample the whole capture but only produces the pixels the current redraw can replace. The
+fade mask is reused while the glass stays in place. Once partial redraws settle, one timer per
+render root repaints its glass together to update the frost outside the changed region. Motion in
+one window neither repaints another window nor delays its repair. Keep Avalonia's default
+single-rectangle clipping: Skia's clip bounds do not identify holes in a disjoint region.
 It requires the Skia renderer; elsewhere it draws nothing and the
 translucent surface remains the fallback. Disposing a frost makes its owning platform graphics
 context current before releasing its GPU textures, so removing the last glass does not retain its
